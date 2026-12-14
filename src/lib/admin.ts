@@ -155,17 +155,48 @@ export async function requirePanelAccess(): Promise<PanelContext> {
   if (!membership) throw new AuthError("Panel access required. Create a workspace or ask for an invitation.", 403);
 
   const { data } = await auth.getSession();
-  const sessionId = data?.session?.id;
-  if (!sessionId) throw new AuthError("Your login session could not be verified. Sign in again.", 401);
+  const session = data?.session;
+  if (!session?.id) throw new AuthError("Your login session could not be verified. Sign in again.", 401);
+  const sessionId = session.id;
 
-  const current = await db.query.panelSessions.findFirst({
-    where: eq(panelSessions.userId, user.id),
-    columns: { sessionId: true },
-  });
+  const readSession = () =>
+    db.query.panelSessions.findFirst({
+      where: eq(panelSessions.userId, user.id),
+      columns: { sessionId: true, updatedAt: true },
+    });
+
+  let current = await readSession();
   if (!current) {
-    await db.insert(panelSessions).values({ userId: user.id, sessionId });
-  } else if (current.sessionId !== sessionId) {
-    throw new AuthError("You were signed out because this account is active on another device.", 401);
+    await db
+      .insert(panelSessions)
+      .values({ userId: user.id, sessionId, updatedAt: new Date() })
+      .onConflictDoNothing({ target: panelSessions.userId });
+    current = await readSession();
+    if (!current) throw new Error("Could not persist the panel session.");
+  }
+
+  if (current.sessionId !== sessionId) {
+    const sessionCreatedAt = session.createdAt instanceof Date
+      ? session.createdAt
+      : new Date(session.createdAt);
+    const canRecover = Number.isFinite(sessionCreatedAt.getTime()) &&
+      sessionCreatedAt.getTime() > current.updatedAt.getTime();
+
+    if (!canRecover) {
+      throw new AuthError("You were signed out because this account is active on another device.", 401);
+    }
+
+    const [updated] = await db
+      .update(panelSessions)
+      .set({ sessionId, updatedAt: new Date() })
+      .where(and(eq(panelSessions.userId, user.id), eq(panelSessions.sessionId, current.sessionId)))
+      .returning({ sessionId: panelSessions.sessionId });
+    if (updated?.sessionId !== sessionId) {
+      const latest = await readSession();
+      if (latest?.sessionId !== sessionId) {
+        throw new AuthError("You were signed out because this account is active on another device.", 401);
+      }
+    }
   }
 
   return { user, ...membership };
@@ -192,14 +223,23 @@ export async function requireOwner(): Promise<WorkspaceSessionUser> {
   return { ...user, workspaceId };
 }
 
+export async function requirePanelAccessPage(): Promise<PanelContext> {
+  try {
+    return await requirePanelAccess();
+  } catch (error) {
+    if (error instanceof AuthError) redirect("/auth/sign-in");
+    throw error;
+  }
+}
+
 export async function requireAdminPage(): Promise<WorkspaceSessionUser> {
-  const { user, role, workspaceId } = await requirePanelAccess();
+  const { user, role, workspaceId } = await requirePanelAccessPage();
   if (role === "reseller") redirect("/admin");
   return { ...user, workspaceId };
 }
 
 export async function requireOwnerPage(): Promise<WorkspaceSessionUser> {
-  const { user, role, workspaceId } = await requirePanelAccess();
+  const { user, role, workspaceId } = await requirePanelAccessPage();
   if (role !== "owner") redirect("/admin");
   return { ...user, workspaceId };
 }

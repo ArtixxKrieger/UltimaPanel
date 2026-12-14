@@ -1,6 +1,7 @@
 "use client";
 
 import { AlertTriangle, Check, Copy, Download, Loader2, Send } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ type ProductOption = {
   requireHmac: boolean;
   requireEncryption: boolean;
   allowLegacyConnect: boolean;
+  active: boolean;
 };
 
 function jsonCppSdk(
@@ -530,17 +532,26 @@ export function SdkConsole({
   projectBase: string;
   products: ProductOption[];
 }) {
-  const [productId, setProductId] = useState(products[0]?.id ?? "");
+  const [productId, setProductId] = useState(
+    (products.find((item) => item.active) ?? products[0])?.id ?? "",
+  );
   const [sdkType, setSdkType] = useState<SdkType>("json");
   const product = products.find((item) => item.id === productId);
 
   if (!product) {
     return (
       <Card className="p-5">
-        <p className="text-sm font-medium text-fg">Create and enable an application first</p>
+        <p className="text-sm font-medium text-fg">Create an application first</p>
         <p className="mt-1 text-xs leading-relaxed text-muted">
-          The SDK generator needs an active application so it can bind generated requests to its dedicated endpoint.
+          The SDK generator binds each generated client to an application&apos;s dedicated endpoint. Create an
+          application in Applications, then return here to copy or download its SDK.
         </p>
+        <Link
+          href="/admin/products"
+          className="mt-4 inline-flex h-9 items-center rounded-lg bg-accent px-3 text-xs font-medium text-accent-ink transition-colors hover:bg-accent-dim"
+        >
+          Open Applications
+        </Link>
       </Card>
     );
   }
@@ -575,6 +586,16 @@ export function SdkConsole({
 
   return (
     <div className="space-y-5">
+      {!product.active ? (
+        <Card className="border-warning/30 p-4">
+          <p className="text-xs font-medium text-warning">This application is disabled</p>
+          <p className="mt-1 text-[11px] leading-relaxed text-muted">
+            The SDK code is still generated for this application, but live requests will return
+            <code className="mono mx-1 text-fg">application_offline</code>
+            until it is enabled in Applications.
+          </p>
+        </Card>
+      ) : null}
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block text-xs font-medium text-muted" htmlFor="sdk-product">
           Application
@@ -586,7 +607,7 @@ export function SdkConsole({
           >
             {products.map((item) => (
               <option key={item.id} value={item.id}>
-                {item.slug} ({item.name})
+                {item.slug} ({item.name}){item.active ? "" : " — disabled"}
               </option>
             ))}
           </Select>

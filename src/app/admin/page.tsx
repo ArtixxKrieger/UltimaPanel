@@ -8,13 +8,13 @@ import { GenerateKeysDialog } from "@/components/admin/generate-keys-dialog";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { db } from "@/lib/db";
 import { admins, auditLogs, licenses, products as productsTable, resellers, workspaces } from "@/lib/db/schema";
-import { requirePanelAccess } from "@/lib/admin";
+import { requirePanelAccessPage } from "@/lib/admin";
 import { formatNumber, statusTone, timeAgo } from "@/lib/utils";
 
 export const metadata = { title: "Overview" };
 
 export default async function AdminOverviewPage() {
-  const { user, role, workspaceId } = await requirePanelAccess();
+  const { user, role, workspaceId } = await requirePanelAccessPage();
   if (role === "reseller") return <ResellerOverview userId={user.id} email={user.email} workspaceId={workspaceId} />;
   const workspace = await db.query.workspaces.findFirst({ where: eq(workspaces.id, workspaceId) });
   if (!workspace) throw new Error("Workspace not found.");

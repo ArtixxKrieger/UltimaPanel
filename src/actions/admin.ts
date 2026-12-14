@@ -541,6 +541,7 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
 
     revalidatePath("/admin/products");
     revalidatePath("/admin/licenses");
+    revalidatePath("/admin/sdk");
     return { ok: true, message: parsed.data.id ? "Application updated." : "Application created." };
   } catch (error) {
     return { ok: false, message: errorMessage(error) };
@@ -659,6 +660,7 @@ export async function deleteProductAction(id: string): Promise<ActionResult> {
 
     revalidatePath("/admin/products");
     revalidatePath("/admin/licenses");
+    revalidatePath("/admin/sdk");
     revalidatePath("/admin");
     return { ok: true, message: "Application removed." };
   } catch (error) {
@@ -683,6 +685,7 @@ export async function toggleProductAction(id: string, active: boolean): Promise<
       targetId: id,
     });
     revalidatePath("/admin/products");
+    revalidatePath("/admin/sdk");
     return { ok: true, message: active ? "Application enabled." : "Application disabled." };
   } catch (error) {
     return { ok: false, message: errorMessage(error) };

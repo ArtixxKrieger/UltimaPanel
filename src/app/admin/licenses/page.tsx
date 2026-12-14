@@ -11,7 +11,7 @@ import { Input, Select } from "@/components/ui/input";
 import { EmptyState, PageHeader } from "@/components/ui/page";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { db } from "@/lib/db";
-import { requirePanelAccess } from "@/lib/admin";
+import { requirePanelAccessPage } from "@/lib/admin";
 import { activations, admins, licenses, products, resellers } from "@/lib/db/schema";
 import { hashKey } from "@/lib/keys";
 import { formatDay, formatNumber, statusTone, timeAgo } from "@/lib/utils";
@@ -24,7 +24,7 @@ type SearchParams = { q?: string; status?: string; product?: string; page?: stri
 
 export default async function LicensesPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
-  const { user, role, workspaceId } = await requirePanelAccess();
+  const { user, role, workspaceId } = await requirePanelAccessPage();
   const q = params.q?.trim() ?? "";
   const status = params.status ?? "all";
   const productId = params.product ?? "all";

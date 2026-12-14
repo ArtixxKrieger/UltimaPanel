@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState, PageHeader } from "@/components/ui/page";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { requirePanelAccess } from "@/lib/admin";
+import { requirePanelAccessPage } from "@/lib/admin";
 import { db } from "@/lib/db";
 import { admins, resellers } from "@/lib/db/schema";
 import { formatDay } from "@/lib/utils";
@@ -13,7 +13,7 @@ import { formatDay } from "@/lib/utils";
 export const metadata = { title: "Team" };
 
 export default async function TeamPage() {
-  const { role, workspaceId } = await requirePanelAccess();
+  const { role, workspaceId } = await requirePanelAccessPage();
   if (role === "reseller") redirect("/admin");
 
   const [adminRows, resellerRows] = await Promise.all([

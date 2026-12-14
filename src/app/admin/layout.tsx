@@ -6,7 +6,7 @@ import { AdminNav } from "@/components/admin-nav";
 import { ClaimAdmin } from "@/components/claim-admin";
 import { Logo } from "@/components/logo";
 import { SignOutButton } from "@/components/sign-out-button";
-import { getPanelMembership, requirePanelAccess } from "@/lib/admin";
+import { getPanelMembership, requirePanelAccessPage } from "@/lib/admin";
 import { getSessionUser } from "@/lib/auth/server";
 import { db } from "@/lib/db";
 import { appSettings } from "@/lib/db/schema";
@@ -40,7 +40,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
     );
   }
 
-  const { role, workspaceId } = await requirePanelAccess();
+  const { role, workspaceId } = await requirePanelAccessPage();
   const nameSetting = await db.query.appSettings.findFirst({
     where: and(eq(appSettings.workspaceId, workspaceId), eq(appSettings.key, "panel_name")),
   });

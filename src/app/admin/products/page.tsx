@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { EmptyState, PageHeader } from "@/components/ui/page";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { requirePanelAccess } from "@/lib/admin";
+import { requirePanelAccessPage } from "@/lib/admin";
 import { db } from "@/lib/db";
 import { licenses, products } from "@/lib/db/schema";
 import { formatNumber } from "@/lib/utils";
@@ -19,7 +19,7 @@ import { formatNumber } from "@/lib/utils";
 export const metadata = { title: "Applications" };
 
 export default async function ProductsPage() {
-  const { role, workspaceId } = await requirePanelAccess();
+  const { role, workspaceId } = await requirePanelAccessPage();
   if (role === "reseller") redirect("/admin");
 
   const rows = await db

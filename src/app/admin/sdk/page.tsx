@@ -5,10 +5,10 @@ import { SdkConsole } from "@/components/admin/sdk-generator";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page";
-import { requirePanelAccess } from "@/lib/admin";
+import { requirePanelAccessPage } from "@/lib/admin";
 import { db } from "@/lib/db";
 import { products, workspaces } from "@/lib/db/schema";
-import { and, asc, eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { deriveLegacyKuroSecret } from "@/lib/kuro-legacy";
 import { deriveApplicationCredentials } from "@/lib/application-security";
 
@@ -55,7 +55,7 @@ function requestOrigin(requestHeaders: Headers) {
 }
 
 export default async function SdkPage() {
-  const { role, workspaceId } = await requirePanelAccess();
+  const { role, workspaceId } = await requirePanelAccessPage();
   if (role === "reseller") redirect("/admin");
 
   const [workspace, productsForSdk] = await Promise.all([
@@ -64,7 +64,7 @@ export default async function SdkPage() {
       columns: { publicId: true },
     }),
     db.query.products.findMany({
-      where: and(eq(products.workspaceId, workspaceId), eq(products.active, true)),
+      where: eq(products.workspaceId, workspaceId),
       columns: {
         id: true,
         name: true,
@@ -74,6 +74,7 @@ export default async function SdkPage() {
         requireHmac: true,
         requireEncryption: true,
         allowLegacyConnect: true,
+        active: true,
       },
       orderBy: [asc(products.name)],
     }),
