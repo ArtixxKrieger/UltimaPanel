@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, gte, gt, inArray, sql } from "drizzle-orm";
+import { and, eq, gte, gt, inArray, notExists, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
@@ -515,6 +515,75 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
     revalidatePath("/admin/products");
     revalidatePath("/admin/licenses");
     return { ok: true, message: parsed.data.id ? "Product updated." : "Product created." };
+  } catch (error) {
+    return { ok: false, message: errorMessage(error) };
+  }
+}
+
+export async function deleteProductAction(id: string): Promise<ActionResult> {
+  try {
+    const owner = await requireOwner();
+    if (!z.string().uuid().safeParse(id).success) {
+      return { ok: false, message: "Invalid product." };
+    }
+
+    const [deleted] = await db
+      .delete(products)
+      .where(
+        and(
+          eq(products.id, id),
+          eq(products.workspaceId, owner.workspaceId),
+          notExists(
+            db
+              .select({ id: licenses.id })
+              .from(licenses)
+              .where(
+                and(
+                  eq(licenses.productId, products.id),
+                  eq(licenses.workspaceId, owner.workspaceId),
+                ),
+              ),
+          ),
+        ),
+      )
+      .returning({ id: products.id, name: products.name });
+
+    if (!deleted) {
+      const product = await db.query.products.findFirst({
+        where: and(eq(products.id, id), eq(products.workspaceId, owner.workspaceId)),
+        columns: { id: true, name: true },
+      });
+      if (!product) return { ok: false, message: "Product not found." };
+
+      const [licenseCount] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(licenses)
+        .where(and(eq(licenses.productId, id), eq(licenses.workspaceId, owner.workspaceId)));
+      const count = licenseCount?.count ?? 0;
+      if (count > 0) {
+        return {
+          ok: false,
+          message: `Cannot remove ${product.name} while ${count} license${count === 1 ? " is" : "s are"} linked. Delete those keys first.`,
+        };
+      }
+      return { ok: false, message: "Could not remove this product. Refresh and try again." };
+    }
+
+    await logAudit({
+      workspaceId: owner.workspaceId,
+      actorType: "admin",
+      actorId: owner.id,
+      actorLabel: owner.email,
+      action: "product.deleted",
+      targetType: "product",
+      targetId: deleted.id,
+      metadata: { name: deleted.name },
+    });
+
+    revalidatePath("/admin/products");
+    revalidatePath("/admin/licenses");
+    revalidatePath("/admin");
+    return { ok: true, message: "Product removed." };
   } catch (error) {
     return { ok: false, message: errorMessage(error) };
   }

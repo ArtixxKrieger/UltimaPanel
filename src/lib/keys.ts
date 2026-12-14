@@ -33,7 +33,9 @@ export function keyPreview(raw: string): string {
 function encryptionKey(): Buffer {
   const secret = process.env.KEY_ENCRYPTION_SECRET;
   if (!secret) {
-    throw new Error("KEY_ENCRYPTION_SECRET is not set");
+    throw new Error(
+      "Key encryption is not configured on this server. Set KEY_ENCRYPTION_SECRET in the server environment and restart or redeploy.",
+    );
   }
   return createHash("sha256").update(secret).digest();
 }

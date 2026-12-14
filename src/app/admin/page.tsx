@@ -168,17 +168,18 @@ export default async function AdminOverviewPage() {
               </div>
             </div>
             <div className="rounded-xl border border-line-soft bg-ink-2 p-4">
-              <p className="text-[11px] uppercase tracking-wider text-muted">Your project endpoint</p>
+              <p className="text-[11px] uppercase tracking-wider text-muted">Example request · not executed</p>
               <pre className="mono mt-2 overflow-x-auto text-[11px] leading-relaxed text-fg/80">
 {`POST /api/v1/projects/${workspace.publicId}/validate
 content-type: application/json
 
 {
-  "key": "ULTA-ABCDE-...",
+  "key": "YOUR-ISSUED-KEY",
   "hwid": "device-fingerprint"
 }
 
-→ { "valid": true, "code": "valid" }`}
+// Example response for a valid key:
+{ "valid": true, "code": "valid" }`}
               </pre>
             </div>
           </div>

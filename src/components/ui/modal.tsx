@@ -42,7 +42,7 @@ export function Modal({
         aria-modal="true"
         aria-label={title}
         className={cn(
-          "relative z-10 w-full rounded-xl border border-line bg-panel shadow-2xl shadow-black/60",
+          "relative z-10 max-h-[calc(100dvh-2rem)] w-full overflow-y-auto rounded-xl border border-line bg-panel shadow-2xl shadow-black/60",
           wide ? "max-w-3xl" : "max-w-lg",
         )}
       >

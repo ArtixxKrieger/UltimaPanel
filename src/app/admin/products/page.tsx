@@ -1,18 +1,20 @@
 import { desc, sql } from "drizzle-orm";
-import { Boxes, Cpu, Timer } from "lucide-react";
-import { ProductDialog, ProductStateToggle, type ProductRecord } from "@/components/admin/product-dialog";
-import { Badge } from "@/components/ui/badge";
+import { redirect } from "next/navigation";
+import { ProductDeleteButton, ProductDialog, ProductStateToggle, type ProductRecord } from "@/components/admin/product-dialog";
 import { Card } from "@/components/ui/card";
 import { EmptyState, PageHeader } from "@/components/ui/page";
+import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { requirePanelAccess } from "@/lib/admin";
 import { db } from "@/lib/db";
 import { licenses, products } from "@/lib/db/schema";
-import { requireAdminPage } from "@/lib/admin";
 import { formatNumber } from "@/lib/utils";
 
 export const metadata = { title: "Products" };
 
 export default async function ProductsPage() {
-  const { workspaceId } = await requireAdminPage();
+  const { role, workspaceId } = await requirePanelAccess();
+  if (role === "reseller") redirect("/admin");
+
   const rows = await db
     .select({
       id: products.id,
@@ -39,7 +41,7 @@ export default async function ProductsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Products"
-        description="Group keys by product. HWID policy and default duration are inherited at generation time."
+        description="Manage product defaults, reseller pricing, and linked license counts."
         actions={<ProductDialog />}
       />
 
@@ -52,69 +54,61 @@ export default async function ProductsPage() {
           />
         </Card>
       ) : (
-        <div className="grid gap-3 md:grid-cols-2">
-          {rows.map((product) => {
-            const record: ProductRecord = {
-              id: product.id,
-              name: product.name,
-              slug: product.slug,
-              description: product.description,
-              defaultDurationDays: product.defaultDurationDays,
-              keyPriceCredits: product.keyPriceCredits,
-              hwidLock: product.hwidLock,
-              active: product.active,
-            };
-            return (
-              <Card key={product.id} className="p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <span className="grid size-9 place-items-center rounded-lg border border-line bg-ink-2 text-accent">
-                      <Boxes className="size-4" />
-                    </span>
-                    <div>
-                      <p className="text-sm font-medium text-fg">{product.name}</p>
-                      <p className="mono text-[11px] text-muted">{product.slug}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <Badge tone={product.active ? "success" : "neutral"} dot>
-                      {product.active ? "Active" : "Disabled"}
-                    </Badge>
-                    <ProductDialog product={record} />
-                  </div>
-                </div>
-
-                {product.description ? (
-                  <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-muted">{product.description}</p>
-                ) : null}
-
-                <div className="mt-4 grid grid-cols-2 gap-2 border-t border-line-soft pt-3 sm:grid-cols-4">
-                  <Metric icon={<Timer className="size-3" />} label="Default" value={product.defaultDurationDays === 0 ? "Lifetime" : `${product.defaultDurationDays}d`} />
-                  <Metric icon={<Cpu className="size-3" />} label="HWID" value={product.hwidLock ? "Locked" : "Open"} />
-                  <Metric label="Price" value={`${product.keyPriceCredits} credits`} />
-                  <Metric label="Keys" value={`${formatNumber(product.activeLicenses)}/${formatNumber(product.licenseCount)}`} />
-                </div>
-
-                <div className="mt-3 flex justify-end">
-                  <ProductStateToggle id={product.id} active={product.active} />
-                </div>
-              </Card>
-            );
-          })}
-        </div>
+        <Card>
+          <Table className="min-w-[760px]">
+            <THead>
+              <TR>
+                <TH>Product</TH>
+                <TH>Default term</TH>
+                <TH>Device lock</TH>
+                <TH>Reseller price</TH>
+                <TH>Licenses</TH>
+                <TH>Status</TH>
+                <TH className="text-right">Actions</TH>
+              </TR>
+            </THead>
+            <TBody>
+              {rows.map((product) => {
+                const record: ProductRecord = {
+                  id: product.id,
+                  name: product.name,
+                  slug: product.slug,
+                  description: product.description,
+                  defaultDurationDays: product.defaultDurationDays,
+                  keyPriceCredits: product.keyPriceCredits,
+                  hwidLock: product.hwidLock,
+                  active: product.active,
+                };
+                return (
+                  <TR key={product.id}>
+                    <TD>
+                      <p className="font-medium text-fg">{product.name}</p>
+                      <code className="mono text-[10px] text-muted">{product.slug}</code>
+                    </TD>
+                    <TD className="text-muted">
+                      {product.defaultDurationDays === 0 ? "Lifetime" : `${product.defaultDurationDays} days`}
+                    </TD>
+                    <TD className="text-muted">{product.hwidLock ? "Locked" : "Open"}</TD>
+                    <TD className="mono text-muted">{formatNumber(product.keyPriceCredits)} credits</TD>
+                    <TD className="text-muted">
+                      {formatNumber(product.activeLicenses)} active / {formatNumber(product.licenseCount)} total
+                    </TD>
+                    <TD>
+                      <ProductStateToggle id={product.id} name={product.name} active={product.active} />
+                    </TD>
+                    <TD>
+                      <div className="flex items-center justify-end gap-1">
+                        <ProductDialog product={record} />
+                        {role === "owner" ? <ProductDeleteButton id={product.id} name={product.name} /> : null}
+                      </div>
+                    </TD>
+                  </TR>
+                );
+              })}
+            </TBody>
+          </Table>
+        </Card>
       )}
-    </div>
-  );
-}
-
-function Metric({ label, value, icon }: { label: string; value: string; icon?: React.ReactNode }) {
-  return (
-    <div>
-      <p className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-muted">
-        {icon}
-        {label}
-      </p>
-      <p className="mt-0.5 text-xs text-fg">{value}</p>
     </div>
   );
 }

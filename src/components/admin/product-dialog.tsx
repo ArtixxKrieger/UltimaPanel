@@ -1,11 +1,12 @@
 "use client";
 
-import { Boxes, Loader2, Pencil, Plus } from "lucide-react";
-import { useActionState, useEffect, useState } from "react";
+import { Boxes, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { useActionState, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { toggleProductAction, upsertProductAction, type ActionResult } from "@/actions/admin";
+import { deleteProductAction, toggleProductAction, upsertProductAction, type ActionResult } from "@/actions/admin";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { SubmitButton } from "@/components/ui/submit-button";
@@ -57,17 +58,20 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
         onClose={() => setOpen(false)}
         title={editing ? "Edit product" : "New product"}
         description="Products group keys and define the default HWID policy."
+        wide
       >
         <form action={formAction} className="space-y-4">
           {product ? <input type="hidden" name="id" value={product.id} /> : null}
 
-          <Field label="Name">
-            <Input name="name" defaultValue={product?.name} placeholder="Pro Suite" required minLength={2} />
-          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Name">
+              <Input name="name" defaultValue={product?.name} placeholder="Pro Suite" required minLength={2} />
+            </Field>
 
-          <Field label="Slug" hint="Used in API responses. Auto-generated from the name if empty.">
-            <Input name="slug" defaultValue={product?.slug} placeholder="pro-suite" className="mono" />
-          </Field>
+            <Field label="Slug" hint="Used in API responses. Auto-generated from the name if empty.">
+              <Input name="slug" defaultValue={product?.slug} placeholder="pro-suite" className="mono" />
+            </Field>
+          </div>
 
           <Field label="Description">
             <Textarea name="description" defaultValue={product?.description ?? ""} rows={2} placeholder="Optional" />
@@ -139,7 +143,53 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
   );
 }
 
-export function ProductStateToggle({ id, active }: { id: string; active: boolean }) {
+export function ProductDeleteButton({ id, name }: { id: string; name: string }) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  function remove() {
+    startTransition(async () => {
+      const result = await deleteProductAction(id);
+      if (result.ok) {
+        setConfirmOpen(false);
+        toast.success(result.message);
+        router.refresh();
+      } else {
+        toast.error(result.message ?? "Could not remove product.");
+      }
+    });
+  }
+
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="icon"
+        onClick={() => setConfirmOpen(true)}
+        disabled={pending}
+        aria-label={`Remove ${name}`}
+        title="Remove product"
+        className="text-muted hover:bg-danger/10 hover:text-danger"
+      >
+        {pending ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+      </Button>
+      <ConfirmDialog
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        onConfirm={remove}
+        title="Remove product?"
+        description={`Remove ${name}? Products with linked license keys cannot be removed. Delete those keys first; this action never deletes keys automatically.`}
+        confirmLabel="Remove product"
+        pendingLabel="Removing…"
+        pending={pending}
+        danger
+      />
+    </>
+  );
+}
+
+export function ProductStateToggle({ id, name, active }: { id: string; name: string; active: boolean }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
 
@@ -156,9 +206,16 @@ export function ProductStateToggle({ id, active }: { id: string; active: boolean
   }
 
   return (
-    <Button variant="secondary" size="sm" onClick={toggle} disabled={pending}>
+    <Button
+      variant={active ? "secondary" : "outline"}
+      size="sm"
+      onClick={toggle}
+      disabled={pending}
+      aria-label={`${active ? "Disable" : "Enable"} ${name}`}
+      title={`Click to ${active ? "disable" : "enable"} ${name}`}
+    >
       {pending ? <Loader2 className="size-3.5 animate-spin" /> : null}
-      {active ? "Disable" : "Enable"}
+      {active ? "Active" : "Disabled"}
     </Button>
   );
 }
