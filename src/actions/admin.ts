@@ -22,6 +22,7 @@ import {
 } from "@/lib/duration";
 import {
   admins,
+  adminTransactions,
   appSettings,
   blacklistEntries,
   licenses,
@@ -84,7 +85,7 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
         columns: { id: true },
       });
       if (existingProduct) {
-        return { ok: false, message: "Select a product before generating keys." };
+        return { ok: false, message: "Select an application before generating keys." };
       }
     }
 
@@ -96,14 +97,16 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
         where: and(eq(products.id, productId), eq(products.workspaceId, workspaceId)),
         columns: { id: true, name: true, keyPriceCredits: true, active: true },
       });
-      if (!product) return { ok: false, message: "Product not found." };
-      if (!product.active) return { ok: false, message: "Product is disabled." };
+      if (!product) return { ok: false, message: "Application not found." };
+      if (!product.active) return { ok: false, message: "Application is disabled." };
       salePriceCredits = product.keyPriceCredits;
     }
 
     const quantity = customKeys?.length ?? parsed.data.quantity;
     const totalCost = salePriceCredits * quantity;
     let debitedBalance: number | null = null;
+    let walletId: string | null = null;
+    let walletType: "admin" | "reseller" | null = null;
     if (role === "reseller") {
       const reseller = await db.query.resellers.findFirst({
         where: and(eq(resellers.userId, user.id), eq(resellers.workspaceId, workspaceId)),
@@ -111,6 +114,8 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
       });
       if (!reseller?.active) return { ok: false, message: "Reseller account is inactive." };
       resellerId = reseller.id;
+      walletId = reseller.id;
+      walletType = "reseller";
       const [debited] = await db
         .update(resellers)
         .set({ creditBalance: sql`${resellers.creditBalance} - ${totalCost}`, updatedAt: new Date() })
@@ -125,10 +130,31 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
         .returning({ creditBalance: resellers.creditBalance });
       if (!debited) return { ok: false, message: "Insufficient credits for this batch." };
       debitedBalance = debited.creditBalance;
+    } else if (role === "admin") {
+      const adminAccount = await db.query.admins.findFirst({
+        where: and(eq(admins.userId, user.id), eq(admins.workspaceId, workspaceId), eq(admins.role, "admin")),
+        columns: { id: true },
+      });
+      if (!adminAccount) return { ok: false, message: "Admin account is not available in this workspace." };
+      walletId = adminAccount.id;
+      walletType = "admin";
+      const [debited] = await db
+        .update(admins)
+        .set({ creditBalance: sql`${admins.creditBalance} - ${totalCost}` })
+        .where(
+          and(
+            eq(admins.id, adminAccount.id),
+            eq(admins.workspaceId, workspaceId),
+            gte(admins.creditBalance, totalCost),
+          ),
+        )
+        .returning({ creditBalance: admins.creditBalance });
+      if (!debited) return { ok: false, message: "Insufficient credits for this batch." };
+      debitedBalance = debited.creditBalance;
     }
 
     let keys: IssuedKey[] = [];
-    let resellerTransactionId: string | null = null;
+    let transactionId: string | null = null;
     try {
       keys = await issueLicenses({
         workspaceId,
@@ -142,12 +168,11 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
         createdBy: user.email,
         prefix: parsed.data.prefix,
       });
-      if (resellerId && debitedBalance !== null) {
-        const [transaction] = await db
-          .insert(resellerTransactions)
-          .values({
+      if (walletId && debitedBalance !== null) {
+        if (walletType === "reseller") {
+          const [transaction] = await db.insert(resellerTransactions).values({
             workspaceId,
-            resellerId,
+            resellerId: walletId,
             type: "debit",
             amount: -totalCost,
             balanceAfter: debitedBalance,
@@ -155,8 +180,21 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
             createdBy: user.email,
           })
           .returning({ id: resellerTransactions.id });
-        resellerTransactionId = transaction?.id ?? null;
-        if (!transaction) throw new Error("Could not record reseller credit usage.");
+          transactionId = transaction?.id ?? null;
+          if (!transaction) throw new Error("Could not record reseller credit usage.");
+        } else {
+          const [transaction] = await db.insert(adminTransactions).values({
+            workspaceId,
+            adminId: walletId,
+            type: "debit",
+            amount: -totalCost,
+            balanceAfter: debitedBalance,
+            reason: `${quantity} key(s)`,
+            createdBy: user.email,
+          }).returning({ id: adminTransactions.id });
+          transactionId = transaction?.id ?? null;
+          if (!transaction) throw new Error("Could not record admin credit usage.");
+        }
       }
 
       await logAudit({
@@ -179,19 +217,31 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
           .delete(licenses)
           .where(and(inArray(licenses.id, keys.map((key) => key.id)), eq(licenses.workspaceId, workspaceId)));
       }
-      if (resellerId && debitedBalance !== null) {
-        if (resellerTransactionId) {
-          await db
-            .delete(resellerTransactions)
-            .where(and(
-              eq(resellerTransactions.id, resellerTransactionId),
+      if (walletId && walletType && debitedBalance !== null) {
+        if (transactionId) {
+          if (walletType === "reseller") {
+            await db.delete(resellerTransactions).where(and(
+              eq(resellerTransactions.id, transactionId),
               eq(resellerTransactions.workspaceId, workspaceId),
             ));
+          } else {
+            await db.delete(adminTransactions).where(and(
+              eq(adminTransactions.id, transactionId),
+              eq(adminTransactions.workspaceId, workspaceId),
+            ));
+          }
         }
-        await db
-          .update(resellers)
-          .set({ creditBalance: sql`${resellers.creditBalance} + ${totalCost}`, updatedAt: new Date() })
-          .where(and(eq(resellers.id, resellerId), eq(resellers.workspaceId, workspaceId)));
+        if (walletType === "reseller") {
+          await db
+            .update(resellers)
+            .set({ creditBalance: sql`${resellers.creditBalance} + ${totalCost}`, updatedAt: new Date() })
+            .where(and(eq(resellers.id, walletId), eq(resellers.workspaceId, workspaceId)));
+        } else {
+          await db
+            .update(admins)
+            .set({ creditBalance: sql`${admins.creditBalance} + ${totalCost}` })
+            .where(and(eq(admins.id, walletId), eq(admins.workspaceId, workspaceId)));
+        }
       }
       throw error;
     }
@@ -209,7 +259,7 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
     return {
       ok: true,
       message:
-        resellerId && debitedBalance !== null
+        walletId && debitedBalance !== null
           ? `${keys.length} key${keys.length === 1 ? "" : "s"} generated. ${totalCost} credits deducted; ${debitedBalance} remaining.`
           : `${keys.length} key${keys.length === 1 ? "" : "s"} generated. Copy them now — they are shown once.`,
       keys: keys.map((key) => ({ key: key.key, preview: key.preview })),
@@ -263,97 +313,8 @@ export async function licenseCommand(input: {
 
     const now = new Date();
     let message = "Updated.";
-    const billable = role === "reseller" && (input.intent === "extend" || input.intent === "change_duration");
-    const charge = billable ? license.salePriceCredits : 0;
-
-    if (billable && charge > 0) {
-      if (!resellerAccount) return { ok: false, message: "Reseller account is inactive." };
-      const days =
-        input.intent === "extend"
-          ? Math.max(1, Math.min(input.days ?? 30, 36_500))
-          : Math.max(0, Math.min(input.days ?? 30, 36_500));
-      if (input.intent === "extend" && license.durationDays === 0) {
-        return { ok: false, message: "Lifetime licenses do not expire." };
-      }
-
-      const reason =
-        input.intent === "extend" ? `Extended license by ${days} days` : `Changed license duration to ${days} days`;
-      const result = await db.execute<{
-        owns_license: boolean;
-        lifetime_license: boolean | null;
-        updated_license: boolean;
-        balance_after: number | null;
-      }>(sql`
-        WITH locked_license AS MATERIALIZED (
-          SELECT id, duration_days
-          FROM licenses
-          WHERE id = ${license.id}
-            AND workspace_id = ${workspaceId}
-            AND reseller_id = ${resellerAccount.id}
-          FOR UPDATE
-        ),
-        debited AS (
-          UPDATE resellers
-          SET credit_balance = credit_balance - ${charge}, updated_at = ${now}
-          WHERE id = ${resellerAccount.id}
-            AND workspace_id = ${workspaceId}
-            AND active = true
-            AND credit_balance >= ${charge}
-            AND EXISTS (
-              SELECT 1 FROM locked_license
-              WHERE ${input.intent === "extend" ? sql`duration_days <> 0` : sql`true`}
-            )
-          RETURNING id, credit_balance
-        ),
-        changed AS (
-          UPDATE licenses
-          SET
-            expires_at = ${
-              input.intent === "extend"
-                ? sql`CASE WHEN licenses.expires_at IS NULL THEN NULL ELSE licenses.expires_at + (${days} * interval '1 day') END`
-                : sql`CASE WHEN licenses.expires_at IS NOT NULL AND ${days} > 0 THEN ${now} + (${days} * interval '1 day') ELSE NULL END`
-            },
-            duration_days = ${
-              input.intent === "extend"
-                ? sql`CASE WHEN licenses.expires_at IS NULL THEN licenses.duration_days + ${days} ELSE licenses.duration_days END`
-                : sql`${days}`
-            },
-            pending_extension_minutes = CASE
-              WHEN ${input.intent === "change_duration"} THEN 0
-              ELSE licenses.pending_extension_minutes
-            END,
-            updated_at = ${now}
-          FROM debited, locked_license
-          WHERE licenses.id = locked_license.id
-            AND licenses.workspace_id = ${workspaceId}
-            AND licenses.reseller_id = debited.id
-          RETURNING licenses.id
-        ),
-        ledger AS (
-          INSERT INTO reseller_transactions (
-            workspace_id, reseller_id, type, amount, balance_after, reason, license_id, created_by
-          )
-          SELECT ${workspaceId}, debited.id, 'debit'::reseller_tx_type, -${charge}, debited.credit_balance, ${reason}, ${license.id}, ${user.email}
-          FROM debited
-          INNER JOIN changed ON true
-          RETURNING id
-        )
-        SELECT
-          EXISTS (SELECT 1 FROM locked_license) AS owns_license,
-          (SELECT duration_days = 0 FROM locked_license) AS lifetime_license,
-          EXISTS (SELECT 1 FROM changed) AS updated_license,
-          (SELECT credit_balance FROM debited) AS balance_after
-      `);
-      const outcome = result.rows[0];
-      if (!outcome?.owns_license) return { ok: false, message: "License not found on your reseller account." };
-      if (outcome.lifetime_license) return { ok: false, message: "Lifetime licenses do not expire." };
-      if (!outcome.updated_license) return { ok: false, message: "Insufficient credits for this action." };
-      message =
-        input.intent === "extend"
-          ? `Added ${days} day${days === 1 ? "" : "s"}. ${charge} credits deducted; ${outcome.balance_after} remaining.`
-          : `${days === 0 ? "License changed to lifetime." : `License duration changed to ${days} days.`} ${charge} credits deducted; ${outcome.balance_after} remaining.`;
-    } else {
-      switch (input.intent) {
+    const charge = 0;
+    switch (input.intent) {
         case "disable":
           await db
             .update(licenses)
@@ -428,7 +389,6 @@ export async function licenseCommand(input: {
           break;
         default:
           return { ok: false, message: "Unknown action." };
-      }
     }
 
     await logAudit({
@@ -461,13 +421,22 @@ export async function licenseCommand(input: {
   }
 }
 
-const productSchema = z.object({
+const applicationSchema = z.object({
   id: z.string().uuid().optional(),
   name: z.string().min(2).max(80),
   slug: z.string().max(48).optional(),
   description: z.string().max(400).optional(),
+  serviceStatus: z.enum(["online", "maintenance", "offline"]),
+  currentVersion: z.string().regex(/^\d{1,8}\.\d{1,8}\.\d{1,8}$/),
+  minimumVersion: z.string().regex(/^\d{1,8}\.\d{1,8}\.\d{1,8}$/),
+  heartbeatIntervalSeconds: z.coerce.number().int().min(15).max(3600),
+  forceUpdateUrl: z.union([z.literal(""), z.url()]).optional(),
+  maintenanceMessage: z.string().min(1).max(500),
+  requireHmac: z.boolean(),
+  requireEncryption: z.boolean(),
+  allowLegacyConnect: z.boolean(),
+  remoteConfig: z.record(z.string(), z.unknown()),
   defaultDurationDays: z.coerce.number().int().min(0).max(36_500),
-  keyPriceCredits: z.coerce.number().int().min(0).max(1_000_000),
   hwidLock: z.boolean(),
   active: z.boolean(),
 });
@@ -475,17 +444,42 @@ const productSchema = z.object({
 export async function upsertProductAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   try {
     const admin = await requireAdmin();
-    const parsed = productSchema.safeParse({
+    let remoteConfig: unknown;
+    try {
+      remoteConfig = JSON.parse(String(formData.get("remoteConfig") ?? "{}"));
+    } catch {
+      return { ok: false, message: "Remote configuration must be valid JSON." };
+    }
+    if (!remoteConfig || typeof remoteConfig !== "object" || Array.isArray(remoteConfig)) {
+      return { ok: false, message: "Remote configuration must be a JSON object." };
+    }
+    const parsed = applicationSchema.safeParse({
       id: formData.get("id") || undefined,
       name: formData.get("name"),
       slug: formData.get("slug") || undefined,
       description: formData.get("description") || undefined,
+      serviceStatus: formData.get("serviceStatus") ?? "online",
+      currentVersion: formData.get("currentVersion") ?? "1.0.0",
+      minimumVersion: formData.get("minimumVersion") ?? "1.0.0",
+      heartbeatIntervalSeconds: formData.get("heartbeatIntervalSeconds") ?? 60,
+      forceUpdateUrl: String(formData.get("forceUpdateUrl") ?? "").trim(),
+      maintenanceMessage: formData.get("maintenanceMessage") ?? "Server is under maintenance. Please try again later.",
+      requireHmac: formData.get("requireHmac") === "on",
+      requireEncryption: formData.get("requireEncryption") === "on",
+      allowLegacyConnect: formData.get("allowLegacyConnect") === "on",
+      remoteConfig,
       defaultDurationDays: formData.get("defaultDurationDays"),
-      keyPriceCredits: formData.get("keyPriceCredits") || 0,
       hwidLock: formData.get("hwidLock") === "on",
       active: formData.get("active") === "on",
     });
     if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid input" };
+
+    if (compareVersions(parsed.data.minimumVersion, parsed.data.currentVersion) > 0) {
+      return { ok: false, message: "Minimum version cannot be newer than the current version." };
+    }
+    if (String(JSON.stringify(parsed.data.remoteConfig)).length > 32_768) {
+      return { ok: false, message: "Remote configuration cannot exceed 32 KB." };
+    }
 
     const slug = slugify(parsed.data.slug || parsed.data.name);
     if (!slug) return { ok: false, message: "Slug is required." };
@@ -497,8 +491,17 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
           name: parsed.data.name,
           slug,
           description: parsed.data.description ?? null,
+          serviceStatus: parsed.data.serviceStatus,
+          currentVersion: parsed.data.currentVersion,
+          minimumVersion: parsed.data.minimumVersion,
+          heartbeatIntervalSeconds: parsed.data.heartbeatIntervalSeconds,
+          forceUpdateUrl: parsed.data.forceUpdateUrl || null,
+          maintenanceMessage: parsed.data.maintenanceMessage,
+          requireHmac: parsed.data.requireHmac,
+          requireEncryption: parsed.data.requireEncryption,
+          allowLegacyConnect: parsed.data.allowLegacyConnect,
+          remoteConfig: parsed.data.remoteConfig,
           defaultDurationDays: parsed.data.defaultDurationDays,
-          keyPriceCredits: parsed.data.keyPriceCredits,
           hwidLock: parsed.data.hwidLock,
           active: parsed.data.active,
           updatedAt: new Date(),
@@ -509,14 +512,23 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
         where: and(eq(products.workspaceId, admin.workspaceId), eq(products.slug, slug)),
         columns: { id: true },
       });
-      if (existing) return { ok: false, message: "A product with that slug already exists." };
+      if (existing) return { ok: false, message: "An application with that API ID already exists." };
       await db.insert(products).values({
         workspaceId: admin.workspaceId,
         name: parsed.data.name,
         slug,
         description: parsed.data.description ?? null,
+        serviceStatus: parsed.data.serviceStatus,
+        currentVersion: parsed.data.currentVersion,
+        minimumVersion: parsed.data.minimumVersion,
+        heartbeatIntervalSeconds: parsed.data.heartbeatIntervalSeconds,
+        forceUpdateUrl: parsed.data.forceUpdateUrl || null,
+        maintenanceMessage: parsed.data.maintenanceMessage,
+        requireHmac: parsed.data.requireHmac,
+        requireEncryption: parsed.data.requireEncryption,
+        allowLegacyConnect: parsed.data.allowLegacyConnect,
+        remoteConfig: parsed.data.remoteConfig,
         defaultDurationDays: parsed.data.defaultDurationDays,
-        keyPriceCredits: parsed.data.keyPriceCredits,
         hwidLock: parsed.data.hwidLock,
         active: parsed.data.active,
       });
@@ -527,15 +539,65 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
       actorType: "admin",
       actorId: admin.id,
       actorLabel: admin.email,
-      action: parsed.data.id ? "product.updated" : "product.created",
-      targetType: "product",
+      action: parsed.data.id ? "application.updated" : "application.created",
+      targetType: "application",
       targetId: parsed.data.id ?? slug,
       metadata: { name: parsed.data.name, slug },
     });
 
     revalidatePath("/admin/products");
     revalidatePath("/admin/licenses");
-    return { ok: true, message: parsed.data.id ? "Product updated." : "Product created." };
+    return { ok: true, message: parsed.data.id ? "Application updated." : "Application created." };
+  } catch (error) {
+    return { ok: false, message: errorMessage(error) };
+  }
+}
+
+function compareVersions(left: string, right: string): number {
+  const leftParts = left.split(".").map(Number);
+  const rightParts = right.split(".").map(Number);
+  for (let index = 0; index < 3; index += 1) {
+    const difference = (leftParts[index] ?? 0) - (rightParts[index] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return 0;
+}
+
+export async function setProductKeyPriceAction(
+  _prev: ActionResult,
+  formData: FormData,
+): Promise<ActionResult> {
+  try {
+    const admin = await requireAdmin();
+    const parsed = z.object({
+      id: z.string().uuid(),
+      keyPriceCredits: z.coerce.number().int().min(0).max(1_000_000),
+    }).safeParse({
+      id: formData.get("id"),
+      keyPriceCredits: formData.get("keyPriceCredits"),
+    });
+    if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid price." };
+
+    const [updated] = await db
+      .update(products)
+      .set({ keyPriceCredits: parsed.data.keyPriceCredits, updatedAt: new Date() })
+      .where(and(eq(products.id, parsed.data.id), eq(products.workspaceId, admin.workspaceId)))
+      .returning({ id: products.id, name: products.name });
+    if (!updated) return { ok: false, message: "Application not found." };
+
+    await logAudit({
+      workspaceId: admin.workspaceId,
+      actorType: "admin",
+      actorId: admin.id,
+      actorLabel: admin.email,
+      action: "application.key_price.updated",
+      targetType: "application",
+      targetId: updated.id,
+      metadata: { keyPriceCredits: parsed.data.keyPriceCredits },
+    });
+    revalidatePath("/admin/products");
+    revalidatePath("/admin/licenses");
+    return { ok: true, message: `Key price for ${updated.name} updated.` };
   } catch (error) {
     return { ok: false, message: errorMessage(error) };
   }
@@ -545,7 +607,7 @@ export async function deleteProductAction(id: string): Promise<ActionResult> {
   try {
     const owner = await requireOwner();
     if (!z.string().uuid().safeParse(id).success) {
-      return { ok: false, message: "Invalid product." };
+      return { ok: false, message: "Invalid application." };
     }
 
     const [deleted] = await db
@@ -574,7 +636,7 @@ export async function deleteProductAction(id: string): Promise<ActionResult> {
         where: and(eq(products.id, id), eq(products.workspaceId, owner.workspaceId)),
         columns: { id: true, name: true },
       });
-      if (!product) return { ok: false, message: "Product not found." };
+      if (!product) return { ok: false, message: "Application not found." };
 
       const [licenseCount] = await db
         .select({ count: sql<number>`count(*)::int` })
@@ -584,10 +646,10 @@ export async function deleteProductAction(id: string): Promise<ActionResult> {
       if (count > 0) {
         return {
           ok: false,
-          message: `Cannot remove ${product.name} while ${count} license${count === 1 ? " is" : "s are"} linked. Delete those keys first.`,
+          message: `Cannot remove ${product.name} while ${count} key${count === 1 ? " is" : "s are"} linked. Delete those keys first.`,
         };
       }
-      return { ok: false, message: "Could not remove this product. Refresh and try again." };
+      return { ok: false, message: "Could not remove this application. Refresh and try again." };
     }
 
     await logAudit({
@@ -595,8 +657,8 @@ export async function deleteProductAction(id: string): Promise<ActionResult> {
       actorType: "admin",
       actorId: owner.id,
       actorLabel: owner.email,
-      action: "product.deleted",
-      targetType: "product",
+      action: "application.deleted",
+      targetType: "application",
       targetId: deleted.id,
       metadata: { name: deleted.name },
     });
@@ -604,7 +666,7 @@ export async function deleteProductAction(id: string): Promise<ActionResult> {
     revalidatePath("/admin/products");
     revalidatePath("/admin/licenses");
     revalidatePath("/admin");
-    return { ok: true, message: "Product removed." };
+    return { ok: true, message: "Application removed." };
   } catch (error) {
     return { ok: false, message: errorMessage(error) };
   }
@@ -622,12 +684,12 @@ export async function toggleProductAction(id: string, active: boolean): Promise<
       actorType: "admin",
       actorId: admin.id,
       actorLabel: admin.email,
-      action: active ? "product.enabled" : "product.disabled",
-      targetType: "product",
+      action: active ? "application.enabled" : "application.disabled",
+      targetType: "application",
       targetId: id,
     });
     revalidatePath("/admin/products");
-    return { ok: true, message: active ? "Product enabled." : "Product disabled." };
+    return { ok: true, message: active ? "Application enabled." : "Application disabled." };
   } catch (error) {
     return { ok: false, message: errorMessage(error) };
   }
@@ -822,15 +884,36 @@ export async function createAdminAction(_prev: ActionResult, formData: FormData)
   try {
     const owner = await requireOwner();
     const email = String(formData.get("email") ?? "").trim().toLowerCase();
+    const credits = Number(formData.get("credits") ?? 0);
     if (!z.email().safeParse(email).success) return { ok: false, message: "Enter a valid email address." };
+    if (!Number.isInteger(credits) || credits < 0 || credits > 1_000_000) {
+      return { ok: false, message: "Starting credits must be a whole number between 0 and 1,000,000." };
+    }
     const existing = await db.query.admins.findFirst({ where: eq(admins.email, email), columns: { id: true } });
     if (existing) return { ok: false, message: "That email already has panel access." };
     const existingReseller = await db.query.resellers.findFirst({ where: eq(resellers.email, email), columns: { id: true } });
     if (existingReseller) return { ok: false, message: "That email already belongs to a reseller." };
-    const [created] = await db
-      .insert(admins)
-      .values({ email, role: "admin", workspaceId: owner.workspaceId, referrerEmail: owner.email })
-      .returning({ id: admins.id });
+    const result = await db.execute<{ id: string; credit_balance: number }>(sql`
+      WITH created AS (
+        INSERT INTO admins (workspace_id, email, role, referrer_email, credit_balance)
+        VALUES (${owner.workspaceId}, ${email}, 'admin', ${owner.email}, ${credits})
+        RETURNING id, workspace_id, credit_balance
+      ),
+      ledger AS (
+        INSERT INTO admin_transactions (
+          workspace_id, admin_id, type, amount, balance_after, reason, created_by
+        )
+        SELECT workspace_id, id, 'topup'::admin_tx_type, credit_balance, credit_balance,
+          'Initial credit', ${owner.email}
+        FROM created
+        WHERE credit_balance > 0
+        RETURNING id
+      )
+      SELECT created.id, created.credit_balance
+      FROM created
+      LEFT JOIN ledger ON true
+    `);
+    const created = result.rows[0];
     if (!created) return { ok: false, message: "Could not invite admin." };
 
     await logAudit({
@@ -841,10 +924,81 @@ export async function createAdminAction(_prev: ActionResult, formData: FormData)
       action: "admin.invited",
       targetType: "admin",
       targetId: created.id,
-      metadata: { email },
+      metadata: { email, credits },
     });
     revalidatePath("/admin/team");
-    return { ok: true, message: "Admin added. They can sign up using this email to access the panel." };
+    return {
+      ok: true,
+      message: `Admin added with ${credits} starting credits. They can sign up using this email to access the panel.`,
+    };
+  } catch (error) {
+    return { ok: false, message: errorMessage(error) };
+  }
+}
+
+export async function adjustAdminCreditsAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  try {
+    const owner = await requireOwner();
+    const parsed = z.object({
+      adminId: z.string().uuid(),
+      amount: z.coerce.number().int().min(-100_000).max(100_000).refine((value) => value !== 0),
+      reason: z.string().max(200).optional(),
+    }).safeParse({
+      adminId: formData.get("adminId"),
+      amount: formData.get("amount"),
+      reason: String(formData.get("reason") ?? "").trim() || undefined,
+    });
+    if (!parsed.success) return { ok: false, message: "Enter a non-zero whole number up to 100,000." };
+
+    const type = parsed.data.amount > 0 ? "topup" : "adjustment";
+    const result = await db.execute<{ balance_after: number }>(sql`
+      WITH adjusted AS (
+        UPDATE admins
+        SET credit_balance = credit_balance + ${parsed.data.amount}
+        WHERE id = ${parsed.data.adminId}
+          AND workspace_id = ${owner.workspaceId}
+          AND role = 'admin'
+          AND (${parsed.data.amount} > 0 OR credit_balance >= ${Math.abs(parsed.data.amount)})
+        RETURNING id, credit_balance
+      ),
+      ledger AS (
+        INSERT INTO admin_transactions (
+          workspace_id, admin_id, type, amount, balance_after, reason, created_by
+        )
+        SELECT ${owner.workspaceId}, id, ${type}::admin_tx_type, ${parsed.data.amount},
+          credit_balance, ${parsed.data.reason ?? (type === "topup" ? "Manual top-up" : "Manual adjustment")},
+          ${owner.email}
+        FROM adjusted
+        RETURNING id
+      )
+      SELECT adjusted.credit_balance AS balance_after
+      FROM adjusted
+      INNER JOIN ledger ON true
+    `);
+    const balanceAfter = result.rows[0]?.balance_after;
+    if (balanceAfter === undefined) {
+      const target = await db.query.admins.findFirst({
+        where: and(eq(admins.id, parsed.data.adminId), eq(admins.workspaceId, owner.workspaceId)),
+        columns: { id: true, role: true },
+      });
+      if (!target || target.role !== "admin") return { ok: false, message: "Admin not found." };
+      return { ok: false, message: "Balance cannot go below zero." };
+    }
+
+    await logAudit({
+      workspaceId: owner.workspaceId,
+      actorType: "admin",
+      actorId: owner.id,
+      actorLabel: owner.email,
+      action: "admin.credits.adjusted",
+      targetType: "admin",
+      targetId: parsed.data.adminId,
+      metadata: { amount: parsed.data.amount, balanceAfter, reason: parsed.data.reason ?? null },
+    });
+    revalidatePath("/admin/team");
+    revalidatePath("/admin");
+    revalidatePath("/admin/licenses");
+    return { ok: true, message: `Admin balance updated to ${balanceAfter}.` };
   } catch (error) {
     return { ok: false, message: errorMessage(error) };
   }

@@ -17,8 +17,10 @@ import {
 export const licenseStatus = pgEnum("license_status", ["active", "disabled", "revoked"]);
 export const actorType = pgEnum("actor_type", ["admin", "system", "reseller", "user", "api"]);
 export const resellerTxType = pgEnum("reseller_tx_type", ["topup", "debit", "refund", "adjustment"]);
+export const adminTxType = pgEnum("admin_tx_type", ["topup", "debit", "adjustment"]);
 export const adminRole = pgEnum("admin_role", ["owner", "admin"]);
 export const blacklistType = pgEnum("blacklist_type", ["ip", "hwid"]);
+export const applicationStatus = pgEnum("application_status", ["online", "maintenance", "offline"]);
 export type BlacklistType = (typeof blacklistType.enumValues)[number];
 
 export const workspaces = pgTable(
@@ -40,6 +42,16 @@ export const products = pgTable("products", {
   slug: text("slug").notNull(),
   description: text("description"),
   active: boolean("active").notNull().default(true),
+  serviceStatus: applicationStatus("service_status").notNull().default("online"),
+  currentVersion: text("current_version").notNull().default("1.0.0"),
+  minimumVersion: text("minimum_version").notNull().default("1.0.0"),
+  heartbeatIntervalSeconds: integer("heartbeat_interval_seconds").notNull().default(60),
+  forceUpdateUrl: text("force_update_url"),
+  maintenanceMessage: text("maintenance_message").notNull().default("Server is under maintenance. Please try again later."),
+  requireHmac: boolean("require_hmac").notNull().default(false),
+  requireEncryption: boolean("require_encryption").notNull().default(false),
+  allowLegacyConnect: boolean("allow_legacy_connect").notNull().default(true),
+  remoteConfig: jsonb("remote_config").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
   hwidLock: boolean("hwid_lock").notNull().default(true),
   defaultDurationDays: integer("default_duration_days").notNull().default(30),
   keyPriceCredits: integer("key_price_credits").notNull().default(0),
@@ -55,6 +67,7 @@ export const admins = pgTable(
     workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
     email: text("email").notNull().unique(),
     role: adminRole("role").notNull().default("admin"),
+    creditBalance: integer("credit_balance").notNull().default(0),
     referrerEmail: text("referrer_email"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -144,6 +157,25 @@ export const activations = pgTable(
     uniqueIndex("activations_license_hwid_idx").on(t.licenseId, t.hwid),
     index("activations_hwid_idx").on(t.hwid),
   ],
+);
+
+export const adminTransactions = pgTable(
+  "admin_transactions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    adminId: uuid("admin_id")
+      .notNull()
+      .references(() => admins.id, { onDelete: "cascade" }),
+    type: adminTxType("type").notNull(),
+    amount: integer("amount").notNull(),
+    balanceAfter: integer("balance_after").notNull(),
+    reason: text("reason"),
+    licenseId: uuid("license_id").references(() => licenses.id, { onDelete: "set null" }),
+    createdBy: text("created_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("admin_tx_admin_idx").on(t.adminId)],
 );
 
 export const resellerTransactions = pgTable(

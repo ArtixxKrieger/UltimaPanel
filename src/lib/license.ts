@@ -84,6 +84,7 @@ export type ValidationCode =
   | "revoked"
   | "product_disabled"
   | "product_mismatch"
+  | "application_required"
   | "hwid_required"
   | "hwid_mismatch"
   | "blocked_ip"
@@ -119,6 +120,7 @@ const MESSAGES: Record<ValidationCode, string> = {
   revoked: "License has been revoked.",
   product_disabled: "This product is no longer available.",
   product_mismatch: "This key does not belong to the selected product.",
+  application_required: "This license must be validated through its application endpoint.",
   hwid_required: "This license requires a hardware ID.",
   hwid_mismatch: "Hardware ID does not match this license.",
   blocked_ip: "This IP address is blocked.",
@@ -160,6 +162,9 @@ export async function validateLicense(args: ValidateArgs): Promise<ValidationRes
   });
 
   if (!license) return await reject("invalid_key", args);
+  if (license.product && !args.productSlug) {
+    return await reject("application_required", args, license.id);
+  }
   if (args.productSlug && license.product?.slug !== args.productSlug) {
     return await reject("product_mismatch", args, license.id);
   }

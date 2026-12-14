@@ -1,6 +1,6 @@
 import { desc, eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
-import { AdminInviteForm, RemovePanelUserButton } from "@/components/admin/team-actions";
+import { AdminCreditsDialog, AdminInviteForm, RemovePanelUserButton } from "@/components/admin/team-actions";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState, PageHeader } from "@/components/ui/page";
@@ -38,7 +38,7 @@ export default async function TeamPage() {
           <CardHeader>
             <div>
               <CardTitle>Add an admin</CardTitle>
-              <CardDescription>They can manage products, licenses, and reseller accounts. Audit access stays owner-only.</CardDescription>
+              <CardDescription>They can manage applications, keys, and resellers. Set starting credits for key generation; audit access stays owner-only.</CardDescription>
             </div>
           </CardHeader>
           <CardContent>
@@ -51,7 +51,7 @@ export default async function TeamPage() {
         <CardHeader>
           <div>
             <CardTitle>Admins</CardTitle>
-            <CardDescription>Admins manage products, licenses, and reseller accounts. Only the owner manages admins and settings.</CardDescription>
+            <CardDescription>Admins manage applications, keys, and reseller accounts. Credits are charged at key generation; only the owner manages admin accounts and balances.</CardDescription>
           </div>
         </CardHeader>
         {adminRows.length === 0 ? (
@@ -63,6 +63,7 @@ export default async function TeamPage() {
                 <TH>Email</TH>
                 <TH>Role</TH>
                 <TH>Referred by</TH>
+                <TH>Credits</TH>
                 <TH>Added</TH>
                 {role === "owner" ? <TH className="text-right">Access</TH> : null}
               </TR>
@@ -75,6 +76,13 @@ export default async function TeamPage() {
                     <Badge tone={row.role === "owner" ? "success" : "neutral"}>{row.role}</Badge>
                   </TD>
                   <TD className="text-xs text-muted">{row.referrerEmail ?? "—"}</TD>
+                  <TD>
+                    {row.role === "owner"
+                      ? <Badge tone="neutral">Unlimited</Badge>
+                      : role === "owner"
+                        ? <AdminCreditsDialog id={row.id} email={row.email} balance={row.creditBalance} />
+                        : <span className="mono text-xs">{row.creditBalance}</span>}
+                  </TD>
                   <TD className="text-xs text-muted">{formatDay(row.createdAt)}</TD>
                   {role === "owner" ? (
                     <TD className="text-right">

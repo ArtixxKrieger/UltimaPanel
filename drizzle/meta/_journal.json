@@ -50,6 +50,13 @@
       "when": 1797263103244,
       "tag": "0006_funny_zodiak",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797266330888,
+      "tag": "0007_bumpy_synch",
+      "breakpoints": true
     }
   ]
 }

@@ -75,7 +75,7 @@ function NewResellerSession({ open, onClose }: { open: boolean; onClose: () => v
           <Field label="Contact email">
             <Input name="email" type="email" placeholder="sales@acme.test" required />
           </Field>
-          <Field label="Starting credits" hint="Key generation and duration changes use the configured credit price.">
+          <Field label="Starting credits" hint="Credits are charged when this reseller generates keys.">
             <Input name="credits" type="number" min={0} max={1000000} defaultValue={0} />
           </Field>
           <div className="flex justify-end gap-2 border-t border-line-soft pt-4">

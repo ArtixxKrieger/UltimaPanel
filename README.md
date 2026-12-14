@@ -1,14 +1,15 @@
 # Ultima Panel
 
-An admin-only product and license control panel built with Next.js, React, TypeScript, Neon
+An internal application and license control panel built with Next.js, React, TypeScript, Neon
 Postgres, and Neon Managed Auth. The panel supports Owner, Admin, and Reseller accounts. There is
 no customer login or customer dashboard: customer apps validate license keys through the HTTP API.
 
 ## Features
 
 - Owner/admin/reseller access with email-based account invitations and one active panel session per account.
-- Separate owner workspaces with isolated products, licenses, settings, audit history, and project-specific validation URLs.
-- Product and reseller management, balances, and per-product reseller key pricing.
+- Separate owner workspaces with isolated applications, licenses, settings, audit history, and application-specific API URLs.
+- Owner, admin, and reseller management with role-specific credits and per-application key pricing.
+- Application service status, version gates, heartbeat settings, remote config, HMAC request signing, and optional AES-GCM payload encryption.
 - Random or custom key generation, bulk CSV export, reveal-on-demand, and encrypted key recovery.
 - Single-key and owner-only bulk reset, extend, edit-duration, delete, revoke, and enable/disable actions.
 - Owner/admin referral attribution for invited admins and resellers; manual reseller credit rewards.
@@ -19,8 +20,7 @@ no customer login or customer dashboard: customer apps validate license keys thr
 ## Setup and owner guide
 
 See the complete [Owner Guide](./docs/OWNER_GUIDE.md) for Neon setup, environment variables,
-first-owner claim, team invitations, Vercel deployment, role permissions, key operations, API
-examples, and JavaScript/C# / Python / C++ app integration.
+first-owner claim, team invitations, Vercel deployment, role permissions, key operations, API examples, application setup, and SDK integration guidance.
 
 Quick start after setting `.env.local`:
 
@@ -35,36 +35,40 @@ encryption secrets on the server; never bundle them into a client app.
 
 ## Validation API
 
-Each workspace has its own public project identifier. The workspace-wide endpoint accepts an
-optional product constraint:
+Each workspace has its own public project identifier. Application-bound licenses should use the
+application-scoped endpoints:
 
 ```http
-POST /api/v1/projects/{projectId}/validate
+POST /api/v1/projects/{projectId}/applications/{applicationSlug}/validate
 content-type: application/json
 
-{ "key": "YOUR-GENERATED-LICENSE-KEY", "hwid": "stable-install-id", "product": "optional-product-slug" }
+{ "key": "YOUR-GENERATED-LICENSE-KEY", "hwid": "stable-install-id", "appVersion": "1.0.0" }
 ```
 
-Successful checks return `valid: true` and `code: "valid"`. Failure codes include `invalid_key`,
-`expired`, `disabled`, `revoked`, `product_disabled`, `product_mismatch`, `hwid_required`, and
-`hwid_mismatch`, `blocked_ip`, and `blocked_hwid`. When supplied, `product` must match the key's
-product slug. Replace the key placeholder with the exact key from the panel; the API accepts custom
-prefixes and does not require `ULTA`.
-The SDK generator uses product-scoped URLs so changing its product selection changes the endpoint:
-`POST /api/v1/projects/{projectId}/products/{productSlug}/validate` and, for legacy compatibility,
-`POST /api/v1/projects/{projectId}/products/{productSlug}/connect`. These routes enforce the product
-in the URL on the server. The Kuro MD5 token and embedded client secret are compatibility-only and
-not secure against reverse engineering. The old `POST /api/v1/projects/{projectId}/connect` route
-remains available for existing clients.
-The old `POST /api/v1/validate` route is restricted to the migrated default workspace.
+New applications require HMAC-SHA256 request signatures by default; optional AES-256-GCM encrypts
+and authenticates request and response bodies. The SDK generator builds the selected application's
+endpoint and includes validation and heartbeat helpers. Heartbeat is periodic revalidation, not a
+server session or remote process-termination feature. Embedded client key material can be extracted;
+these controls deter tampering but are not an uncrackable security boundary. RSA response signing is
+not implemented.
+
+The matching heartbeat endpoint is
+`POST /api/v1/projects/{projectId}/applications/{applicationSlug}/heartbeat`. Older
+`/products/{productSlug}/...` paths remain aliases. The workspace-wide endpoint is for unscoped
+licenses, and the old `POST /api/v1/validate` route remains restricted to the migrated default
+workspace. The generated legacy `/connect` route uses the Kuro-compatible MD5 protocol and is
+compatibility-only; it can be disabled per application.
+
+Successful checks return `valid: true` and `code: "valid"`. The endpoint enforces application scope, version minimums, service state, device binding, expiry,
+and workspace IP/HWID blocks. The key prefix is customizable and is not hardcoded by the API;
+clients must submit the exact generated key.
 
 ## Reseller credits
 
-Resellers generate keys in the panel. The selected product's credit price is charged per generated
-key; generating without a product costs one credit. Extending a key or changing its duration also
-deducts that license's recorded sale price once per action, and is rejected if the reseller has
-insufficient credits. Device resets, status changes, revoking, and deleting do not cost credits.
-Admins can adjust reseller balances; each charge and adjustment is recorded in the ledger.
+Owners have unlimited key generation. Admins and resellers pay the selected application's price for
+each generated key; application creation and key extensions/duration changes are free. Admins receive
+starting credits when invited, and owners can adjust admin or reseller balances. Charges and balance
+adjustments are recorded in role-specific ledgers.
 
 ## Development checks
 

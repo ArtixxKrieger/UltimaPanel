@@ -1,15 +1,22 @@
 "use client";
 
-import { Boxes, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { AppWindow, Loader2, Pencil, Plus, Trash2, Wallet } from "lucide-react";
 import { useActionState, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { deleteProductAction, toggleProductAction, upsertProductAction, type ActionResult } from "@/actions/admin";
+import {
+  deleteProductAction,
+  setProductKeyPriceAction,
+  toggleProductAction,
+  upsertProductAction,
+  type ActionResult,
+} from "@/actions/admin";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Field, Input, Textarea } from "@/components/ui/input";
+import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { SubmitButton } from "@/components/ui/submit-button";
+import { formatNumber } from "@/lib/utils";
 
 const initial: ActionResult = { ok: false };
 
@@ -18,6 +25,16 @@ export type ProductRecord = {
   name: string;
   slug: string;
   description: string | null;
+  serviceStatus: "online" | "maintenance" | "offline";
+  currentVersion: string;
+  minimumVersion: string;
+  heartbeatIntervalSeconds: number;
+  forceUpdateUrl: string | null;
+  maintenanceMessage: string;
+  requireHmac: boolean;
+  requireEncryption: boolean;
+  allowLegacyConnect: boolean;
+  remoteConfig: Record<string, unknown>;
   defaultDurationDays: number;
   keyPriceCredits: number;
   hwidLock: boolean;
@@ -49,57 +66,100 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
       ) : (
         <Button onClick={() => setOpen(true)}>
           <Plus className="size-4" />
-          New product
+          New application
         </Button>
       )}
 
       <Modal
         open={open}
         onClose={() => setOpen(false)}
-        title={editing ? "Edit product" : "New product"}
-        description="Products group keys and define the default HWID policy."
+        title={editing ? "Application settings" : "New application"}
+        description="Configure the app API, service state, updates, heartbeat, and key defaults."
         wide
       >
         <form action={formAction} className="space-y-4">
           {product ? <input type="hidden" name="id" value={product.id} /> : null}
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Name">
-              <Input name="name" defaultValue={product?.name} placeholder="Pro Suite" required minLength={2} />
+            <Field label="Application name">
+              <Input name="name" defaultValue={product?.name} placeholder="Desktop Client" required minLength={2} />
             </Field>
 
-            <Field label="Slug" hint="Used in API responses. Auto-generated from the name if empty.">
-              <Input name="slug" defaultValue={product?.slug} placeholder="pro-suite" className="mono" />
+            <Field label="Application slug (API ID)" hint="Used in the endpoint. Auto-generated from the name if empty.">
+              <Input name="slug" defaultValue={product?.slug} placeholder="desktop-client" className="mono" />
             </Field>
           </div>
 
-          <Field label="Description">
-            <Textarea name="description" defaultValue={product?.description ?? ""} rows={2} placeholder="Optional" />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Service status">
+              <Select name="serviceStatus" defaultValue={product?.serviceStatus ?? "online"}>
+                <option value="online">Online</option>
+                <option value="maintenance">Maintenance</option>
+                <option value="offline">Offline</option>
+              </Select>
+            </Field>
+            <Field label="Heartbeat interval (seconds)" hint="Clients should check again at this interval. 15–3,600 seconds.">
+              <Input name="heartbeatIntervalSeconds" type="number" min={15} max={3600} defaultValue={product?.heartbeatIntervalSeconds ?? 60} required />
+            </Field>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Current version">
+              <Input name="currentVersion" defaultValue={product?.currentVersion ?? "1.0.0"} placeholder="1.0.0" required pattern="\d{1,8}\.\d{1,8}\.\d{1,8}" />
+            </Field>
+            <Field label="Minimum version" hint="Older clients receive an update-required response.">
+              <Input name="minimumVersion" defaultValue={product?.minimumVersion ?? "1.0.0"} placeholder="1.0.0" required pattern="\d{1,8}\.\d{1,8}\.\d{1,8}" />
+            </Field>
+          </div>
+
+          <Field label="Force-update URL" hint="Optional link returned when a client is below the minimum version.">
+            <Input name="forceUpdateUrl" type="url" defaultValue={product?.forceUpdateUrl ?? ""} placeholder="https://example.com/download" />
           </Field>
 
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Default duration (days)" hint="0 = lifetime.">
-              <Input
-                name="defaultDurationDays"
-                type="number"
-                min={0}
-                max={36500}
-                defaultValue={product?.defaultDurationDays ?? 30}
-                required
-              />
-            </Field>
-            <Field label="Price (credits)" hint="Reseller cost for each generated key.">
-              <Input
-                name="keyPriceCredits"
-                type="number"
-                min={0}
-                max={1_000_000}
-                defaultValue={product?.keyPriceCredits ?? 0}
-                required
-              />
-            </Field>
+          <Field label="Maintenance message">
+            <Textarea name="maintenanceMessage" defaultValue={product?.maintenanceMessage ?? "Server is under maintenance. Please try again later."} rows={2} maxLength={500} required />
+          </Field>
+
+          <div className="rounded-xl border border-line-soft bg-ink-2 p-4">
+            <p className="text-xs font-medium text-fg">API protection</p>
+            <p className="mt-1 text-[11px] leading-relaxed text-muted">
+              Keys embedded in client apps can be extracted. HMAC and encryption add friction; they do not replace server-side authorization or HTTPS.
+            </p>
+            <div className="mt-3 space-y-2.5">
+              <label className="flex items-start gap-2 text-xs text-fg">
+                <input type="checkbox" name="requireHmac" defaultChecked={product?.requireHmac ?? true} className="mt-0.5 size-3.5 accent-[#c8f75a]" />
+                <span>Require HMAC signatures on API v1 requests</span>
+              </label>
+              <label className="flex items-start gap-2 text-xs text-fg">
+                <input type="checkbox" name="requireEncryption" defaultChecked={product?.requireEncryption ?? false} className="mt-0.5 size-3.5 accent-[#c8f75a]" />
+                <span>Require AES-256-GCM request and response encryption</span>
+              </label>
+              <label className="flex items-start gap-2 text-xs text-fg">
+                <input type="checkbox" name="allowLegacyConnect" defaultChecked={product?.allowLegacyConnect ?? true} className="mt-0.5 size-3.5 accent-[#c8f75a]" />
+                <span>Allow the legacy MD5 <code className="mono">/connect</code> endpoint</span>
+              </label>
+            </div>
+          </div>
+
+          <Field label="Remote config (JSON)" hint="Delivered to a client only after its license validates. Use an object, for example {&quot;feature_a&quot;: true}.">
+            <Textarea
+              name="remoteConfig"
+              defaultValue={JSON.stringify(product?.remoteConfig ?? {}, null, 2)}
+              rows={5}
+              className="mono"
+              maxLength={32768}
+              spellCheck={false}
+            />
+          </Field>
+
+          <div className="border-t border-line-soft pt-4">
+            <p className="text-xs font-medium text-fg">License defaults</p>
+            <p className="mt-1 text-[11px] text-muted">These apply to keys generated for this application.</p>
           </div>
           <div className="grid grid-cols-2 gap-3">
+            <Field label="Default duration (days)" hint="0 = lifetime.">
+              <Input name="defaultDurationDays" type="number" min={0} max={36500} defaultValue={product?.defaultDurationDays ?? 30} required />
+            </Field>
             <div className="space-y-2 pt-6">
               <label className="flex items-center gap-2 text-xs text-fg">
                 <input
@@ -108,7 +168,7 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
                   defaultChecked={product?.hwidLock ?? true}
                   className="size-3.5 accent-[#c8f75a]"
                 />
-                Lock keys to a device
+                Lock keys to one device
               </label>
               <label className="flex items-center gap-2 text-xs text-fg">
                 <input
@@ -117,7 +177,7 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
                   defaultChecked={product?.active ?? true}
                   className="size-3.5 accent-[#c8f75a]"
                 />
-                Active
+                Application enabled
               </label>
             </div>
           </div>
@@ -133,9 +193,57 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
               {state.ok ? "Close" : "Cancel"}
             </Button>
             <SubmitButton pendingText="Saving…">
-              <Boxes className="size-4" />
-              {editing ? "Save product" : "Create product"}
+              <AppWindow className="size-4" />
+              {editing ? "Save application" : "Create application"}
             </SubmitButton>
+          </div>
+        </form>
+      </Modal>
+    </>
+  );
+}
+
+export function ApplicationPricingDialog({
+  id,
+  name,
+  keyPriceCredits,
+}: {
+  id: string;
+  name: string;
+  keyPriceCredits: number;
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [state, formAction] = useActionState(setProductKeyPriceAction, initial);
+
+  useEffect(() => {
+    if (!state.message) return;
+    if (state.ok) {
+      toast.success(state.message);
+      router.refresh();
+    } else {
+      toast.error(state.message);
+    }
+  }, [state, router]);
+
+  return (
+    <>
+      <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
+        <Wallet className="size-3.5" />
+        Key price
+      </Button>
+      <Modal open={open} onClose={() => setOpen(false)} title="Key pricing" description={`Set the credit cost for generating each ${name} key.`}>
+        <form action={formAction} className="space-y-4">
+          <input type="hidden" name="id" value={id} />
+          <Field label="Credits per generated key" hint="Charged to admins and resellers at key generation. Owners are unlimited.">
+            <Input name="keyPriceCredits" type="number" min={0} max={1_000_000} defaultValue={keyPriceCredits} required />
+          </Field>
+          <div className="rounded-lg border border-line-soft bg-ink-2 px-3 py-2 text-xs text-muted">
+            Current rate: <span className="mono text-fg">{formatNumber(keyPriceCredits)} credits per key</span>
+          </div>
+          <div className="flex justify-end gap-2 border-t border-line-soft pt-4">
+            <Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
+            <SubmitButton pendingText="Saving…">Save key price</SubmitButton>
           </div>
         </form>
       </Modal>
@@ -156,7 +264,7 @@ export function ProductDeleteButton({ id, name }: { id: string; name: string }) 
         toast.success(result.message);
         router.refresh();
       } else {
-        toast.error(result.message ?? "Could not remove product.");
+        toast.error(result.message ?? "Could not remove application.");
       }
     });
   }
@@ -169,7 +277,7 @@ export function ProductDeleteButton({ id, name }: { id: string; name: string }) 
         onClick={() => setConfirmOpen(true)}
         disabled={pending}
         aria-label={`Remove ${name}`}
-        title="Remove product"
+        title="Remove application"
         className="text-muted hover:bg-danger/10 hover:text-danger"
       >
         {pending ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
@@ -178,9 +286,9 @@ export function ProductDeleteButton({ id, name }: { id: string; name: string }) 
         open={confirmOpen}
         onClose={() => setConfirmOpen(false)}
         onConfirm={remove}
-        title="Remove product?"
-        description={`Remove ${name}? Products with linked license keys cannot be removed. Delete those keys first; this action never deletes keys automatically.`}
-        confirmLabel="Remove product"
+        title="Remove application?"
+        description={`Remove ${name}? Applications with linked keys cannot be removed. Delete those keys first; this action never deletes keys automatically.`}
+        confirmLabel="Remove application"
         pendingLabel="Removing…"
         pending={pending}
         danger
@@ -201,7 +309,7 @@ export function ProductStateToggle({ id, name, active }: { id: string; name: str
       toast.success(result.message);
       router.refresh();
     } else {
-      toast.error(result.message ?? "Could not update product.");
+      toast.error(result.message ?? "Could not update application.");
     }
   }
 

@@ -3,10 +3,16 @@
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { createAdminAction, removePanelUserAction, type ActionResult } from "@/actions/admin";
+import {
+  adjustAdminCreditsAction,
+  createAdminAction,
+  removePanelUserAction,
+  type ActionResult,
+} from "@/actions/admin";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Input } from "@/components/ui/input";
+import { Field, Input } from "@/components/ui/input";
+import { Modal } from "@/components/ui/modal";
 import { SubmitButton } from "@/components/ui/submit-button";
 
 const initial: ActionResult = { ok: false };
@@ -28,8 +34,62 @@ export function AdminInviteForm() {
   return (
     <form action={formAction} className="flex flex-col gap-2 sm:flex-row">
       <Input name="email" type="email" placeholder="admin@example.com" required className="sm:max-w-sm" />
+      <Input
+        name="credits"
+        type="number"
+        min={0}
+        max={1_000_000}
+        defaultValue={0}
+        aria-label="Starting credits"
+        title="Starting credits"
+        className="sm:max-w-40"
+      />
       <SubmitButton pendingText="Adding…">Add admin</SubmitButton>
     </form>
+  );
+}
+
+export function AdminCreditsDialog({ id, email, balance }: { id: string; email: string; balance: number }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [state, formAction] = useActionState(adjustAdminCreditsAction, initial);
+
+  useEffect(() => {
+    if (!state.message) return;
+    if (state.ok) {
+      toast.success(state.message);
+      router.refresh();
+    } else {
+      toast.error(state.message);
+    }
+  }, [state, router]);
+
+  return (
+    <>
+      <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
+        {balance} credits
+      </Button>
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Adjust admin credits"
+        description={`Set a credit adjustment for ${email}. Positive values add credits; negative values remove them.`}
+      >
+        <form action={formAction} className="space-y-4">
+          <input type="hidden" name="adminId" value={id} />
+          <Field label="Adjustment" hint="Whole number from -100,000 to 100,000, except zero.">
+            <Input name="amount" type="number" min={-100_000} max={100_000} required />
+          </Field>
+          <Field label="Reason">
+            <Input name="reason" maxLength={200} placeholder="Manual credit adjustment" />
+          </Field>
+          <div className="flex justify-end gap-2 border-t border-line-soft pt-4">
+            <Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
+            <SubmitButton pendingText="Saving…">Update balance</SubmitButton>
+          </div>
+        </form>
+      </Modal>
+    </>
   );
 }
 

@@ -10,6 +10,7 @@ import { db } from "@/lib/db";
 import { products, workspaces } from "@/lib/db/schema";
 import { and, asc, eq } from "drizzle-orm";
 import { deriveLegacyKuroSecret } from "@/lib/kuro-legacy";
+import { deriveApplicationCredentials } from "@/lib/application-security";
 
 export const metadata = { title: "SDK & API" };
 
@@ -64,7 +65,16 @@ export default async function SdkPage() {
     }),
     db.query.products.findMany({
       where: and(eq(products.workspaceId, workspaceId), eq(products.active, true)),
-      columns: { id: true, name: true, slug: true },
+      columns: {
+        id: true,
+        name: true,
+        slug: true,
+        currentVersion: true,
+        heartbeatIntervalSeconds: true,
+        requireHmac: true,
+        requireEncryption: true,
+        allowLegacyConnect: true,
+      },
       orderBy: [asc(products.name)],
     }),
   ]);
@@ -77,16 +87,26 @@ export default async function SdkPage() {
   if (!baseUrl) throw new Error("Could not determine the panel URL for the SDK endpoint.");
   const projectBase = `${baseUrl}/api/v1/projects/${workspace.publicId}`;
   const legacyConfigured = Boolean(process.env.KEY_ENCRYPTION_SECRET);
-  const sdkProducts = productsForSdk.map((product) => ({
-    ...product,
-    legacySecret: legacyConfigured ? deriveLegacyKuroSecret(workspaceId, product.id) : "",
-  }));
+  const sdkProducts = productsForSdk.map((product) => {
+    const credentials =
+      legacyConfigured && (product.requireHmac || product.requireEncryption)
+        ? deriveApplicationCredentials(workspaceId, product.id)
+        : { hmacKey: "", encryptionKey: "" };
+    return {
+      ...product,
+      legacySecret:
+        legacyConfigured && product.allowLegacyConnect
+          ? deriveLegacyKuroSecret(workspaceId, product.id)
+          : "",
+      ...credentials,
+    };
+  });
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="SDK & API"
-        description="Choose a product and integration protocol to generate copy-ready client code."
+        description="Choose an application and protocol to generate product-bound client code."
       />
 
       <SdkConsole projectBase={projectBase} products={sdkProducts} />
@@ -101,13 +121,13 @@ export default async function SdkPage() {
           </CardHeader>
           <CardContent className="space-y-2 text-xs leading-relaxed text-muted">
             <p>
-              A heartbeat is a periodic check made after login. A client sends its session token to the server;
-              the server can then notice an expired or revoked license and end that session without waiting for
-              the app to restart.
+              A heartbeat is a periodic license re-check after the app starts. The client sends the same license key,
+              device ID, and app version to the application&apos;s heartbeat endpoint at the interval configured in
+              Application settings.
             </p>
             <p className="text-fg">
-              This panel does not currently create sessions or provide a heartbeat route. Its live API validates
-              each request independently.
+              Heartbeats do not create server sessions or remotely close a process. Your app must stop protected
+              features when a heartbeat reports an invalid, expired, disabled, or outdated license.
             </p>
           </CardContent>
         </Card>
@@ -122,7 +142,7 @@ export default async function SdkPage() {
           <CardContent>
             <ul className="space-y-2 text-xs leading-relaxed text-muted">
               <li>HTTPS transport, workspace-scoped key lookup, and per-IP/per-key rate limits.</li>
-              <li>Optional HWID binding and server-side expiry, revoke, and disable checks; generated requests also enforce the selected product.</li>
+              <li>Optional device binding and server-side expiry, revoke, and disable checks; application endpoints enforce the selected app.</li>
               <li>
                 The project ID identifies the workspace; it is public routing information, not an API secret.
               </li>
@@ -147,20 +167,20 @@ export default async function SdkPage() {
           <div>
             <p className="mb-1 flex items-center gap-2 font-medium text-fg">
               <Code2 className="size-3.5 text-muted" />
-              Protected session API (HMAC + RSA + heartbeat)
+              Protected application API (HMAC + AES-GCM + heartbeat)
             </p>
             <p>
-              The example calls <code className="mono text-fg">/api/v1/auth</code> and{" "}
-              <code className="mono text-fg">/api/v1/heartbeat</code>; neither route exists here yet. Its compiled-in
-              HMAC and AES keys can be extracted from a distributed app, so they must not be treated as secrets.
-              An RSA public key is safe to ship, but this panel currently has no matching response-signing flow.
+              API v1 can require HMAC-SHA256 request signatures and AES-256-GCM encrypted request and response bodies.
+              The generated C++ SDK includes validation and heartbeat helpers. Its embedded key material can still
+              be extracted from a distributed binary; these controls deter tampering but are not a secret trust
+              boundary. Keep protected actions server-authorized.
             </p>
           </div>
           <div className="border-t border-line-soft pt-4">
             <p className="mb-1 font-medium text-fg">Kuro-compatible MD5 `/connect`</p>
             <p>
-              The generator provides this legacy form protocol at a workspace-specific{" "}
-              <code className="mono text-fg">/api/v1/projects/&lt;id&gt;/connect</code> route. Its MD5 token and
+              The generator provides this legacy form protocol at an application-scoped{" "}
+              <code className="mono text-fg">/api/v1/projects/&lt;id&gt;/applications/&lt;slug&gt;/connect</code> route. Its MD5 token and
               client-embedded compatibility secret are extractable; use the live JSON API for new integrations.
               The compatibility secret is derived from <code className="mono text-fg">KEY_ENCRYPTION_SECRET</code>,
               so rotating that server secret breaks existing generated Kuro clients.

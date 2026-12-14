@@ -17,8 +17,8 @@ server talks to the database. Client apps must never connect to Neon Postgres di
 
 | Role | Access |
 | --- | --- |
-| Owner | Full access, adds admins, manages team, products, key batches, panel name, settings, and all reseller balances. Owner-only bulk key operations. |
-| Admin | Manages products and prices, all licenses (including key reveal), reseller accounts, and balances. Admins cannot manage admins, change panel settings, run bulk license operations, or view the audit log. |
+| Owner | Full access, adds admins, manages team, applications, key batches, panel name, settings, and admin/reseller balances. Owner-only bulk key operations. |
+| Admin | Manages applications and their key prices, all licenses (including key reveal), reseller accounts, and reseller balances. Admins cannot manage admins, change panel settings, run bulk license operations, or view the audit log. |
 | Reseller | Works inside the inviting owner's workspace to generate, reveal, and manage only their own keys. Resellers have no API access and cannot see other resellers' data. |
 
 Each new, uninvited signup creates an isolated owner workspace. If an owner or admin has invited
@@ -86,6 +86,9 @@ When upgrading an existing deployment, apply pending migrations against the same
 using the updated app. The workspace migration (`0003_purple_shatterstar`) creates the default
 workspace and backfills existing admins, products, licenses, settings, audit entries, resellers,
 transactions, and webhook records into it. Existing license and reseller data is preserved.
+The application-settings migration adds version/status/security fields and admin credit accounts;
+it keeps existing applications compatible with older clients by setting their minimum version to
+`0.0.0`. New applications default to `1.0.0`.
 
 Open `http://localhost:3000/auth/sign-up` and create an account. A new account gets its own owner
 workspace; invited accounts join the workspace that invited them.
@@ -102,8 +105,8 @@ a database containing real accounts.
 
 ### 4. Add team members
 
-- **Owner:** open **Team → Add an admin**, enter their email, then tell them to sign up or sign in
-  using that exact email.
+- **Owner:** open **Team → Add an admin**, enter their email and starting credits, then tell them to
+  sign up or sign in using that exact email. The owner can adjust an admin's balance later.
 - **Admin or owner:** open **Resellers → New reseller**, enter the reseller's name, email, and
   starting credits.
 - **Reseller:** signs up or signs in with the email on the reseller record. They land in their
@@ -113,15 +116,18 @@ a database containing real accounts.
 Removing a panel member removes their panel role/access. It does not delete the identity from Neon
 Auth; that identity can no longer access the panel unless invited again.
 
-## Managing keys and products
+## Managing applications, keys, and credits
 
-1. Add a product under **Products**. Set its default duration, HWID policy, and key price in
-   credits. A price of `0` means reseller generation is free for that product.
-2. Open **Licenses → Generate keys**.
-3. Select a product, quantity, duration, and optional note/prefix.
-4. To use your own key strings, enter one custom key per line instead of leaving the custom-key
+1. Add an application under **Applications**. Creating an application does not cost credits.
+   Configure its API slug, status, version requirements, heartbeat interval, security options,
+   remote config, default key duration, and HWID policy.
+2. Set its per-key charge separately in **Key pricing**. A price of `0` means admin and reseller key
+   generation for that application is free.
+3. Open **Licenses → Generate keys**.
+4. Select an application, quantity, duration, and optional note/prefix.
+5. To use your own key strings, enter one custom key per line instead of leaving the custom-key
    field blank. Custom keys must contain 12–72 uppercase letters, digits, or hyphens and be unique.
-5. Copy or download the result immediately. Plaintext is only returned at generation time.
+6. Copy or download the result immediately. Plaintext is only returned at generation time.
 
 Each license has controls to reveal its key, enable/disable/revoke it, reset its device, extend it,
 change its duration (including lifetime), or delete it. Revealing a key is audited. Resellers can
@@ -139,12 +145,13 @@ Owners can use the bulk controls on the Licenses page:
 
 These are owner-only operations and require confirmation. Review the impact before proceeding.
 
-Reseller credit balances are managed in **Resellers**. The selected product's price is charged per
-issued key. A product price of `0` is free; generating a key without a product costs one credit.
-Each license stores the price originally charged. Reseller extensions and duration changes deduct
-that stored price once per action and fail if the balance is too low. Device resets, enable/disable,
-revoke, and delete actions are free. Charges and manual balance adjustments are recorded in the
-reseller transaction ledger.
+Owners have unlimited key generation. Admins and resellers pay the selected application's price for
+each generated key, including custom keys. Application creation, extending a key, changing its
+duration, device resets, enable/disable, revoke, and delete actions do not consume credits. When no
+application exists, an unscoped key costs one credit for admins/resellers; once an application
+exists, key generation requires selecting one. Each license stores its original sale price.
+Reseller charges and balance adjustments are recorded in the reseller ledger; admin charges and
+owner balance adjustments are recorded in the admin ledger.
 
 ## Blocking IP addresses and devices
 
@@ -177,84 +184,111 @@ commission percentage.
 
 ## Connecting an app to licensing
 
-The panel login is for staff only. A customer's app does **not** sign in to the panel and must not
-use Neon Auth or the database credentials. It sends a license key and a stable per-install device
-identifier to the validation endpoint:
+The panel login is for staff only. A customer app does **not** sign in to the panel and must not
+use Neon Auth or database credentials. It validates a key against the selected application:
 
 ```http
-POST https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/validate
+POST https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/applications/YOUR-APPLICATION-SLUG/validate
 content-type: application/json
 
-{"key":"YOUR-GENERATED-LICENSE-KEY","hwid":"your-stable-device-id"}
+{"key":"YOUR-GENERATED-LICENSE-KEY","hwid":"stable-install-id","appVersion":"1.0.0"}
 ```
 
-Successful response:
+In **SDK & API**, select the application and SDK type, then copy or download the generated client.
+Changing the application changes both endpoint paths; the server scopes every check to that
+application, so a key generated for another application will fail before activation or device
+binding. The key prefix is not fixed: the client must send the exact key entered/generated in the
+panel, not assume a prefix such as `ULTA`. `YOUR-PROJECT-ID` is a public workspace identifier, not
+an authorization token.
 
-```json
-{
-  "valid": true,
-  "code": "valid",
-  "message": "License valid.",
-  "license": {
-    "preview": "CUSTOM-ABCDE…FGHIJ",
-    "product": "Pro Suite",
-    "planDays": 30,
-    "expiresAt": "2027-01-13T07:53:22.563Z",
-    "hwidLocked": true
-  }
-}
-```
+The modern endpoints are:
 
-Copy the exact endpoint shown in **Settings → Your validation endpoint** or generate client code on
-**SDK & API**. Choose an active product and SDK type; the generated endpoint changes with the product
-and is scoped to it on the server. A key generated for another product will fail validation before
-activation or device binding. The general workspace endpoint above remains available for integrations
-that send a product slug in the JSON body. The key prefix is not fixed: replace the example placeholder
-with the exact key generated in the panel. The `YOUR-PROJECT-ID` value is a public workspace identifier,
-not a secret or an authorization token.
-Validation queries are still scoped to the matching workspace. The legacy `/api/v1/validate`
-endpoint remains available only for data in the migrated default workspace.
-For a client app, store the full URL as `NEXT_PUBLIC_LICENSE_API` (or your app's equivalent) and
-send requests directly to it; do not append another `/api/v1/validate` path.
+- `POST /api/v1/projects/{projectId}/applications/{applicationSlug}/validate`
+- `POST /api/v1/projects/{projectId}/applications/{applicationSlug}/heartbeat`
 
-Invalid, expired, disabled, revoked, product-disabled, missing-HWID, and HWID-mismatch responses
-have `valid: false` and a machine-readable `code`. Treat every response other than
-`{ "valid": true, "code": "valid" }` as a failed check. The endpoint is rate-limited to 60
-requests/minute per IP and 20/minute per key.
+For compatibility, the older `/products/{productSlug}/validate` and `/products/{productSlug}/heartbeat`
+paths remain aliases. The workspace-wide endpoint is for unscoped licenses; an application-bound
+key must use its application's endpoint. The old `/api/v1/validate` route remains restricted to
+the migrated default workspace.
+
+New applications require HMAC signatures by default. The SDK generator includes the current
+application URL and request-signing logic. It signs the HTTP method, request path, timestamp, nonce,
+and SHA-256 hash of the transmitted body using the application's derived HMAC key. The server
+rejects stale timestamps, invalid signatures, and replayed requests. If AES-256-GCM is enabled, the
+request and response bodies use authenticated encrypted envelopes too. Keep HTTPS enabled.
+
+For the generated modern C++ header, the client project needs libcurl, OpenSSL, and
+`nlohmann/json`. Include the downloaded header, call `curl_global_init(CURL_GLOBAL_DEFAULT)` once
+at startup, and call `ultima::validateLicense(key, stableHwid)`. Check `result.valid` and
+`result.code`; schedule `ultima::heartbeatLicense(key, stableHwid)` at the returned
+`result.heartbeatIntervalSeconds`. These helpers perform blocking network calls, so do not call
+them on an ImGui/render thread. Call `curl_global_cleanup()` when the process shuts down. Regenerate
+the header after changing the application slug, protocol settings, or client version.
+
+These controls raise the cost of casual tampering but are not a secret store: any key or credential
+embedded in a distributed client can be extracted from a determined attacker. Do not claim that
+HMAC or AES makes a client uncrackable. No RSA response-signature protocol is implemented.
+
+### Application behavior and heartbeat
+
+- **Service status:** Online accepts checks; Maintenance returns the configured message; Offline
+  rejects requests.
+- **Versions:** versions use `major.minor.patch`. Clients below Minimum version receive
+  `update_required` (HTTP 426) and the optional force-update URL. New applications default to
+  `1.0.0`; send `appVersion` on every validation.
+- **Heartbeat:** the SDK should repeat validation at the configured interval (15–3,600 seconds)
+  using the heartbeat endpoint and the same key/device/version. It is stateless revalidation, not a
+  server session or remote kill switch. Your app must stop protected features itself when a
+  heartbeat response is invalid.
+- **Remote config:** the configured JSON object is returned only after a successful license check.
+- **Legacy MD5 `/connect`:** enabled by default for compatibility and can be disabled per
+  application. Prefer the modern JSON API for new integrations.
+
+Only `{ "valid": true, "code": "valid" }` is a successful check. Treat every other response as
+failure; API requests are rate-limited by IP and by key.
 
 ### Kuro-compatible legacy clients
 
 The SDK page can generate a legacy-compatible C++/ImGui request for:
 
 ```http
-POST https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/products/YOUR-PRODUCT-SLUG/connect
+POST https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/applications/YOUR-APPLICATION-SLUG/connect
 content-type: application/x-www-form-urlencoded
 
-game=YOUR_PRODUCT_SLUG&user_key=YOUR_LICENSE_KEY&serial=YOUR_STABLE_DEVICE_ID
+game=YOUR_APPLICATION_SLUG&user_key=YOUR_LICENSE_KEY&serial=YOUR_STABLE_DEVICE_ID
 ```
 
-`game` must match the product slug in the URL (uppercase in the generated example). The response
+`game` must match the application slug in the URL (uppercase in the generated example). The response
 contains `status` and `data.token`, using the legacy MD5 formula. This route validates the key against
-the selected workspace and product, applies the normal HWID/expiry checks, and is rate-limited.
+the selected workspace and application, applies the normal HWID/expiry checks, and is rate-limited.
 
 This mode exists only for compatibility: MD5 is not a modern signature, and its generated shared
 secret is embedded in the client binary and can be extracted. Use the HTTPS/JSON API for new apps.
 The compatibility secret is derived from `KEY_ENCRYPTION_SECRET`; keep that server secret stable or
-previously generated Kuro clients will stop verifying responses. The HMAC/RSA session-auth and
-heartbeat routes from the supplied sample are not implemented.
+previously generated Kuro clients will stop verifying responses. The legacy route is controlled by
+the application's **Allow legacy MD5 /connect** setting; it does not use HMAC, AES-GCM, or RSA.
 
-### JavaScript / TypeScript
+### Plain JSON examples (protection disabled only)
+
+The following minimal examples do **not** sign requests or encrypt bodies. They work only when both
+**Require HMAC** and **Require AES-256-GCM** are disabled for the application. This is not the
+recommended production configuration. For protected applications, use the generated modern C++
+SDK, which includes validation and heartbeat helpers. The legacy selection generates the
+Kuro-compatible C++/ImGui protocol.
 
 ```ts
 type Validation = { valid: boolean; code: string; message: string };
 
 export async function validateLicense(key: string, hwid: string): Promise<Validation> {
-  const response = await fetch(process.env.NEXT_PUBLIC_LICENSE_API!, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ key, hwid }),
-    signal: AbortSignal.timeout(8_000),
-  });
+  const response = await fetch(
+    "https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/applications/YOUR-APPLICATION-SLUG/validate",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ key, hwid, appVersion: "1.0.0" }),
+      signal: AbortSignal.timeout(8_000),
+    },
+  );
   if (!response.ok) throw new Error(`License service returned HTTP ${response.status}`);
   return response.json() as Promise<Validation>;
 }
@@ -267,8 +301,8 @@ using System.Net.Http.Json;
 
 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
 var response = await http.PostAsJsonAsync(
-    "https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/validate",
-    new { key = licenseKey, hwid = stableInstallId });
+    "https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/applications/YOUR-APPLICATION-SLUG/validate",
+    new { key = licenseKey, hwid = stableInstallId, appVersion = "1.0.0" });
 response.EnsureSuccessStatusCode();
 var result = await response.Content.ReadFromJsonAsync<ValidationResult>();
 if (result is null || !result.valid || result.code != "valid")
@@ -283,8 +317,8 @@ public sealed record ValidationResult(bool valid, string code, string message);
 import requests
 
 response = requests.post(
-    "https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/validate",
-    json={"key": license_key, "hwid": stable_install_id},
+    "https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/applications/YOUR-APPLICATION-SLUG/validate",
+    json={"key": license_key, "hwid": stable_install_id, "appVersion": "1.0.0"},
     timeout=8,
 )
 response.raise_for_status()
@@ -292,36 +326,6 @@ result = response.json()
 if result.get("valid") is not True or result.get("code") != "valid":
     raise RuntimeError(f"License check failed: {result.get('code', 'unknown')}")
 ```
-
-### C++ with libcurl
-
-```cpp
-#include <curl/curl.h>
-#include <string>
-
-const std::string body =
-    R"({"key":"YOUR-LICENSE-KEY","hwid":"YOUR-STABLE-INSTALL-ID"})";
-CURL* curl = curl_easy_init();
-if (!curl) throw std::runtime_error("Could not initialize libcurl");
-
-struct curl_slist* headers = nullptr;
-headers = curl_slist_append(headers, "content-type: application/json");
-curl_easy_setopt(curl, CURLOPT_URL, "https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/validate");
-curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
-curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.c_str());
-curl_easy_setopt(curl, CURLOPT_TIMEOUT, 8L);
-CURLcode code = curl_easy_perform(curl);
-long status = 0;
-curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
-curl_slist_free_all(headers);
-curl_easy_cleanup(curl);
-if (code != CURLE_OK || status < 200 || status >= 300)
-    throw std::runtime_error("License service request failed");
-// Parse the JSON response with your JSON library; require valid == true and code == "valid".
-```
-
-In production code, use a JSON serializer instead of assembling JSON manually, parse the response
-body, and show a useful offline/service error when the request times out.
 
 ### Device ID guidance
 
@@ -338,16 +342,18 @@ patched by a determined user, so keep valuable operations or data server-side if
 enforcement. The panel validates a license and binds an HWID; it does not protect your application
 from reverse engineering by itself.
 
-### Test with curl
+### Test an unprotected application with curl
 
 ```bash
-curl -sS -X POST "https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/validate" \
+curl -sS -X POST "https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/applications/YOUR-APPLICATION-SLUG/validate" \
   -H "content-type: application/json" \
-  -d '{"key":"PASTE-A-KEY-HERE","hwid":"test-install-001"}'
+  -d '{"key":"PASTE-A-KEY-HERE","hwid":"test-install-001","appVersion":"1.0.0"}'
 ```
 
-Use a real test key from the panel. The first valid check binds the key to the supplied HWID when
-that product has device locking enabled. A different HWID should receive `hwid_mismatch`.
+This example works only when HMAC and encryption are disabled for that application. For protected
+applications, use the SDK generator's API tester or generated client. Use a real test key from the
+panel. The first valid check binds the key to the supplied HWID when that application has device
+locking enabled. A different HWID should receive `hwid_mismatch`.
 
 ## Deploy to Vercel
 

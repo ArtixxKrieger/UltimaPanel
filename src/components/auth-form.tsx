@@ -64,7 +64,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
           <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
             {isSignUp
               ? "Create your own owner workspace, or use an invited email to join an existing workspace."
-              : "Sign in to manage products, keys, and reseller accounts."}
+              : "Sign in to manage applications, keys, and reseller accounts."}
           </p>
         </div>
 

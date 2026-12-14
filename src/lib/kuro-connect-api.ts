@@ -36,7 +36,12 @@ export function kuroConnectOptions() {
   return optionsResponse();
 }
 
-export async function kuroConnectGet(request: Request, projectId: string, scopedProductSlug?: string) {
+export async function kuroConnectGet(
+  request: Request,
+  projectId: string,
+  scopedProductSlug?: string,
+  routeCollection: "products" | "applications" = "products",
+) {
   const workspace = await findWorkspaceByPublicId(projectId);
   if (!workspace) {
     return connectResponse(false, { token: "" }, "invalid_project", "This license endpoint was not found.", 404);
@@ -45,15 +50,18 @@ export async function kuroConnectGet(request: Request, projectId: string, scoped
   if (scopedProductSlug) {
     const product = await db.query.products.findFirst({
       where: and(eq(products.workspaceId, workspace.id), eq(products.slug, scopedProductSlug)),
-      columns: { id: true },
+      columns: { id: true, allowLegacyConnect: true },
     });
     if (!product) {
-      return connectResponse(false, { token: "" }, "invalid_product", "This product endpoint was not found.", 404);
+      return connectResponse(false, { token: "" }, "invalid_application", "This application endpoint was not found.", 404);
+    }
+    if (!product.allowLegacyConnect) {
+      return connectResponse(false, { token: "" }, "legacy_disabled", "Legacy /connect is disabled for this application.", 410);
     }
   }
 
   const endpointPath = scopedProductSlug
-    ? `/api/v1/projects/${projectId}/products/${encodeURIComponent(scopedProductSlug)}/connect`
+    ? `/api/v1/projects/${projectId}/${routeCollection}/${encodeURIComponent(scopedProductSlug)}/connect`
     : `/api/v1/projects/${projectId}/connect`;
   return NextResponse.json(
     {
@@ -130,10 +138,19 @@ export async function kuroConnectPost(request: Request, projectId: string, scope
 
   const product = await db.query.products.findFirst({
     where: and(eq(products.workspaceId, workspace.id), eq(products.slug, productSlug)),
-    columns: { id: true, slug: true },
+    columns: { id: true, slug: true, allowLegacyConnect: true, serviceStatus: true, active: true, maintenanceMessage: true },
   });
   if (!product) {
-    return connectResponse(false, { token: "" }, "invalid_product", "This product was not found.", 404);
+    return connectResponse(false, { token: "" }, "invalid_application", "This application was not found.", 404);
+  }
+  if (!product.allowLegacyConnect) {
+    return connectResponse(false, { token: "" }, "legacy_disabled", "Legacy /connect is disabled for this application.", 410);
+  }
+  if (!product.active || product.serviceStatus === "offline") {
+    return connectResponse(false, { token: "" }, "application_offline", "This application is currently offline.", 503);
+  }
+  if (product.serviceStatus === "maintenance") {
+    return connectResponse(false, { token: "" }, "application_maintenance", product.maintenanceMessage, 503);
   }
 
   let compatibilitySecret: string;

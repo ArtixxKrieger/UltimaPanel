@@ -47,8 +47,8 @@ export const panelFeatureGroups = [
         body: "Generate up to 500 random keys per batch or supply unique key strings.",
       },
       {
-        title: "Product pricing",
-        body: "Set reseller credit prices for each product.",
+        title: "Application key pricing",
+        body: "Set a per-key credit cost for an application. Admins and resellers pay when generating keys; owners are unlimited.",
       },
       {
         title: "Protected key storage",
@@ -84,7 +84,7 @@ export const panelFeatureGroups = [
     features: [
       {
         title: "Credit balances",
-        body: "Owners and admins add or adjust credits; generation and eligible duration changes debit them.",
+        body: "Owners set starting credits for admins and resellers and adjust balances; key generation debits the configured per-key price.",
       },
       {
         title: "Referral tracking",

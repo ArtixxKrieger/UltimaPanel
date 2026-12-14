@@ -25,7 +25,7 @@ export function AdminNav({ variant = "sidebar", role }: { variant?: "sidebar" | 
     ...(role === "reseller"
       ? []
       : [
-          { href: "/admin/products", label: "Products", icon: Boxes },
+          { href: "/admin/products", label: "Applications", icon: Boxes },
           { href: "/admin/sdk", label: "SDK & API", icon: Code2 },
           { href: "/admin/resellers", label: "Resellers", icon: Store },
           { href: "/admin/team", label: "Team", icon: CircleUserRound },

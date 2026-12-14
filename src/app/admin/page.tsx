@@ -7,7 +7,7 @@ import { PageHeader, StatCard } from "@/components/ui/page";
 import { GenerateKeysDialog } from "@/components/admin/generate-keys-dialog";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { db } from "@/lib/db";
-import { auditLogs, licenses, products as productsTable, resellers, workspaces } from "@/lib/db/schema";
+import { admins, auditLogs, licenses, products as productsTable, resellers, workspaces } from "@/lib/db/schema";
 import { requirePanelAccess } from "@/lib/admin";
 import { formatNumber, statusTone, timeAgo } from "@/lib/utils";
 
@@ -57,6 +57,13 @@ export default async function AdminOverviewPage() {
     orderBy: [desc(licenses.createdAt)],
     limit: 6,
   });
+  const adminWallet =
+    role === "admin"
+      ? await db.query.admins.findFirst({
+          where: and(eq(admins.userId, user.id), eq(admins.workspaceId, workspaceId), eq(admins.role, "admin")),
+          columns: { creditBalance: true },
+        })
+      : null;
 
   const recentAudit =
     role === "owner"
@@ -110,7 +117,7 @@ export default async function AdminOverviewPage() {
         }
       />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className={`grid grid-cols-2 gap-3 ${role === "admin" ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
         <StatCard
           label="Active keys"
           value={formatNumber(licenseStats?.active ?? 0)}
@@ -118,6 +125,15 @@ export default async function AdminOverviewPage() {
           icon={<KeyRound className="size-4" />}
           accent
         />
+        {role === "admin" ? (
+          <StatCard
+            label="Credits"
+            value={formatNumber(adminWallet?.creditBalance ?? 0)}
+            sub="For generating keys"
+            icon={<Wallet className="size-4" />}
+            accent
+          />
+        ) : null}
         <StatCard
           label="Checked today"
           value={formatNumber(licenseStats?.checkedToday ?? 0)}
@@ -147,7 +163,7 @@ export default async function AdminOverviewPage() {
               <ol className="mt-4 space-y-3 text-[13px] text-muted">
                 <li className="flex gap-3">
                   <span className="mono grid size-5 shrink-0 place-items-center rounded bg-panel-2 text-[10px] text-fg">1</span>
-                  Create a product so keys inherit its HWID policy and default duration.
+                  Create an application to set its API, device-lock policy, and default key duration.
                 </li>
                 <li className="flex gap-3">
                   <span className="mono grid size-5 shrink-0 place-items-center rounded bg-panel-2 text-[10px] text-fg">2</span>
@@ -160,7 +176,7 @@ export default async function AdminOverviewPage() {
               </ol>
               <div className="mt-5 flex flex-wrap gap-2">
                 <Link href="/admin/products" className="rounded-lg bg-accent px-3 py-2 text-xs font-medium text-accent-ink hover:bg-accent-dim">
-                  Create a product
+                  Create an application
                 </Link>
                 <Link href="/admin/licenses" className="rounded-lg border border-line px-3 py-2 text-xs font-medium text-fg hover:bg-panel-2">
                   Generate keys
@@ -191,7 +207,7 @@ content-type: application/json
           <CardHeader>
             <div>
               <CardTitle>Recent licenses</CardTitle>
-              <CardDescription>Newest keys across all products.</CardDescription>
+              <CardDescription>Newest keys across all applications.</CardDescription>
             </div>
             <Link href="/admin/licenses" className="text-xs text-muted hover:text-fg">
               View all
@@ -235,14 +251,14 @@ content-type: application/json
           <Card>
             <CardHeader>
               <div>
-                <CardTitle>Top products</CardTitle>
-                <CardDescription>Keys issued per product.</CardDescription>
+                <CardTitle>Top applications</CardTitle>
+                <CardDescription>Keys issued per application.</CardDescription>
               </div>
               <Boxes className="size-4 text-muted" />
             </CardHeader>
             <CardContent className="space-y-3">
               {topProducts.length === 0 ? (
-                <p className="text-xs text-muted">No products yet.</p>
+                <p className="text-xs text-muted">No applications yet.</p>
               ) : (
                 topProducts.map((product) => {
                   const max = Math.max(...topProducts.map((item) => item.count), 1);
@@ -299,7 +315,7 @@ content-type: application/json
       </div>
 
       <p className="text-[11px] text-muted">
-        {formatNumber(productStats?.active ?? 0)} active products · {formatNumber(licenseStats?.createdToday ?? 0)} keys created today
+        {formatNumber(productStats?.active ?? 0)} active applications · {formatNumber(licenseStats?.createdToday ?? 0)} keys created today
       </p>
     </div>
   );
@@ -314,7 +330,12 @@ async function ResellerOverview({ userId, email, workspaceId }: { userId: string
 
   const [products, [stats], recent] = await Promise.all([
     db
-      .select({ id: productsTable.id, name: productsTable.name, defaultDurationDays: productsTable.defaultDurationDays })
+      .select({
+        id: productsTable.id,
+        name: productsTable.name,
+        defaultDurationDays: productsTable.defaultDurationDays,
+        keyPriceCredits: productsTable.keyPriceCredits,
+      })
       .from(productsTable)
       .where(and(eq(productsTable.active, true), eq(productsTable.workspaceId, workspaceId)))
       .orderBy(productsTable.name),
@@ -334,11 +355,15 @@ async function ResellerOverview({ userId, email, workspaceId }: { userId: string
   ]);
   return (
     <div className="space-y-6">
-      <PageHeader title={`Welcome, ${reseller.name}`} description={`Reseller workspace · ${email}`} actions={<GenerateKeysDialog products={products} />} />
+      <PageHeader
+        title={`Welcome, ${reseller.name}`}
+        description={`Reseller workspace · ${email}`}
+        actions={<GenerateKeysDialog products={products} role="reseller" availableCredits={reseller.creditBalance} />}
+      />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <StatCard label="Credits" value={formatNumber(reseller.creditBalance)} sub="For key generation and duration changes" icon={<Wallet className="size-4" />} accent />
         <StatCard label="Active keys" value={formatNumber(stats?.active ?? 0)} sub={`${formatNumber(stats?.total ?? 0)} total`} icon={<KeyRound className="size-4" />} />
-        <StatCard label="Products" value={formatNumber(products.length)} sub="Available to your account" icon={<Boxes className="size-4" />} />
+        <StatCard label="Applications" value={formatNumber(products.length)} sub="Available to your account" icon={<Boxes className="size-4" />} />
       </div>
       <Card>
         <CardHeader>

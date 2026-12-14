@@ -1,6 +1,13 @@
 import { desc, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
-import { ProductDeleteButton, ProductDialog, ProductStateToggle, type ProductRecord } from "@/components/admin/product-dialog";
+import {
+  ApplicationPricingDialog,
+  ProductDeleteButton,
+  ProductDialog,
+  ProductStateToggle,
+  type ProductRecord,
+} from "@/components/admin/product-dialog";
+import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { EmptyState, PageHeader } from "@/components/ui/page";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
@@ -9,7 +16,7 @@ import { db } from "@/lib/db";
 import { licenses, products } from "@/lib/db/schema";
 import { formatNumber } from "@/lib/utils";
 
-export const metadata = { title: "Products" };
+export const metadata = { title: "Applications" };
 
 export default async function ProductsPage() {
   const { role, workspaceId } = await requirePanelAccess();
@@ -21,6 +28,16 @@ export default async function ProductsPage() {
       name: products.name,
       slug: products.slug,
       description: products.description,
+      serviceStatus: products.serviceStatus,
+      currentVersion: products.currentVersion,
+      minimumVersion: products.minimumVersion,
+      heartbeatIntervalSeconds: products.heartbeatIntervalSeconds,
+      forceUpdateUrl: products.forceUpdateUrl,
+      maintenanceMessage: products.maintenanceMessage,
+      requireHmac: products.requireHmac,
+      requireEncryption: products.requireEncryption,
+      allowLegacyConnect: products.allowLegacyConnect,
+      remoteConfig: products.remoteConfig,
       defaultDurationDays: products.defaultDurationDays,
       keyPriceCredits: products.keyPriceCredits,
       hwidLock: products.hwidLock,
@@ -40,30 +57,31 @@ export default async function ProductsPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Products"
-        description="Manage product defaults, reseller pricing, and linked license counts."
+        title="Applications"
+        description="Configure app endpoints, service status, versions, security, and key pricing."
         actions={<ProductDialog />}
       />
 
       {rows.length === 0 ? (
         <Card>
           <EmptyState
-            title="No products yet"
-            description="Create a product to attach keys to it. You can also generate keys without a product."
+            title="No applications yet"
+            description="Create an application to scope keys and connect its app to a dedicated API endpoint."
             action={<ProductDialog />}
           />
         </Card>
       ) : (
         <Card>
-          <Table className="min-w-[760px]">
+          <Table className="min-w-[1120px]">
             <THead>
               <TR>
-                <TH>Product</TH>
-                <TH>Default term</TH>
-                <TH>Device lock</TH>
-                <TH>Reseller price</TH>
-                <TH>Licenses</TH>
-                <TH>Status</TH>
+                <TH>Application / API ID</TH>
+                <TH>Service</TH>
+                <TH>Version</TH>
+                <TH>Heartbeat</TH>
+                <TH>Key price</TH>
+                <TH>Keys</TH>
+                <TH>Availability</TH>
                 <TH className="text-right">Actions</TH>
               </TR>
             </THead>
@@ -74,6 +92,16 @@ export default async function ProductsPage() {
                   name: product.name,
                   slug: product.slug,
                   description: product.description,
+                  serviceStatus: product.serviceStatus,
+                  currentVersion: product.currentVersion,
+                  minimumVersion: product.minimumVersion,
+                  heartbeatIntervalSeconds: product.heartbeatIntervalSeconds,
+                  forceUpdateUrl: product.forceUpdateUrl,
+                  maintenanceMessage: product.maintenanceMessage,
+                  requireHmac: product.requireHmac,
+                  requireEncryption: product.requireEncryption,
+                  allowLegacyConnect: product.allowLegacyConnect,
+                  remoteConfig: product.remoteConfig,
                   defaultDurationDays: product.defaultDurationDays,
                   keyPriceCredits: product.keyPriceCredits,
                   hwidLock: product.hwidLock,
@@ -85,11 +113,20 @@ export default async function ProductsPage() {
                       <p className="font-medium text-fg">{product.name}</p>
                       <code className="mono text-[10px] text-muted">{product.slug}</code>
                     </TD>
-                    <TD className="text-muted">
-                      {product.defaultDurationDays === 0 ? "Lifetime" : `${product.defaultDurationDays} days`}
+                    <TD>
+                      <Badge
+                        tone={product.serviceStatus === "online" ? "success" : product.serviceStatus === "maintenance" ? "warning" : "danger"}
+                        dot
+                      >
+                        {product.serviceStatus}
+                      </Badge>
                     </TD>
-                    <TD className="text-muted">{product.hwidLock ? "Locked" : "Open"}</TD>
-                    <TD className="mono text-muted">{formatNumber(product.keyPriceCredits)} credits</TD>
+                    <TD>
+                      <p className="mono text-xs text-fg">{product.currentVersion}</p>
+                      <p className="text-[10px] text-muted">minimum {product.minimumVersion}</p>
+                    </TD>
+                    <TD className="mono text-xs text-muted">{product.heartbeatIntervalSeconds}s</TD>
+                    <TD className="mono text-xs text-muted">{formatNumber(product.keyPriceCredits)} credits/key</TD>
                     <TD className="text-muted">
                       {formatNumber(product.activeLicenses)} active / {formatNumber(product.licenseCount)} total
                     </TD>
@@ -98,6 +135,11 @@ export default async function ProductsPage() {
                     </TD>
                     <TD>
                       <div className="flex items-center justify-end gap-1">
+                        <ApplicationPricingDialog
+                          id={product.id}
+                          name={product.name}
+                          keyPriceCredits={product.keyPriceCredits}
+                        />
                         <ProductDialog product={record} />
                         {role === "owner" ? <ProductDeleteButton id={product.id} name={product.name} /> : null}
                       </div>

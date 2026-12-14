@@ -2,13 +2,12 @@ import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { products } from "@/lib/db/schema";
+import { applicationDocsResponse, handleApplicationRequest } from "@/lib/application-api";
 import {
-  docsResponse,
   findWorkspaceByPublicId,
   invalidProjectResponse,
   LICENSE_API_CORS,
   optionsResponse,
-  validateRequest,
 } from "@/lib/license-api";
 
 type RouteParams = { params: Promise<{ projectId: string; productSlug: string }> };
@@ -24,7 +23,6 @@ export async function GET(request: Request, { params }: RouteParams) {
 
   const product = await db.query.products.findFirst({
     where: and(eq(products.workspaceId, workspace.id), eq(products.slug, productSlug)),
-    columns: { id: true },
   });
   if (!product) {
     return NextResponse.json(
@@ -33,16 +31,17 @@ export async function GET(request: Request, { params }: RouteParams) {
     );
   }
 
-  const endpoint = new URL(
-    `/api/v1/projects/${projectId}/products/${encodeURIComponent(productSlug)}/validate`,
-    request.url,
-  ).toString();
-  return docsResponse(endpoint, productSlug);
+  const endpointBase = `/api/v1/projects/${projectId}/products/${encodeURIComponent(productSlug)}`;
+  return applicationDocsResponse(
+    new URL(`${endpointBase}/validate`, request.url).toString(),
+    new URL(`${endpointBase}/heartbeat`, request.url).toString(),
+    product,
+  );
 }
 
 export async function POST(request: Request, { params }: RouteParams) {
   const { projectId, productSlug } = await params;
   const workspace = await findWorkspaceByPublicId(projectId);
   if (!workspace) return invalidProjectResponse();
-  return validateRequest(request, workspace.id, productSlug);
+  return handleApplicationRequest(request, workspace.id, productSlug, "validate");
 }

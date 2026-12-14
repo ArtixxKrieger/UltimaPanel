@@ -12,7 +12,7 @@ import { EmptyState, PageHeader } from "@/components/ui/page";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { db } from "@/lib/db";
 import { requirePanelAccess } from "@/lib/admin";
-import { activations, licenses, products, resellers } from "@/lib/db/schema";
+import { activations, admins, licenses, products, resellers } from "@/lib/db/schema";
 import { hashKey } from "@/lib/keys";
 import { formatDay, formatNumber, statusTone, timeAgo } from "@/lib/utils";
 
@@ -31,14 +31,23 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
   const page = Math.max(1, Number(params.page ?? 1) || 1);
   const now = new Date();
 
+  let availableCredits: number | null = null;
   const conditions: SQL[] = [eq(licenses.workspaceId, workspaceId)];
   if (role === "reseller") {
     const reseller = await db.query.resellers.findFirst({
       where: and(eq(resellers.userId, user.id), eq(resellers.workspaceId, workspaceId)),
-      columns: { id: true },
+      columns: { id: true, creditBalance: true },
     });
     if (!reseller) redirect("/admin");
+    availableCredits = reseller.creditBalance;
     conditions.push(eq(licenses.resellerId, reseller.id));
+  } else if (role === "admin") {
+    const admin = await db.query.admins.findFirst({
+      where: and(eq(admins.userId, user.id), eq(admins.workspaceId, workspaceId), eq(admins.role, "admin")),
+      columns: { creditBalance: true },
+    });
+    if (!admin) redirect("/admin");
+    availableCredits = admin.creditBalance;
   }
   if (q) {
     const search = or(
@@ -75,7 +84,12 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
     }),
     db.select({ count: sql<number>`count(*)::int` }).from(licenses).where(where),
     db
-      .select({ id: products.id, name: products.name, defaultDurationDays: products.defaultDurationDays })
+      .select({
+        id: products.id,
+        name: products.name,
+        defaultDurationDays: products.defaultDurationDays,
+        keyPriceCredits: products.keyPriceCredits,
+      })
       .from(products)
       .where(eq(products.workspaceId, workspaceId))
       .orderBy(products.name),
@@ -113,7 +127,7 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
         actions={
           <div className="flex flex-wrap items-center justify-end gap-2">
             {role === "owner" ? <BulkLicenseActions /> : null}
-            <GenerateKeysDialog products={productOptions} />
+            <GenerateKeysDialog products={productOptions} role={role} availableCredits={availableCredits} />
           </div>
         }
       />
@@ -137,7 +151,7 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
             <option value="revoked">Revoked</option>
           </Select>
           <Select name="product" defaultValue={productId} className="sm:w-44">
-            <option value="all">All products</option>
+            <option value="all">All applications</option>
             {productOptions.map((product) => (
               <option key={product.id} value={product.id}>
                 {product.name}
@@ -178,7 +192,7 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
             <THead>
               <TR>
                 <TH>Key</TH>
-                <TH>Product</TH>
+                <TH>Application</TH>
                 <TH>Status</TH>
                 <TH>Plan</TH>
                 <TH>Expires</TH>

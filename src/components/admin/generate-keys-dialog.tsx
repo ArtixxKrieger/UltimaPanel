@@ -12,9 +12,22 @@ import { asCsv } from "@/lib/utils";
 
 const initial: ActionResult = { ok: false };
 
-type ProductOption = { id: string; name: string; defaultDurationDays: number };
+type ProductOption = {
+  id: string;
+  name: string;
+  defaultDurationDays: number;
+  keyPriceCredits: number;
+};
 
-export function GenerateKeysDialog({ products }: { products: ProductOption[] }) {
+export function GenerateKeysDialog({
+  products,
+  role,
+  availableCredits,
+}: {
+  products: ProductOption[];
+  role: "owner" | "admin" | "reseller";
+  availableCredits: number | null;
+}) {
   const [open, setOpen] = useState(false);
   const [session, setSession] = useState(0);
 
@@ -29,7 +42,14 @@ export function GenerateKeysDialog({ products }: { products: ProductOption[] }) 
         <Sparkles className="size-4" />
         Generate keys
       </Button>
-      <GenerateKeysSession key={session} open={open} onClose={() => setOpen(false)} products={products} />
+      <GenerateKeysSession
+        key={session}
+        open={open}
+        onClose={() => setOpen(false)}
+        products={products}
+        role={role}
+        availableCredits={availableCredits}
+      />
     </>
   );
 }
@@ -38,17 +58,28 @@ function GenerateKeysSession({
   open,
   onClose,
   products,
+  role,
+  availableCredits,
 }: {
   open: boolean;
   onClose: () => void;
   products: ProductOption[];
+  role: "owner" | "admin" | "reseller";
+  availableCredits: number | null;
 }) {
   const [state, formAction] = useActionState(generateKeysAction, initial);
   const [copied, setCopied] = useState(false);
   const [productId, setProductId] = useState(products[0]?.id ?? "none");
+  const [quantity, setQuantity] = useState(1);
+  const [customKeysText, setCustomKeysText] = useState("");
 
   const selected = products.find((product) => product.id === productId);
   const durationDefault = selected?.defaultDurationDays ?? 30;
+  const customKeyCount = customKeysText.split(/\r?\n/).map((value) => value.trim()).filter(Boolean).length;
+  const chargeCount = customKeyCount || quantity;
+  const pricePerKey = selected?.keyPriceCredits ?? (products.length === 0 ? 1 : 0);
+  const estimatedCost = pricePerKey * chargeCount;
+  const needsCredits = role !== "owner";
   const keys = state.ok ? (state.keys ?? []) : [];
 
   useEffect(() => {
@@ -129,9 +160,9 @@ function GenerateKeysSession({
         </div>
       ) : (
         <form action={formAction} className="space-y-4">
-          <Field label="Product" hint="Keys inherit the product's HWID policy.">
+          <Field label="Application" hint="Keys are bound to this application's validation endpoint and license defaults.">
             <Select name="productId" value={productId} onChange={(event) => setProductId(event.target.value)}>
-              {products.length === 0 ? <option value="none">No product</option> : null}
+              {products.length === 0 ? <option value="none">No application</option> : null}
               {products.map((product) => (
                 <option key={product.id} value={product.id}>
                   {product.name}
@@ -142,7 +173,15 @@ function GenerateKeysSession({
 
           <div className="grid grid-cols-2 gap-3">
             <Field label="Quantity" hint="1–500 per batch.">
-              <Input name="quantity" type="number" min={1} max={500} defaultValue={1} required />
+              <Input
+                name="quantity"
+                type="number"
+                min={1}
+                max={500}
+                value={quantity}
+                onChange={(event) => setQuantity(Math.max(1, Number(event.target.value) || 1))}
+                required
+              />
             </Field>
             <Field label="Duration (days)" hint="0 = lifetime.">
               <Input
@@ -162,12 +201,40 @@ function GenerateKeysSession({
           </Field>
 
           <Field label="Custom keys" hint="Optional: enter one key per line. Leave empty to generate random keys.">
-            <Textarea name="customKeys" placeholder={"MY-PREMIUM-KEY-001\nMY-PREMIUM-KEY-002"} rows={3} className="mono" />
+            <Textarea
+              name="customKeys"
+              value={customKeysText}
+              onChange={(event) => setCustomKeysText(event.target.value)}
+              placeholder={"MY-PREMIUM-KEY-001\nMY-PREMIUM-KEY-002"}
+              rows={3}
+              className="mono"
+            />
           </Field>
 
           <Field label="Note" hint="Internal only (customer, order id, campaign…).">
             <Textarea name="note" placeholder="Order #1234" rows={2} />
           </Field>
+
+          <div className="rounded-lg border border-line-soft bg-ink-2 px-3 py-3 text-xs">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-muted">Key price</span>
+              <span className="mono text-fg">{pricePerKey} credits × {chargeCount} = {estimatedCost} credits</span>
+            </div>
+            {needsCredits ? (
+              <div className="mt-1.5 flex items-center justify-between gap-3">
+                <span className="text-muted">Your balance</span>
+                <span className="mono text-fg">{availableCredits ?? 0} credits</span>
+              </div>
+            ) : (
+              <p className="mt-1.5 text-muted">Owner generation is unlimited.</p>
+            )}
+            {needsCredits && availableCredits !== null && estimatedCost > availableCredits ? (
+              <p className="mt-2 text-warning">This batch exceeds your balance. Ask the owner to add credits.</p>
+            ) : null}
+            <p className="mt-2 text-[10px] leading-relaxed text-muted">
+              Credits are charged only when keys are generated. Extending or changing an existing key does not use this key-creation price.
+            </p>
+          </div>
 
           <div className="flex justify-end gap-2 border-t border-line-soft pt-4">
             <Button variant="secondary" onClick={onClose}>
