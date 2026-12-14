@@ -2,6 +2,7 @@
 
 import {
   Boxes,
+  Code2,
   Gauge,
   KeyRound,
   CircleUserRound,
@@ -24,6 +25,7 @@ export function AdminNav({ variant = "sidebar", role }: { variant?: "sidebar" | 
       ? []
       : [
           { href: "/admin/products", label: "Products", icon: Boxes },
+          { href: "/admin/sdk", label: "SDK & API", icon: Code2 },
           { href: "/admin/resellers", label: "Resellers", icon: Store },
           { href: "/admin/team", label: "Team", icon: CircleUserRound },
           ...(role === "owner"
