@@ -82,6 +82,7 @@ export type ValidationCode =
   | "disabled"
   | "revoked"
   | "product_disabled"
+  | "product_mismatch"
   | "hwid_required"
   | "hwid_mismatch";
 
@@ -102,6 +103,7 @@ type ValidateArgs = {
   workspaceId: string;
   key: string;
   hwid?: string | null;
+  productSlug?: string;
   ip?: string | null;
   userAgent?: string | null;
 };
@@ -113,6 +115,7 @@ const MESSAGES: Record<ValidationCode, string> = {
   disabled: "License is disabled.",
   revoked: "License has been revoked.",
   product_disabled: "This product is no longer available.",
+  product_mismatch: "This key does not belong to the selected product.",
   hwid_required: "This license requires a hardware ID.",
   hwid_mismatch: "Hardware ID does not match this license.",
 };
@@ -145,6 +148,9 @@ export async function validateLicense(args: ValidateArgs): Promise<ValidationRes
   });
 
   if (!license) return await reject("invalid_key", args);
+  if (args.productSlug && license.product?.slug !== args.productSlug) {
+    return await reject("product_mismatch", args, license.id);
+  }
   if (license.status === "revoked") return await reject("revoked", args, license.id);
   if (license.status === "disabled") return await reject("disabled", args, license.id);
 

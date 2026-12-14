@@ -11,6 +11,7 @@ import { eq } from "drizzle-orm";
 const bodySchema = z.object({
   key: z.string().min(4).max(200),
   hwid: z.string().max(200).optional().nullable(),
+  product: z.string().min(1).max(100).optional(),
 });
 
 export const LICENSE_API_CORS = {
@@ -28,10 +29,14 @@ export function docsResponse(endpoint: string) {
     {
       endpoint,
       method: "POST",
-      body: { key: "ULTA-XXXXX-XXXXX-XXXXX-XXXXX", hwid: "stable install identifier" },
+      body: {
+        key: "ULTA-XXXXX-XXXXX-XXXXX-XXXXX",
+        hwid: "stable install identifier",
+        product: "optional product slug",
+      },
       response: {
         valid: "boolean",
-        code: "valid | invalid_key | expired | disabled | revoked | product_disabled | hwid_required | hwid_mismatch",
+        code: "valid | invalid_key | expired | disabled | revoked | product_disabled | product_mismatch | hwid_required | hwid_mismatch",
         message: "human readable",
         license: "{ preview, product, planDays, expiresAt, hwidLocked }",
       },
@@ -95,6 +100,7 @@ export async function validateRequest(request: Request, workspaceId: string) {
     workspaceId,
     key: parsed.data.key,
     hwid: parsed.data.hwid,
+    productSlug: parsed.data.product,
     ip,
     userAgent: request.headers.get("user-agent"),
   });

@@ -35,18 +35,21 @@ encryption secrets on the server; never bundle them into a client app.
 ## Validation API
 
 Each workspace has its own public project identifier. Copy the full URL from **Settings → Your
-validation endpoint**; do not use the legacy route for a newly created workspace.
+validation endpoint** or the **SDK & API** page.
 
 ```http
 POST /api/v1/projects/{projectId}/validate
 content-type: application/json
 
-{ "key": "ULTA-7K3QM-2XZ9P-...", "hwid": "stable-install-id" }
+{ "key": "ULTA-7K3QM-2XZ9P-...", "hwid": "stable-install-id", "product": "optional-product-slug" }
 ```
 
 Successful checks return `valid: true` and `code: "valid"`. Failure codes include `invalid_key`,
-`expired`, `disabled`, `revoked`, `product_disabled`, `hwid_required`, and `hwid_mismatch`.
-The compatibility route `POST /api/v1/validate` is restricted to the migrated default workspace.
+`expired`, `disabled`, `revoked`, `product_disabled`, `product_mismatch`, `hwid_required`, and
+`hwid_mismatch`. When supplied, `product` must match the key's product slug.
+`POST /api/v1/projects/{projectId}/connect` accepts the legacy Kuro form fields, but its MD5 token
+and embedded client secret are compatibility-only and not secure against reverse engineering.
+The old `POST /api/v1/validate` route is restricted to the migrated default workspace.
 
 ## Reseller credits
 

@@ -1,14 +1,15 @@
 import { AlertTriangle, Activity, Code2, ShieldCheck } from "lucide-react";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
-import { ApiTester, SdkGenerator } from "@/components/admin/sdk-generator";
+import { SdkConsole } from "@/components/admin/sdk-generator";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page";
 import { requirePanelAccess } from "@/lib/admin";
 import { db } from "@/lib/db";
-import { workspaces } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { products, workspaces } from "@/lib/db/schema";
+import { and, asc, eq } from "drizzle-orm";
+import { deriveLegacyKuroSecret } from "@/lib/kuro-legacy";
 
 export const metadata = { title: "SDK & API" };
 
@@ -56,10 +57,17 @@ export default async function SdkPage() {
   const { role, workspaceId } = await requirePanelAccess();
   if (role === "reseller") redirect("/admin");
 
-  const workspace = await db.query.workspaces.findFirst({
-    where: eq(workspaces.id, workspaceId),
-    columns: { publicId: true },
-  });
+  const [workspace, productsForSdk] = await Promise.all([
+    db.query.workspaces.findFirst({
+      where: eq(workspaces.id, workspaceId),
+      columns: { publicId: true },
+    }),
+    db.query.products.findMany({
+      where: and(eq(products.workspaceId, workspaceId), eq(products.active, true)),
+      columns: { id: true, name: true, slug: true },
+      orderBy: [asc(products.name)],
+    }),
+  ]);
   if (!workspace) throw new Error("Workspace not found.");
 
   const requestHeaders = await headers();
@@ -67,37 +75,21 @@ export default async function SdkPage() {
     configuredOrigin(process.env.NEXT_PUBLIC_APP_URL) ??
     requestOrigin(requestHeaders);
   if (!baseUrl) throw new Error("Could not determine the panel URL for the SDK endpoint.");
-  const endpoint = `${baseUrl}/api/v1/projects/${workspace.publicId}/validate`;
+  const projectBase = `${baseUrl}/api/v1/projects/${workspace.publicId}`;
+  const legacyConfigured = Boolean(process.env.KEY_ENCRYPTION_SECRET);
+  const sdkProducts = productsForSdk.map((product) => ({
+    ...product,
+    legacySecret: legacyConfigured ? deriveLegacyKuroSecret(workspaceId, product.id) : "",
+  }));
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="SDK & API"
-        description="Generate a client example for your workspace’s live license-validation API."
+        description="Choose a product and integration protocol to generate copy-ready client code."
       />
 
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>Your live validation endpoint</CardTitle>
-            <CardDescription>Send a POST request with a license key and stable device identifier.</CardDescription>
-          </div>
-          <Badge tone="success" dot>Live route</Badge>
-        </CardHeader>
-        <CardContent>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <code className="mono min-w-0 break-all rounded-lg border border-line bg-ink-2 px-3 py-2.5 text-xs text-fg">
-              POST {endpoint}
-            </code>
-            <span className="shrink-0 rounded-md border border-line-soft bg-panel-2 px-2.5 py-1.5 text-[10px] font-medium uppercase tracking-wide text-muted">
-              Workspace-specific
-            </span>
-          </div>
-        </CardContent>
-      </Card>
-
-      <SdkGenerator endpoint={endpoint} />
-      <ApiTester endpoint={endpoint} />
+      <SdkConsole projectBase={projectBase} products={sdkProducts} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
@@ -130,7 +122,7 @@ export default async function SdkPage() {
           <CardContent>
             <ul className="space-y-2 text-xs leading-relaxed text-muted">
               <li>HTTPS transport, workspace-scoped key lookup, and per-IP/per-key rate limits.</li>
-              <li>Optional HWID binding and server-side expiry, revoke, disable, and product checks.</li>
+              <li>Optional HWID binding and server-side expiry, revoke, and disable checks; generated requests also enforce the selected product.</li>
               <li>
                 The project ID identifies the workspace; it is public routing information, not an API secret.
               </li>
@@ -147,9 +139,9 @@ export default async function SdkPage() {
         <CardHeader>
           <div className="flex items-center gap-2">
             <AlertTriangle className="size-4 text-warning" />
-            <CardTitle>Protocols in the supplied examples</CardTitle>
+            <CardTitle>Protocol security notes</CardTitle>
           </div>
-          <Badge tone="warning" dot>Not live in this panel</Badge>
+          <Badge tone="warning" dot>Legacy mode is compatibility only</Badge>
         </CardHeader>
         <CardContent className="space-y-4 text-xs leading-relaxed text-muted">
           <div>
@@ -167,9 +159,11 @@ export default async function SdkPage() {
           <div className="border-t border-line-soft pt-4">
             <p className="mb-1 font-medium text-fg">Kuro-compatible MD5 `/connect`</p>
             <p>
-              The legacy sample expects a <code className="mono text-fg">/connect</code> endpoint that is also not
-              implemented. MD5 plus a shared secret embedded in an app is not suitable for new integrations;
-              use the live endpoint above instead of assuming this older protocol is supported.
+              The generator provides this legacy form protocol at a workspace-specific{" "}
+              <code className="mono text-fg">/api/v1/projects/&lt;id&gt;/connect</code> route. Its MD5 token and
+              client-embedded compatibility secret are extractable; use the live JSON API for new integrations.
+              The compatibility secret is derived from <code className="mono text-fg">KEY_ENCRYPTION_SECRET</code>,
+              so rotating that server secret breaks existing generated Kuro clients.
             </p>
           </div>
         </CardContent>

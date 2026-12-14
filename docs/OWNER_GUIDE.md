@@ -174,7 +174,9 @@ Successful response:
 }
 ```
 
-Copy the exact endpoint shown in **Settings → Your validation endpoint** for your workspace. The
+Copy the exact endpoint shown in **Settings → Your validation endpoint** or generate client code on
+**SDK & API**. Choose an active product and the SDK type; generated JSON requests include the
+product slug so the server can reject keys belonging to a different product. The
 `YOUR-PROJECT-ID` value is a public workspace identifier, not a secret or an authorization token.
 Validation queries are still scoped to the matching workspace. The legacy `/api/v1/validate`
 endpoint remains available only for data in the migrated default workspace.
@@ -185,6 +187,27 @@ Invalid, expired, disabled, revoked, product-disabled, missing-HWID, and HWID-mi
 have `valid: false` and a machine-readable `code`. Treat every response other than
 `{ "valid": true, "code": "valid" }` as a failed check. The endpoint is rate-limited to 60
 requests/minute per IP and 20/minute per key.
+
+### Kuro-compatible legacy clients
+
+The SDK page can generate a legacy-compatible C++/ImGui request for:
+
+```http
+POST https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/connect
+content-type: application/x-www-form-urlencoded
+
+game=YOUR_PRODUCT_SLUG&user_key=YOUR_LICENSE_KEY&serial=YOUR_STABLE_DEVICE_ID
+```
+
+`game` is the selected product slug (uppercase in the generated example). The response contains
+`status` and `data.token`, using the legacy MD5 formula. This route validates the key against the
+selected workspace and product, applies the normal HWID/expiry checks, and is rate-limited.
+
+This mode exists only for compatibility: MD5 is not a modern signature, and its generated shared
+secret is embedded in the client binary and can be extracted. Use the HTTPS/JSON API for new apps.
+The compatibility secret is derived from `KEY_ENCRYPTION_SECRET`; keep that server secret stable or
+previously generated Kuro clients will stop verifying responses. The HMAC/RSA session-auth and
+heartbeat routes from the supplied sample are not implemented.
 
 ### JavaScript / TypeScript
 
