@@ -34,8 +34,8 @@ encryption secrets on the server; never bundle them into a client app.
 
 ## Validation API
 
-Each workspace has its own public project identifier. Copy the full URL from **Settings → Your
-validation endpoint** or the **SDK & API** page.
+Each workspace has its own public project identifier. The workspace-wide endpoint accepts an
+optional product constraint:
 
 ```http
 POST /api/v1/projects/{projectId}/validate
@@ -47,8 +47,12 @@ content-type: application/json
 Successful checks return `valid: true` and `code: "valid"`. Failure codes include `invalid_key`,
 `expired`, `disabled`, `revoked`, `product_disabled`, `product_mismatch`, `hwid_required`, and
 `hwid_mismatch`. When supplied, `product` must match the key's product slug.
-`POST /api/v1/projects/{projectId}/connect` accepts the legacy Kuro form fields, but its MD5 token
-and embedded client secret are compatibility-only and not secure against reverse engineering.
+The SDK generator uses product-scoped URLs so changing its product selection changes the endpoint:
+`POST /api/v1/projects/{projectId}/products/{productSlug}/validate` and, for legacy compatibility,
+`POST /api/v1/projects/{projectId}/products/{productSlug}/connect`. These routes enforce the product
+in the URL on the server. The Kuro MD5 token and embedded client secret are compatibility-only and
+not secure against reverse engineering. The old `POST /api/v1/projects/{projectId}/connect` route
+remains available for existing clients.
 The old `POST /api/v1/validate` route is restricted to the migrated default workspace.
 
 ## Reseller credits

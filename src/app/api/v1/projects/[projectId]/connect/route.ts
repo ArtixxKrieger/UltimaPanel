@@ -1,149 +1,17 @@
-import { and, eq } from "drizzle-orm";
-import { NextResponse } from "next/server";
-import { z } from "zod";
-import { db } from "@/lib/db";
-import { products } from "@/lib/db/schema";
-import { deriveLegacyKuroSecret, legacyKuroToken } from "@/lib/kuro-legacy";
-import { findWorkspaceByPublicId, LICENSE_API_CORS, optionsResponse } from "@/lib/license-api";
-import { validateLicense } from "@/lib/license";
-import { hashKey } from "@/lib/keys";
-import { rateLimit } from "@/lib/rate-limit";
-import { ipFromHeaders } from "@/lib/utils";
+import { kuroConnectGet, kuroConnectOptions, kuroConnectPost } from "@/lib/kuro-connect-api";
 
 type RouteParams = { params: Promise<{ projectId: string }> };
 
-const formSchema = z.object({
-  game: z.string().min(1).max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/i),
-  user_key: z.string().min(4).max(200),
-  serial: z.string().min(1).max(200),
-});
-
-function connectResponse(
-  status: boolean,
-  data: { token: string },
-  code: string,
-  message: string,
-  httpStatus = 200,
-) {
-  return NextResponse.json(
-    { status, data, code, message },
-    {
-      status: httpStatus,
-      headers: { ...LICENSE_API_CORS, "cache-control": "no-store" },
-    },
-  );
-}
-
 export function OPTIONS() {
-  return optionsResponse();
+  return kuroConnectOptions();
 }
 
 export async function GET(request: Request, { params }: RouteParams) {
   const { projectId } = await params;
-  const workspace = await findWorkspaceByPublicId(projectId);
-  if (!workspace) {
-    return connectResponse(false, { token: "" }, "invalid_project", "This license endpoint was not found.", 404);
-  }
-  return NextResponse.json(
-    {
-      endpoint: new URL(`/api/v1/projects/${projectId}/connect`, request.url).toString(),
-      method: "POST",
-      contentType: "application/x-www-form-urlencoded",
-      fields: { game: "product slug", user_key: "license key", serial: "stable device identifier" },
-      response: { status: "boolean", data: { token: "MD5 compatibility token" } },
-      warning: "Legacy compatibility only. MD5 and a client-embedded secret are not secure authentication.",
-    },
-    { headers: LICENSE_API_CORS },
-  );
+  return kuroConnectGet(request, projectId);
 }
 
 export async function POST(request: Request, { params }: RouteParams) {
   const { projectId } = await params;
-  const workspace = await findWorkspaceByPublicId(projectId);
-  if (!workspace) {
-    return connectResponse(false, { token: "" }, "invalid_project", "This license endpoint was not found.", 404);
-  }
-
-  const ip = ipFromHeaders(request.headers) ?? "unknown";
-  const ipLimit = await rateLimit(`kuro-connect:ip:${workspace.id}:${ip}`, 60, 60);
-  if (!ipLimit.allowed) {
-    return connectResponse(false, { token: "" }, "rate_limited", "Too many requests. Slow down.", 429);
-  }
-
-  const contentType = request.headers.get("content-type")?.split(";")[0].trim();
-  if (contentType !== "application/x-www-form-urlencoded") {
-    return connectResponse(false, { token: "" }, "bad_request", "Expected URL-encoded form fields.", 415);
-  }
-  const contentLength = Number(request.headers.get("content-length"));
-  if (Number.isFinite(contentLength) && contentLength > 16_384) {
-    return connectResponse(false, { token: "" }, "bad_request", "Form request is too large.", 413);
-  }
-
-  let formData: FormData;
-  try {
-    formData = await request.formData();
-  } catch {
-    return connectResponse(false, { token: "" }, "bad_request", "Could not read form fields.", 400);
-  }
-
-  const parsed = formSchema.safeParse({
-    game: String(formData.get("game") ?? "").trim(),
-    user_key: String(formData.get("user_key") ?? "").trim(),
-    serial: String(formData.get("serial") ?? "").trim(),
-  });
-  if (!parsed.success) {
-    return connectResponse(false, { token: "" }, "bad_request", "Invalid game, key, or device identifier.", 400);
-  }
-
-  const game = parsed.data.game.toLowerCase();
-  const key = parsed.data.user_key;
-  const serial = parsed.data.serial;
-  const keyLimit = await rateLimit(
-    `kuro-connect:key:${workspace.id}:${hashKey(key).slice(0, 24)}`,
-    20,
-    60,
-  );
-  if (!keyLimit.allowed) {
-    return connectResponse(false, { token: "" }, "rate_limited", "Too many attempts for this key.", 429);
-  }
-
-  const product = await db.query.products.findFirst({
-    where: and(eq(products.workspaceId, workspace.id), eq(products.slug, game)),
-    columns: { id: true, slug: true },
-  });
-  if (!product) {
-    return connectResponse(false, { token: "" }, "invalid_product", "This product was not found.", 404);
-  }
-
-  let compatibilitySecret: string;
-  try {
-    compatibilitySecret = deriveLegacyKuroSecret(workspace.id, product.id);
-  } catch {
-    return connectResponse(
-      false,
-      { token: "" },
-      "legacy_unavailable",
-      "Legacy Kuro compatibility is not configured on this server.",
-      503,
-    );
-  }
-
-  const validation = await validateLicense({
-    workspaceId: workspace.id,
-    key,
-    hwid: serial,
-    productSlug: product.slug,
-    ip,
-    userAgent: request.headers.get("user-agent"),
-  });
-  const token = validation.valid
-    ? legacyKuroToken(
-        product.slug.toUpperCase(),
-        key,
-        serial,
-      compatibilitySecret,
-      )
-    : "";
-
-  return connectResponse(validation.valid, { token }, validation.code, validation.message);
+  return kuroConnectPost(request, projectId);
 }

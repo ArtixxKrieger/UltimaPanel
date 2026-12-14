@@ -1,32 +1,22 @@
-import { and, desc, eq } from "drizzle-orm";
-import { CheckCircle2, ShieldCheck, XCircle } from "lucide-react";
-import { WebhookForm } from "@/components/admin/webhook-form";
+import { and, eq } from "drizzle-orm";
+import { ShieldCheck } from "lucide-react";
 import { PanelNameForm } from "@/components/admin/panel-name-form";
-import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page";
 import { db } from "@/lib/db";
-import { appSettings, webhookDeliveries, workspaces } from "@/lib/db/schema";
+import { appSettings, workspaces } from "@/lib/db/schema";
 import { requireOwnerPage } from "@/lib/admin";
-import { WEBHOOK_SETTING_KEY } from "@/lib/discord";
-import { formatDate } from "@/lib/utils";
 
 export const metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
   const { workspaceId } = await requireOwnerPage();
-  const [setting, nameSetting, deliveries, workspace] = await Promise.all([
-    db.query.appSettings.findFirst({ where: and(eq(appSettings.workspaceId, workspaceId), eq(appSettings.key, WEBHOOK_SETTING_KEY)) }),
+  const [nameSetting, workspace] = await Promise.all([
     db.query.appSettings.findFirst({ where: and(eq(appSettings.workspaceId, workspaceId), eq(appSettings.key, "panel_name")) }),
-    db.select().from(webhookDeliveries)
-      .where(eq(webhookDeliveries.workspaceId, workspaceId))
-      .orderBy(desc(webhookDeliveries.createdAt))
-      .limit(8),
     db.query.workspaces.findFirst({ where: eq(workspaces.id, workspaceId) }),
   ]);
   if (!workspace) throw new Error("Workspace not found.");
 
-  const currentUrl = typeof setting?.value === "string" ? setting.value : "";
   const panelName = typeof nameSetting?.value === "string" ? nameSetting.value : "Ultima Panel";
   const appUrl = (process.env.NEXT_PUBLIC_APP_URL ?? "https://your-app.vercel.app").replace(/\/$/, "");
   const validationEndpoint = `${appUrl}/api/v1/projects/${workspace.publicId}/validate`;
@@ -44,47 +34,6 @@ export default async function SettingsPage() {
         </CardHeader>
         <CardContent>
           <PanelNameForm panelName={panelName} />
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>Discord notifications</CardTitle>
-            <CardDescription>Post key and device events into a channel.</CardDescription>
-          </div>
-          <Badge tone={currentUrl ? "success" : "neutral"} dot>
-            {currentUrl ? "Connected" : "Not configured"}
-          </Badge>
-        </CardHeader>
-        <CardContent className="space-y-5">
-          <WebhookForm currentUrl={currentUrl} />
-
-          <div>
-            <p className="mb-2 text-[11px] font-medium uppercase tracking-wider text-muted">Recent deliveries</p>
-            {deliveries.length === 0 ? (
-              <p className="text-xs text-muted">No deliveries yet.</p>
-            ) : (
-              <div className="divide-y divide-line-soft rounded-lg border border-line bg-ink-2">
-                {deliveries.map((delivery) => (
-                  <div key={delivery.id} className="flex items-center justify-between gap-3 px-3 py-2 text-[11px]">
-                    <div className="flex min-w-0 items-center gap-2">
-                      {delivery.ok ? (
-                        <CheckCircle2 className="size-3.5 shrink-0 text-accent" />
-                      ) : (
-                        <XCircle className="size-3.5 shrink-0 text-danger" />
-                      )}
-                      <code className="mono truncate text-fg/80">{delivery.event}</code>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2 text-muted">
-                      <span className="mono">{delivery.statusCode ?? "—"}</span>
-                      <span>{formatDate(delivery.createdAt)}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
         </CardContent>
       </Card>
 

@@ -175,8 +175,10 @@ Successful response:
 ```
 
 Copy the exact endpoint shown in **Settings → Your validation endpoint** or generate client code on
-**SDK & API**. Choose an active product and the SDK type; generated JSON requests include the
-product slug so the server can reject keys belonging to a different product. The
+**SDK & API**. Choose an active product and SDK type; the generated endpoint changes with the product
+and is scoped to it on the server. A key generated for another product will fail validation before
+activation or device binding. The general workspace endpoint above remains available for integrations
+that send a product slug in the JSON body. The
 `YOUR-PROJECT-ID` value is a public workspace identifier, not a secret or an authorization token.
 Validation queries are still scoped to the matching workspace. The legacy `/api/v1/validate`
 endpoint remains available only for data in the migrated default workspace.
@@ -193,15 +195,15 @@ requests/minute per IP and 20/minute per key.
 The SDK page can generate a legacy-compatible C++/ImGui request for:
 
 ```http
-POST https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/connect
+POST https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/products/YOUR-PRODUCT-SLUG/connect
 content-type: application/x-www-form-urlencoded
 
 game=YOUR_PRODUCT_SLUG&user_key=YOUR_LICENSE_KEY&serial=YOUR_STABLE_DEVICE_ID
 ```
 
-`game` is the selected product slug (uppercase in the generated example). The response contains
-`status` and `data.token`, using the legacy MD5 formula. This route validates the key against the
-selected workspace and product, applies the normal HWID/expiry checks, and is rate-limited.
+`game` must match the product slug in the URL (uppercase in the generated example). The response
+contains `status` and `data.token`, using the legacy MD5 formula. This route validates the key against
+the selected workspace and product, applies the normal HWID/expiry checks, and is rate-limited.
 
 This mode exists only for compatibility: MD5 is not a modern signature, and its generated shared
 secret is embedded in the client binary and can be extracted. Use the HTTPS/JSON API for new apps.

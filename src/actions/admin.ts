@@ -72,6 +72,16 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
       return { ok: false, message: "A custom key batch is limited to 500 keys." };
     }
 
+    if (parsed.data.productId === "none") {
+      const existingProduct = await db.query.products.findFirst({
+        where: eq(products.workspaceId, workspaceId),
+        columns: { id: true },
+      });
+      if (existingProduct) {
+        return { ok: false, message: "Select a product before generating keys." };
+      }
+    }
+
     const productId = parsed.data.productId === "none" ? null : parsed.data.productId;
     let salePriceCredits = productId ? 0 : 1;
     let resellerId: string | null = null;

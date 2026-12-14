@@ -131,7 +131,7 @@ function GenerateKeysSession({
         <form action={formAction} className="space-y-4">
           <Field label="Product" hint="Keys inherit the product's HWID policy.">
             <Select name="productId" value={productId} onChange={(event) => setProductId(event.target.value)}>
-              <option value="none">No product</option>
+              {products.length === 0 ? <option value="none">No product</option> : null}
               {products.map((product) => (
                 <option key={product.id} value={product.id}>
                   {product.name}

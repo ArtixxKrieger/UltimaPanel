@@ -251,7 +251,6 @@ export function SdkConsole({
   const [productId, setProductId] = useState(products[0]?.id ?? "");
   const [sdkType, setSdkType] = useState<SdkType>("json");
   const product = products.find((item) => item.id === productId);
-  const endpoint = sdkType === "kuro" ? `${projectBase}/connect` : `${projectBase}/validate`;
 
   if (!product) {
     return (
@@ -264,6 +263,8 @@ export function SdkConsole({
     );
   }
 
+  const productBase = `${projectBase}/products/${encodeURIComponent(product.slug)}`;
+  const endpoint = sdkType === "kuro" ? `${productBase}/connect` : `${productBase}/validate`;
   const code = (format: CodeFormat) =>
     format === "cpp"
       ? sdkType === "kuro"

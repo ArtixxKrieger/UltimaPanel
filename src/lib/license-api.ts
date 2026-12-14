@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { workspaces } from "@/lib/db/schema";
+import { products, workspaces } from "@/lib/db/schema";
 import { validateLicense } from "@/lib/license";
 import { rateLimit } from "@/lib/rate-limit";
 import { hashKey } from "@/lib/keys";
 import { ipFromHeaders } from "@/lib/utils";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 const bodySchema = z.object({
   key: z.string().min(4).max(200),
@@ -24,7 +24,7 @@ export function optionsResponse() {
   return new NextResponse(null, { status: 204, headers: LICENSE_API_CORS });
 }
 
-export function docsResponse(endpoint: string) {
+export function docsResponse(endpoint: string, productSlug?: string) {
   return NextResponse.json(
     {
       endpoint,
@@ -32,7 +32,7 @@ export function docsResponse(endpoint: string) {
       body: {
         key: "ULTA-XXXXX-XXXXX-XXXXX-XXXXX",
         hwid: "stable install identifier",
-        product: "optional product slug",
+        product: productSlug ?? "optional product slug",
       },
       response: {
         valid: "boolean",
@@ -60,7 +60,7 @@ export function invalidProjectResponse() {
   );
 }
 
-export async function validateRequest(request: Request, workspaceId: string) {
+export async function validateRequest(request: Request, workspaceId: string, scopedProductSlug?: string) {
   const ip = ipFromHeaders(request.headers) ?? "unknown";
   const ipLimit = await rateLimit(`validate:ip:${workspaceId}:${ip}`, 60, 60);
   if (!ipLimit.allowed) {
@@ -88,6 +88,27 @@ export async function validateRequest(request: Request, workspaceId: string) {
     );
   }
 
+  if (scopedProductSlug && parsed.data.product && parsed.data.product !== scopedProductSlug) {
+    return NextResponse.json(
+      { valid: false, code: "product_mismatch", message: "This endpoint is scoped to a different product." },
+      { status: 200, headers: { ...LICENSE_API_CORS, "cache-control": "no-store" } },
+    );
+  }
+
+  const productSlug = scopedProductSlug ?? parsed.data.product;
+  if (
+    scopedProductSlug &&
+    !(await db.query.products.findFirst({
+      where: and(eq(products.workspaceId, workspaceId), eq(products.slug, scopedProductSlug)),
+      columns: { id: true },
+    }))
+  ) {
+    return NextResponse.json(
+      { valid: false, code: "invalid_product", message: "This product endpoint was not found." },
+      { status: 404, headers: { ...LICENSE_API_CORS, "cache-control": "no-store" } },
+    );
+  }
+
   const keyLimit = await rateLimit(`validate:key:${workspaceId}:${hashKey(parsed.data.key).slice(0, 24)}`, 20, 60);
   if (!keyLimit.allowed) {
     return NextResponse.json(
@@ -100,7 +121,7 @@ export async function validateRequest(request: Request, workspaceId: string) {
     workspaceId,
     key: parsed.data.key,
     hwid: parsed.data.hwid,
-    productSlug: parsed.data.product,
+    productSlug,
     ip,
     userAgent: request.headers.get("user-agent"),
   });
