@@ -7,17 +7,23 @@ import { toast } from "sonner";
 import { bulkLicenseCommand } from "@/actions/admin";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { maxDurationValue } from "@/lib/duration";
 
 export function BulkLicenseActions() {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [days, setDays] = useState("30");
+  const [amount, setAmount] = useState("30");
+  const [unit, setUnit] = useState<"hours" | "days">("days");
   const [intent, setIntent] = useState<"reset_hwid" | "extend" | "delete" | null>(null);
+  const numericAmount = Number(amount);
+  const validDuration = Number.isInteger(numericAmount) && numericAmount >= 1 && numericAmount <= maxDurationValue(unit);
 
   function run() {
     if (!intent) return;
     startTransition(async () => {
-      const result = await bulkLicenseCommand({ intent, days: Number(days) });
+      const result = await bulkLicenseCommand(
+        intent === "extend" ? { intent, amount: numericAmount, unit } : { intent },
+      );
       if (result.ok) {
         setIntent(null);
         toast.success(result.message);
@@ -32,15 +38,29 @@ export function BulkLicenseActions() {
     <>
       <div className="flex flex-wrap items-center gap-2">
         <input
-          aria-label="Days to extend all active licenses"
+          aria-label="Extension amount"
           className="h-9 w-20 rounded-lg border border-line bg-ink-2 px-2 text-xs text-fg"
           type="number"
           min={1}
-          max={36500}
-          value={days}
-          onChange={(event) => setDays(event.target.value)}
+          max={maxDurationValue(unit)}
+          value={amount}
+          onChange={(event) => setAmount(event.target.value)}
         />
-        <Button variant="secondary" size="sm" onClick={() => setIntent("extend")} disabled={pending}>
+        <select
+          aria-label="Extension unit"
+          className="h-9 rounded-lg border border-line bg-ink-2 px-2 text-xs text-fg"
+          value={unit}
+          onChange={(event) => setUnit(event.target.value as "hours" | "days")}
+        >
+          <option value="hours">Hours</option>
+          <option value="days">Days</option>
+        </select>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => setIntent("extend")}
+          disabled={pending || !validDuration}
+        >
           <CalendarPlus className="size-3.5" />
           Extend all
         </Button>
@@ -62,7 +82,7 @@ export function BulkLicenseActions() {
           intent === "delete"
             ? "Permanently delete every license and activation record? This cannot be undone."
             : intent === "extend"
-              ? `Extend every active, expiring license by ${days} days? Lifetime keys will be unchanged.`
+              ? `Extend every active, finite license by ${amount} ${unit === "days" ? "day" : "hour"}${numericAmount === 1 ? "" : "s"}? Lifetime keys will be unchanged. Unactivated keys receive the extension when first validated.`
               : "Clear the bound device from every license? Each key will bind to the next device that validates it."
         }
         confirmLabel={intent === "delete" ? "Delete all keys" : intent === "extend" ? "Extend all" : "Reset all devices"}

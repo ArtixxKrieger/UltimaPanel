@@ -1,0 +1,1 @@
+ALTER TABLE "licenses" ADD COLUMN "pending_extension_minutes" integer DEFAULT 0 NOT NULL;

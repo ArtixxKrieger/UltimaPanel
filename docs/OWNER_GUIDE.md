@@ -124,7 +124,8 @@ use these controls only on keys they issued.
 
 Owners can use the bulk controls on the Licenses page:
 
-- **Extend all** extends active, non-lifetime licenses by the selected number of days.
+- **Extend all** extends active, non-lifetime licenses by the selected number of hours or days.
+  Extensions on unactivated keys are included when their expiry starts on first validation.
 - **Reset all devices** clears every bound HWID so each key binds on its next valid check.
 - **Delete all keys** permanently removes all license rows and activation history.
 
@@ -140,8 +141,8 @@ reseller transaction ledger.
 ## Blocking IP addresses and devices
 
 Owners and admins can open **Security** to block an exact IP address or device HWID across every
-product in their workspace. Enter a reason and optionally set a duration in minutes; leaving the
-duration empty creates a permanent block. Timed entries stop blocking after their expiry, and
+product in their workspace. Enter a reason and optionally set a duration in minutes, hours, or days;
+leaving the duration empty creates a permanent block. Timed entries stop blocking after their expiry, and
 **Unblock** removes an entry immediately. IPs must be individual IPv4 or IPv6 addresses (CIDR ranges
 are not supported).
 

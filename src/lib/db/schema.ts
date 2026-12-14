@@ -101,6 +101,7 @@ export const licenses = pgTable(
     keyPreview: text("key_preview").notNull(),
     status: licenseStatus("status").notNull().default("active"),
     durationDays: integer("duration_days").notNull(),
+    pendingExtensionMinutes: integer("pending_extension_minutes").notNull().default(0),
     salePriceCredits: integer("sale_price_credits").notNull().default(0),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     hwid: text("hwid"),

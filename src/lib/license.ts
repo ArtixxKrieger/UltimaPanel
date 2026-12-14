@@ -182,13 +182,16 @@ export async function validateLicense(args: ValidateArgs): Promise<ValidationRes
 
   const now = new Date();
   const startsNow = license.expiresAt === null && license.durationDays > 0;
-  const expiresAt = startsNow ? addDays(now, license.durationDays) : license.expiresAt;
+  const expiresAt = startsNow
+    ? new Date(addDays(now, license.durationDays).getTime() + license.pendingExtensionMinutes * 60_000)
+    : license.expiresAt;
   const bindHwid = requiresHwid && !license.hwid && hwid ? hwid : license.hwid;
 
   await db
     .update(licenses)
     .set({
       expiresAt,
+      pendingExtensionMinutes: startsNow ? 0 : license.pendingExtensionMinutes,
       hwid: bindHwid,
       hwidLockedAt: bindHwid && !license.hwid ? now : license.hwidLockedAt,
       lastValidatedAt: now,

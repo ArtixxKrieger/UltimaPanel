@@ -11,6 +11,7 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/page";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { maxDurationValue, type DurationUnit } from "@/lib/duration";
 
 const initial: ActionResult = { ok: false };
 
@@ -27,6 +28,7 @@ export type BlacklistEntryView = {
 export function BlacklistManager({ entries }: { entries: BlacklistEntryView[] }) {
   const router = useRouter();
   const [type, setType] = useState<"ip" | "hwid">("hwid");
+  const [durationUnit, setDurationUnit] = useState<DurationUnit>("minutes");
   const [state, formAction] = useActionState(addBlacklistEntryAction, initial);
 
   useEffect(() => {
@@ -41,7 +43,7 @@ export function BlacklistManager({ entries }: { entries: BlacklistEntryView[] })
 
   return (
     <div className="space-y-5">
-      <form action={formAction} className="grid gap-3 rounded-lg border border-line-soft bg-ink-2/50 p-4 lg:grid-cols-[150px_minmax(0,1.1fr)_minmax(0,1fr)_190px_auto] lg:items-end">
+      <form action={formAction} className="grid gap-3 rounded-lg border border-line-soft bg-ink-2/50 p-4 lg:grid-cols-[150px_minmax(0,1.1fr)_minmax(0,1fr)_250px_auto] lg:items-end">
         <Field label="Block type">
           <Select name="type" value={type} onChange={(event) => setType(event.target.value as "ip" | "hwid")}>
             <option value="hwid">Device HWID</option>
@@ -60,8 +62,27 @@ export function BlacklistManager({ entries }: { entries: BlacklistEntryView[] })
         <Field label="Reason">
           <Input name="reason" placeholder="Reason for blocking" maxLength={200} required />
         </Field>
-        <Field label="Duration (minutes)" hint="Leave blank for a permanent block.">
-          <Input name="durationMinutes" type="number" min={1} max={52_560_000} placeholder="Permanent" />
+        <Field label="Duration" hint="Leave blank for a permanent block.">
+          <div className="flex gap-2">
+            <Input
+              className="min-w-0 flex-1"
+              name="durationValue"
+              type="number"
+              min={1}
+              max={maxDurationValue(durationUnit)}
+              placeholder="Permanent"
+            />
+            <Select
+              className="w-28 shrink-0"
+              name="durationUnit"
+              value={durationUnit}
+              onChange={(event) => setDurationUnit(event.target.value as DurationUnit)}
+            >
+              <option value="minutes">Minutes</option>
+              <option value="hours">Hours</option>
+              <option value="days">Days</option>
+            </Select>
+          </div>
         </Field>
         <SubmitButton pendingText="Blocking…" className="w-full lg:w-auto">
           <Ban className="size-4" />

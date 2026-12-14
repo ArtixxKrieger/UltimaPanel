@@ -17,6 +17,10 @@ import { logAudit } from "@/lib/audit";
 import { normalizeBlacklistTarget } from "@/lib/blacklist";
 import { db } from "@/lib/db";
 import {
+  durationToMinutes,
+  MAX_DURATION_MINUTES,
+} from "@/lib/duration";
+import {
   admins,
   appSettings,
   blacklistEntries,
@@ -314,6 +318,10 @@ export async function licenseCommand(input: {
                 ? sql`CASE WHEN licenses.expires_at IS NULL THEN licenses.duration_days + ${days} ELSE licenses.duration_days END`
                 : sql`${days}`
             },
+            pending_extension_minutes = CASE
+              WHEN ${input.intent === "change_duration"} THEN 0
+              ELSE licenses.pending_extension_minutes
+            END,
             updated_at = ${now}
           FROM debited, locked_license
           WHERE licenses.id = locked_license.id
@@ -406,6 +414,7 @@ export async function licenseCommand(input: {
             .update(licenses)
             .set({
               durationDays: days,
+              pendingExtensionMinutes: 0,
               expiresAt: license.expiresAt && days > 0 ? addDays(new Date(), days) : null,
               updatedAt: now,
             })
@@ -881,14 +890,24 @@ export async function removePanelUserAction(input: { id: string; kind: "admin" |
   }
 }
 
-export async function bulkLicenseCommand(input: {
-  intent: "reset_hwid" | "extend" | "delete";
-  days?: number;
-}): Promise<ActionResult> {
+const bulkExtensionSchema = z.object({
+  amount: z.number().int().min(1),
+  unit: z.enum(["hours", "days"]),
+}).superRefine((data, context) => {
+  if (durationToMinutes(data.amount, data.unit) > MAX_DURATION_MINUTES) {
+    context.addIssue({ code: "custom", message: "Extension cannot exceed 100 years." });
+  }
+});
+
+export async function bulkLicenseCommand(input:
+  | { intent: "reset_hwid" | "delete" }
+  | { intent: "extend"; amount: number; unit: "hours" | "days" }
+): Promise<ActionResult> {
   try {
     const owner = await requireOwner();
     const workspaceId = owner.workspaceId;
     let affected: { id: string }[] = [];
+    let extension: z.infer<typeof bulkExtensionSchema> | null = null;
     if (input.intent === "reset_hwid") {
       affected = await db
         .update(licenses)
@@ -902,12 +921,24 @@ export async function bulkLicenseCommand(input: {
         .where(and(eq(licenses.workspaceId, workspaceId), sql`${licenses.hwid} is not null`))
         .returning({ id: licenses.id });
     } else if (input.intent === "extend") {
-      const days = Math.max(1, Math.min(input.days ?? 30, 36_500));
+      const parsed = bulkExtensionSchema.safeParse({ amount: input.amount, unit: input.unit });
+      if (!parsed.success) {
+        return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid extension duration." };
+      }
+      extension = parsed.data;
+      const extensionMinutes = durationToMinutes(extension.amount, extension.unit);
+      const durationUpdate = extension.unit === "days"
+        ? {
+            durationDays: sql`case when ${licenses.expiresAt} is null then ${licenses.durationDays} + ${extension.amount} else ${licenses.durationDays} end`,
+          }
+        : {
+            pendingExtensionMinutes: sql`case when ${licenses.expiresAt} is null then ${licenses.pendingExtensionMinutes} + ${extensionMinutes} else ${licenses.pendingExtensionMinutes} end`,
+          };
       affected = await db
         .update(licenses)
         .set({
-          expiresAt: sql`case when ${licenses.expiresAt} is null then null else ${licenses.expiresAt} + (${days} * interval '1 day') end`,
-          durationDays: sql`case when ${licenses.expiresAt} is null then ${licenses.durationDays} + ${days} else ${licenses.durationDays} end`,
+          expiresAt: sql`case when ${licenses.expiresAt} is null then null else ${licenses.expiresAt} + (${extensionMinutes} * interval '1 minute') end`,
+          ...durationUpdate,
           updatedAt: new Date(),
         })
         .where(and(
@@ -927,11 +958,18 @@ export async function bulkLicenseCommand(input: {
       actorLabel: owner.email,
       action: `licenses.bulk.${input.intent}`,
       targetType: "license_batch",
-      metadata: { count: affected.length, days: input.days ?? null },
+      metadata: {
+        count: affected.length,
+        amount: extension?.amount ?? null,
+        unit: extension?.unit ?? null,
+      },
     });
     revalidatePath("/admin/licenses");
     revalidatePath("/admin");
-    return { ok: true, message: `${affected.length} key${affected.length === 1 ? "" : "s"} updated.` };
+    const message = extension
+      ? `${affected.length} key${affected.length === 1 ? "" : "s"} extended by ${extension.amount} ${extension.unit === "days" ? "day" : "hour"}${extension.amount === 1 ? "" : "s"}.`
+      : `${affected.length} key${affected.length === 1 ? "" : "s"} updated.`;
+    return { ok: true, message };
   } catch (error) {
     return { ok: false, message: errorMessage(error) };
   }
@@ -941,21 +979,27 @@ const blacklistSchema = z.object({
   type: z.enum(["ip", "hwid"]),
   targetValue: z.string().trim().min(1).max(200),
   reason: z.string().trim().min(1).max(200),
-  durationMinutes: z.preprocess(
+  durationValue: z.preprocess(
     (value) => (value === null || value === "" ? null : Number(value)),
-    z.number().int().min(1).max(52_560_000).nullable(),
+    z.number().int().min(1).nullable(),
   ),
+  durationUnit: z.enum(["minutes", "hours", "days"]),
+}).superRefine((data, context) => {
+  if (data.durationValue !== null && durationToMinutes(data.durationValue, data.durationUnit) > MAX_DURATION_MINUTES) {
+    context.addIssue({ code: "custom", path: ["durationValue"], message: "Duration cannot exceed 100 years." });
+  }
 });
 
 export async function addBlacklistEntryAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   try {
     const admin = await requireAdmin();
-    const durationValue = String(formData.get("durationMinutes") ?? "").trim();
+    const durationValue = String(formData.get("durationValue") ?? "").trim();
     const parsed = blacklistSchema.safeParse({
       type: formData.get("type"),
       targetValue: formData.get("targetValue"),
       reason: formData.get("reason"),
-      durationMinutes: durationValue || null,
+      durationValue: durationValue || null,
+      durationUnit: formData.get("durationUnit"),
     });
     if (!parsed.success) {
       return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid blacklist entry." };
@@ -972,9 +1016,12 @@ export async function addBlacklistEntryAction(_prev: ActionResult, formData: For
     }
 
     const now = new Date();
-    const expiresAt = parsed.data.durationMinutes === null
+    const durationMinutes = parsed.data.durationValue === null
       ? null
-      : new Date(now.getTime() + parsed.data.durationMinutes * 60_000);
+      : durationToMinutes(parsed.data.durationValue, parsed.data.durationUnit);
+    const expiresAt = durationMinutes === null
+      ? null
+      : new Date(now.getTime() + durationMinutes * 60_000);
     await db
       .insert(blacklistEntries)
       .values({
