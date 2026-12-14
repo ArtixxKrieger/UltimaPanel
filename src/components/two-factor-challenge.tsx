@@ -1,0 +1,80 @@
+"use client";
+
+import { Loader2, ShieldCheck } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState, type FormEvent } from "react";
+import { toast } from "sonner";
+import { verifyTwoFactorLoginAction } from "@/actions/admin";
+import { SignOutButton } from "@/components/sign-out-button";
+import { Button } from "@/components/ui/button";
+import { Field, Input } from "@/components/ui/input";
+
+export function TwoFactorChallenge({ email }: { email: string }) {
+  const router = useRouter();
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (code.length !== 6) {
+      setError("Enter the 6-digit code from your authenticator app.");
+      return;
+    }
+    setPending(true);
+    setError(null);
+    try {
+      const result = await verifyTwoFactorLoginAction({ code });
+      if (!result.ok) {
+        setError(result.message ?? "Verification failed.");
+        return;
+      }
+      toast.success(result.message ?? "Verification successful.");
+      router.replace("/admin");
+      router.refresh();
+    } catch {
+      setError("Could not verify the code.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="auth-form-enter w-full max-w-sm">
+      <span className="mx-auto grid size-11 place-items-center rounded-full border border-accent/25 bg-accent/10 text-accent">
+        <ShieldCheck className="size-5" />
+      </span>
+      <h1 className="mt-4 text-center text-xl font-semibold tracking-tight text-fg">Two-factor authentication</h1>
+      <p className="mt-1.5 text-center text-[13px] leading-relaxed text-muted">
+        Enter the 6-digit code from your authenticator app for <span className="text-fg">{email}</span>.
+      </p>
+      <form onSubmit={submit} className="mt-6 space-y-4">
+        <Field label="6-digit Verification Code">
+          <Input
+            value={code}
+            onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            autoFocus
+            maxLength={6}
+            placeholder="123456"
+            className="mono text-center text-lg tracking-[0.35em]"
+          />
+        </Field>
+        {error ? (
+          <p className="rounded-lg border border-danger/25 bg-danger/10 px-3 py-2 text-xs text-danger" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <Button type="submit" disabled={pending || code.length !== 6} className="w-full" size="lg">
+          {pending ? <Loader2 className="size-4 animate-spin" /> : null}
+          {pending ? "Verifying…" : "Verify & continue"}
+        </Button>
+      </form>
+      <div className="mt-5 flex items-center justify-between border-t border-line-soft pt-4 text-xs text-muted">
+        <span>Not you?</span>
+        <SignOutButton />
+      </div>
+    </div>
+  );
+}

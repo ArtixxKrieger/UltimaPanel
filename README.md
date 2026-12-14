@@ -6,7 +6,7 @@ no customer login or customer dashboard: customer apps validate license keys thr
 
 ## Features
 
-- Owner/admin/reseller access with email-based account invitations and one active panel session per account.
+- Owner/admin/reseller access with email-based account invitations, one active panel session per account, password change, and panel-level TOTP 2FA.
 - Separate owner workspaces with isolated applications, licenses, settings, audit history, and application-specific API URLs.
 - Owner, admin, and reseller management with role-specific credits and per-application key pricing.
 - Application service status, version gates, heartbeat settings, remote config, HMAC request signing, and optional AES-GCM payload encryption.

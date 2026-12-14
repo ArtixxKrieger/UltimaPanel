@@ -45,7 +45,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
       if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
         await new Promise((resolve) => setTimeout(resolve, 650));
       }
-      router.replace("/admin");
+      router.replace(access.requiresTwoFactor ? "/auth/two-factor" : "/admin");
       router.refresh();
     } catch {
       setError("Unable to reach the auth service. Try again.");

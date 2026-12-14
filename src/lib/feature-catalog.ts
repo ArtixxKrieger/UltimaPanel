@@ -29,8 +29,8 @@ export const panelFeatureGroups = [
         body: "Each account sees the tools and activity for its role.",
       },
       {
-        title: "Profile and username",
-        body: "Panel members can update the profile name shown to the team.",
+        title: "Profile and account security",
+        body: "Panel members can update their display name, change their password, and enable TOTP two-factor authentication. Account email stays read-only.",
       },
       {
         title: "Team access removal",

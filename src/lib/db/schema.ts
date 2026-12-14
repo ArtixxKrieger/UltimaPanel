@@ -244,6 +244,15 @@ export const rateLimits = pgTable(
 export const panelSessions = pgTable("panel_sessions", {
   userId: text("user_id").primaryKey(),
   sessionId: text("session_id").notNull(),
+  twoFactorVerifiedAt: timestamp("two_factor_verified_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const panelTwoFactor = pgTable("panel_two_factor", {
+  userId: text("user_id").primaryKey(),
+  secretCipher: text("secret_cipher").notNull(),
+  enabledAt: timestamp("enabled_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

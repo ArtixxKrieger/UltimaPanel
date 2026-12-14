@@ -185,3 +185,46 @@ select {
     animation: none;
   }
 }
+
+.code-highlight .token.comment {
+  color: #66716d;
+  font-style: italic;
+}
+.code-highlight .token.keyword,
+.code-highlight .token.boolean,
+.code-highlight .token.directive {
+  color: var(--color-accent);
+}
+.code-highlight .token.string,
+.code-highlight .token.char,
+.code-highlight .token.regex {
+  color: #9cc7ff;
+}
+.code-highlight .token.number {
+  color: var(--color-warning);
+}
+.code-highlight .token.function,
+.code-highlight .token.method {
+  color: #f1f3f0;
+}
+.code-highlight .token.class-name,
+.code-highlight .token.namespace,
+.code-highlight .token.builtin,
+.code-highlight .token.macro-name {
+  color: #d7b8ff;
+}
+.code-highlight .token.macro,
+.code-highlight .token.macro .token.string {
+  color: #ff9f7a;
+}
+.code-highlight .token.operator,
+.code-highlight .token.punctuation,
+.code-highlight .token.directive-hash,
+.code-highlight .token.double-colon {
+  color: #8e949c;
+}
+.code-highlight .token.property,
+.code-highlight .token.variable,
+.code-highlight .token.parameter {
+  color: #e6e9e3;
+}

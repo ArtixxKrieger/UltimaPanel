@@ -31,6 +31,18 @@ email address with the person yourself.
 The app enforces one active panel session per account. Signing in on another device replaces the
 previous panel session; the old session can no longer use protected panel routes or actions.
 
+## Profile and account security
+
+Every panel member can open **Profile** to:
+
+- Update their display name.
+- View their account email. Email is immutable from the panel and cannot be changed through the profile form or auth proxy.
+- Change their password using the current password.
+- Set up TOTP two-factor authentication with Google Authenticator, Aegis, or another compatible authenticator app. Click **Set Up 2FA**, add the generated secret, enter the 6-digit code, and click **Verify & Enable**. Once enabled, signing in requires a current 6-digit code. Disabling 2FA requires a current code.
+
+The panel implements the TOTP challenge itself alongside Neon Managed Auth. The 2FA secret is encrypted with
+`KEY_ENCRYPTION_SECRET`, so keep that secret stable and keep a backup of your authenticator entry.
+
 ## Local setup
 
 ### 1. Create and configure Neon
@@ -92,7 +104,8 @@ it keeps existing applications compatible with older clients by setting their mi
 `0008_add_key_device_limits` adds per-key device limits, tracks active activation bindings, keeps
 inactive device history after resets, and removes the old application-wide single-device setting.
 Existing licenses default to a device limit of 1; generate new keys with the desired limit when
-moving to multi-device licenses.
+moving to multi-device licenses. Migration `0009_add_panel_two_factor` adds the panel 2FA table and
+the per-session two-factor verification timestamp.
 
 Open `http://localhost:3000/auth/sign-up` and create an account. A new account gets its own owner
 workspace; invited accounts join the workspace that invited them.
@@ -389,7 +402,7 @@ receives `device_limit_reached`.
 
 Never run a migration against the wrong branch. Keep `KEY_ENCRYPTION_SECRET` stable: changing it
 without re-encrypting existing keys makes stored key copies impossible to reveal, although hash-based
-validation still works.
+validation still works. Rotating it also prevents existing TOTP 2FA records from being decrypted.
 
 ## Troubleshooting
 
@@ -405,3 +418,4 @@ validation still works.
   price is charged per key.
 - **Key cannot be revealed after rotating encryption secret:** restore the previous
   `KEY_ENCRYPTION_SECRET`; do not rotate it casually.
+- **2FA code is rejected:** make sure the device clock is correct and the same 30-second window is used; enter a fresh 6-digit code.

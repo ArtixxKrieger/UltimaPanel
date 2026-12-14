@@ -2,7 +2,12 @@
 
 import { AlertTriangle, Check, Copy, Download, Loader2, Send } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import Prism from "prismjs";
+import type { TokenStream } from "prismjs";
+import "prismjs/components/prism-c";
+import "prismjs/components/prism-cpp";
+import "prismjs/components/prism-bash";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -648,6 +653,24 @@ export function SdkConsole({
   );
 }
 
+function renderPrismStream(stream: TokenStream, keyPrefix: string): ReactNode {
+  if (typeof stream === "string") return stream;
+  if (Array.isArray(stream)) {
+    return stream.map((part, index) => renderPrismStream(part, `${keyPrefix}-${index}`));
+  }
+  const aliases = Array.isArray(stream.alias)
+    ? stream.alias
+    : stream.alias
+      ? [stream.alias]
+      : [];
+  const className = ["token", stream.type, ...aliases].join(" ");
+  return (
+    <span key={keyPrefix} className={className}>
+      {renderPrismStream(stream.content, `${keyPrefix}-inner`)}
+    </span>
+  );
+}
+
 function CodePanel({
   sdkType,
   code,
@@ -660,6 +683,11 @@ function CodePanel({
   const [format, setFormat] = useState<CodeFormat>("cpp");
   const displayedFormat = !curlAllowed && format === "curl" ? "cpp" : format;
   const source = code(displayedFormat);
+  const grammar = displayedFormat === "cpp" ? Prism.languages.cpp : Prism.languages.bash;
+  const highlighted = useMemo(
+    () => (grammar ? Prism.tokenize(source, grammar) : source),
+    [grammar, source],
+  );
 
   async function copyCode() {
     try {
@@ -721,8 +749,8 @@ function CodePanel({
           </Button>
         </div>
       </div>
-      <pre className="max-h-[34rem] overflow-auto rounded-b-xl bg-ink-2 p-4 text-[11px] leading-relaxed text-fg/85">
-        <code>{source}</code>
+      <pre className="code-highlight max-h-[34rem] overflow-auto rounded-b-xl bg-ink-2 p-4 text-[11px] leading-relaxed text-fg/85">
+        <code>{typeof highlighted === "string" ? highlighted : renderPrismStream(highlighted, "sdk")}</code>
       </pre>
       <div className="flex items-start gap-2 border-t border-line-soft px-5 py-3 text-[11px] leading-relaxed text-muted">
         {sdkType === "kuro" ? (

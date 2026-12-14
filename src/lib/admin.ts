@@ -2,9 +2,10 @@ import { and, eq, isNull } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { auth, getSessionUser, type SessionUser } from "@/lib/auth/server";
 import { db } from "@/lib/db";
-import { admins, panelSessions, resellers, workspaces, DEFAULT_WORKSPACE_ID } from "@/lib/db/schema";
+import { admins, panelSessions, panelTwoFactor, resellers, workspaces, DEFAULT_WORKSPACE_ID } from "@/lib/db/schema";
 
 export type PanelRole = "owner" | "admin" | "reseller";
+export type AuthErrorCode = "unauthenticated" | "two_factor_required" | "session_replaced" | "forbidden";
 export type PanelMembership = { role: PanelRole; workspaceId: string };
 export type PanelContext = PanelMembership & { user: SessionUser };
 export type WorkspaceSessionUser = SessionUser & { workspaceId: string };
@@ -147,6 +148,14 @@ export async function isAdmin(user: SessionUser | null): Promise<boolean> {
   return role === "owner" || role === "admin";
 }
 
+export async function isTwoFactorEnabled(userId: string): Promise<boolean> {
+  const record = await db.query.panelTwoFactor.findFirst({
+    where: eq(panelTwoFactor.userId, userId),
+    columns: { enabledAt: true },
+  });
+  return Boolean(record?.enabledAt);
+}
+
 export async function requirePanelAccess(): Promise<PanelContext> {
   const user = await getSessionUser();
   if (!user) throw new AuthError("Sign in required", 401);
@@ -162,7 +171,7 @@ export async function requirePanelAccess(): Promise<PanelContext> {
   const readSession = () =>
     db.query.panelSessions.findFirst({
       where: eq(panelSessions.userId, user.id),
-      columns: { sessionId: true, updatedAt: true },
+      columns: { sessionId: true, updatedAt: true, twoFactorVerifiedAt: true },
     });
 
   let current = await readSession();
@@ -183,20 +192,25 @@ export async function requirePanelAccess(): Promise<PanelContext> {
       sessionCreatedAt.getTime() > current.updatedAt.getTime();
 
     if (!canRecover) {
-      throw new AuthError("You were signed out because this account is active on another device.", 401);
+      throw new AuthError("You were signed out because this account is active on another device.", 401, "session_replaced");
     }
 
     const [updated] = await db
       .update(panelSessions)
-      .set({ sessionId, updatedAt: new Date() })
+      .set({ sessionId, twoFactorVerifiedAt: null, updatedAt: new Date() })
       .where(and(eq(panelSessions.userId, user.id), eq(panelSessions.sessionId, current.sessionId)))
       .returning({ sessionId: panelSessions.sessionId });
     if (updated?.sessionId !== sessionId) {
       const latest = await readSession();
       if (latest?.sessionId !== sessionId) {
-        throw new AuthError("You were signed out because this account is active on another device.", 401);
+        throw new AuthError("You were signed out because this account is active on another device.", 401, "session_replaced");
       }
     }
+    current = (await readSession()) ?? current;
+  }
+
+  if ((await isTwoFactorEnabled(user.id)) && !current.twoFactorVerifiedAt) {
+    throw new AuthError("Two-factor authentication code required.", 401, "two_factor_required");
   }
 
   return { user, ...membership };
@@ -206,6 +220,7 @@ export class AuthError extends Error {
   constructor(
     message: string,
     public status: 401 | 403,
+    public code: AuthErrorCode = status === 401 ? "unauthenticated" : "forbidden",
   ) {
     super(message);
   }
@@ -227,7 +242,9 @@ export async function requirePanelAccessPage(): Promise<PanelContext> {
   try {
     return await requirePanelAccess();
   } catch (error) {
-    if (error instanceof AuthError) redirect("/auth/sign-in");
+    if (error instanceof AuthError) {
+      redirect(error.code === "two_factor_required" ? "/auth/two-factor" : "/auth/sign-in");
+    }
     throw error;
   }
 }
