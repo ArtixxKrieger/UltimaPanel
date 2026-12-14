@@ -1,5 +1,6 @@
 import { AlertTriangle, Activity, Code2, ShieldCheck } from "lucide-react";
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
 import { ApiTester, SdkGenerator } from "@/components/admin/sdk-generator";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,6 +12,46 @@ import { eq } from "drizzle-orm";
 
 export const metadata = { title: "SDK & API" };
 
+function configuredOrigin(value: string | undefined) {
+  if (!value?.trim()) return null;
+  try {
+    const url = new URL(value.trim());
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+function requestOrigin(requestHeaders: Headers) {
+  const host = (
+    requestHeaders.get("x-forwarded-host")?.split(",")[0] ??
+    requestHeaders.get("host") ??
+    ""
+  ).trim();
+  if (!host || /[\s/@?#]/.test(host)) return null;
+
+  try {
+    const parsedHost = new URL(`http://${host}`);
+    const isLocal =
+      parsedHost.hostname === "localhost" ||
+      parsedHost.hostname === "127.0.0.1" ||
+      parsedHost.hostname === "[::1]";
+    const forwardedProtocol = requestHeaders.get("x-forwarded-proto")?.split(",")[0]?.trim();
+    const protocol =
+      forwardedProtocol === "http:" || forwardedProtocol === "https:"
+        ? forwardedProtocol
+        : forwardedProtocol === "http" || forwardedProtocol === "https"
+          ? `${forwardedProtocol}:`
+          : isLocal
+            ? "http:"
+            : "https:";
+    return `${protocol}//${parsedHost.host}`;
+  } catch {
+    return null;
+  }
+}
+
 export default async function SdkPage() {
   const { role, workspaceId } = await requirePanelAccess();
   if (role === "reseller") redirect("/admin");
@@ -21,10 +62,12 @@ export default async function SdkPage() {
   });
   if (!workspace) throw new Error("Workspace not found.");
 
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/+$/, "") ?? "";
-  const endpoint = baseUrl
-    ? `${baseUrl}/api/v1/projects/${workspace.publicId}/validate`
-    : null;
+  const requestHeaders = await headers();
+  const baseUrl =
+    configuredOrigin(process.env.NEXT_PUBLIC_APP_URL) ??
+    requestOrigin(requestHeaders);
+  if (!baseUrl) throw new Error("Could not determine the panel URL for the SDK endpoint.");
+  const endpoint = `${baseUrl}/api/v1/projects/${workspace.publicId}/validate`;
 
   return (
     <div className="space-y-5">
@@ -39,33 +82,22 @@ export default async function SdkPage() {
             <CardTitle>Your live validation endpoint</CardTitle>
             <CardDescription>Send a POST request with a license key and stable device identifier.</CardDescription>
           </div>
-          <Badge tone={endpoint ? "success" : "neutral"} dot>{endpoint ? "Live route" : "URL not configured"}</Badge>
+          <Badge tone="success" dot>Live route</Badge>
         </CardHeader>
         <CardContent>
-          {endpoint ? (
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <code className="mono min-w-0 break-all rounded-lg border border-line bg-ink-2 px-3 py-2.5 text-xs text-fg">
-                POST {endpoint}
-              </code>
-              <span className="shrink-0 rounded-md border border-line-soft bg-panel-2 px-2.5 py-1.5 text-[10px] font-medium uppercase tracking-wide text-muted">
-                Workspace-specific
-              </span>
-            </div>
-          ) : (
-            <p className="text-xs leading-relaxed text-muted">
-              Set <code className="mono text-fg">NEXT_PUBLIC_APP_URL</code> to your deployed panel URL to generate
-              copy-ready examples.
-            </p>
-          )}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <code className="mono min-w-0 break-all rounded-lg border border-line bg-ink-2 px-3 py-2.5 text-xs text-fg">
+              POST {endpoint}
+            </code>
+            <span className="shrink-0 rounded-md border border-line-soft bg-panel-2 px-2.5 py-1.5 text-[10px] font-medium uppercase tracking-wide text-muted">
+              Workspace-specific
+            </span>
+          </div>
         </CardContent>
       </Card>
 
-      {endpoint ? (
-        <>
-          <SdkGenerator endpoint={endpoint} />
-          <ApiTester endpoint={endpoint} />
-        </>
-      ) : null}
+      <SdkGenerator endpoint={endpoint} />
+      <ApiTester endpoint={endpoint} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
