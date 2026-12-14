@@ -37,7 +37,6 @@ export type ProductRecord = {
   remoteConfig: Record<string, unknown>;
   defaultDurationDays: number;
   keyPriceCredits: number;
-  hwidLock: boolean;
   active: boolean;
 };
 
@@ -160,16 +159,7 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
             <Field label="Default duration (days)" hint="0 = lifetime.">
               <Input name="defaultDurationDays" type="number" min={0} max={36500} defaultValue={product?.defaultDurationDays ?? 30} required />
             </Field>
-            <div className="space-y-2 pt-6">
-              <label className="flex items-center gap-2 text-xs text-fg">
-                <input
-                  type="checkbox"
-                  name="hwidLock"
-                  defaultChecked={product?.hwidLock ?? true}
-                  className="size-3.5 accent-[#c8f75a]"
-                />
-                Lock keys to one device
-              </label>
+            <div className="flex items-center pt-6">
               <label className="flex items-center gap-2 text-xs text-fg">
                 <input
                   type="checkbox"

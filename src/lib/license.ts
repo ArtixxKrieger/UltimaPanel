@@ -3,7 +3,7 @@ import { after } from "next/server";
 import { logAudit } from "@/lib/audit";
 import { findActiveBlacklistEntry } from "@/lib/blacklist";
 import { db } from "@/lib/db";
-import { activations, licenses, type Product } from "@/lib/db/schema";
+import { licenses, type Product } from "@/lib/db/schema";
 import { notifyDiscord } from "@/lib/discord";
 import { encryptSecret, generateLicenseKey, hashKey, keyPreview } from "@/lib/keys";
 import { addDays } from "@/lib/utils";
@@ -27,6 +27,7 @@ export type IssueInput = {
   prefix?: string;
   customKeys?: string[];
   salePriceCredits?: number;
+  deviceLimit?: number;
 };
 
 /**
@@ -36,6 +37,7 @@ export type IssueInput = {
 export async function issueLicenses(input: IssueInput): Promise<IssuedKey[]> {
   const quantity = Math.max(1, Math.min(input.quantity, 500));
   const durationDays = Math.max(0, Math.min(input.durationDays, 36_500));
+  const deviceLimit = Math.max(1, Math.min(input.deviceLimit ?? 1, 10_000));
 
   const keys = input.customKeys?.length
     ? input.customKeys.map((key) => key.trim().toUpperCase())
@@ -59,6 +61,7 @@ export async function issueLicenses(input: IssueInput): Promise<IssuedKey[]> {
         keyCipher: encryptSecret(key),
         keyPreview: keyPreview(key),
         durationDays,
+        deviceLimit,
         salePriceCredits: input.salePriceCredits ?? 0,
         expiresAt: null,
         resellerId: input.resellerId ?? null,
@@ -86,7 +89,7 @@ export type ValidationCode =
   | "product_mismatch"
   | "application_required"
   | "hwid_required"
-  | "hwid_mismatch"
+  | "device_limit_reached"
   | "blocked_ip"
   | "blocked_hwid";
 
@@ -99,7 +102,8 @@ export type ValidationResponse = {
     product: string | null;
     planDays: number;
     expiresAt: string | null;
-    hwidLocked: boolean;
+    deviceLimit: number;
+    activeDevices: number;
   };
 };
 
@@ -122,7 +126,7 @@ const MESSAGES: Record<ValidationCode, string> = {
   product_mismatch: "This key does not belong to the selected product.",
   application_required: "This license must be validated through its application endpoint.",
   hwid_required: "This license requires a hardware ID.",
-  hwid_mismatch: "Hardware ID does not match this license.",
+  device_limit_reached: "This license has reached its device limit.",
   blocked_ip: "This IP address is blocked.",
   blocked_hwid: "This device is blocked.",
 };
@@ -178,77 +182,72 @@ export async function validateLicense(args: ValidateArgs): Promise<ValidationRes
     return await reject("expired", args, license.id);
   }
 
-  const requiresHwid = product?.hwidLock ?? true;
   const hwid = args.hwid?.trim() || null;
-  if (requiresHwid && !license.hwid && !hwid) return await reject("hwid_required", args, license.id);
-  if (requiresHwid && license.hwid && hwid && license.hwid !== hwid) {
-    return await reject("hwid_mismatch", args, license.id);
-  }
+  if (!hwid) return await reject("hwid_required", args, license.id);
 
   const now = new Date();
   const startsNow = license.expiresAt === null && license.durationDays > 0;
   const expiresAt = startsNow
     ? new Date(addDays(now, license.durationDays).getTime() + license.pendingExtensionMinutes * 60_000)
     : license.expiresAt;
-  const bindHwid = requiresHwid && !license.hwid && hwid ? hwid : license.hwid;
+  const normalizedIp = args.ip && args.ip !== "unknown" ? args.ip : null;
+  const claimResult = await db.execute<{
+    outcome: string;
+    is_new: boolean | string;
+    active_devices: number | string;
+  }>(sql`
+    SELECT outcome, is_new, active_devices
+    FROM public.claim_license_device(
+      ${license.id}::uuid,
+      ${hwid}::text,
+      ${normalizedIp}::text,
+      ${args.userAgent?.slice(0, 400) ?? null}::text
+    )
+  `);
+  const claim = claimResult.rows[0];
+  if (!claim || claim.outcome === "missing") return await reject("invalid_key", args);
+  if (claim.outcome === "limit_reached") {
+    return await reject("device_limit_reached", args, license.id);
+  }
 
   await db
     .update(licenses)
     .set({
-      expiresAt,
-      pendingExtensionMinutes: startsNow ? 0 : license.pendingExtensionMinutes,
-      hwid: bindHwid,
-      hwidLockedAt: bindHwid && !license.hwid ? now : license.hwidLockedAt,
+      expiresAt: startsNow ? sql`coalesce(${licenses.expiresAt}, ${expiresAt})` : license.expiresAt,
+      pendingExtensionMinutes: startsNow
+        ? sql`case when ${licenses.expiresAt} is null then 0 else ${licenses.pendingExtensionMinutes} end`
+        : license.pendingExtensionMinutes,
       lastValidatedAt: now,
-      ...(args.ip && args.ip !== "unknown" ? { lastValidatedIp: args.ip } : {}),
+      ...(normalizedIp ? { lastValidatedIp: normalizedIp } : {}),
       validationCount: sql`${licenses.validationCount} + 1`,
       updatedAt: now,
     })
     .where(eq(licenses.id, license.id));
 
-  if (bindHwid) {
-    const existing = await db.query.activations.findFirst({
-      where: (table, { and, eq: eqOp }) =>
-        and(eqOp(table.licenseId, license.id), eqOp(table.hwid, bindHwid)),
-      columns: { id: true },
+  const isNewDevice = claim.is_new === true || claim.is_new === "t";
+  if (isNewDevice) {
+    await logAudit({
+      workspaceId: args.workspaceId,
+      actorType: "api",
+      actorLabel: "license-api",
+      action: "license.activated",
+      targetType: "license",
+      targetId: license.id,
+      metadata: { preview: license.keyPreview, hwid },
+      ip: args.ip ?? null,
     });
-
-    if (existing) {
-      await db
-        .update(activations)
-        .set({ lastSeenAt: now, ip: args.ip ?? null })
-        .where(eq(activations.id, existing.id));
-    } else {
-      await db.insert(activations).values({
-        licenseId: license.id,
-        hwid: bindHwid,
-        ip: args.ip ?? null,
-        userAgent: args.userAgent?.slice(0, 400) ?? null,
-      });
-
-      await logAudit({
+    after(() =>
+      notifyDiscord({
         workspaceId: args.workspaceId,
-        actorType: "api",
-        actorLabel: "license-api",
-        action: "license.activated",
-        targetType: "license",
-        targetId: license.id,
-        metadata: { preview: license.keyPreview, hwid: bindHwid },
-        ip: args.ip ?? null,
-      });
-      after(() =>
-        notifyDiscord({
-          workspaceId: args.workspaceId,
-          event: "license.activated",
-          title: "License activated",
-          description: `${license.keyPreview} bound to a new device.`,
-          fields: [
-            { name: "Product", value: product?.name ?? "—", inline: true },
-            { name: "HWID", value: bindHwid.slice(0, 40), inline: true },
-          ],
-        }),
-      );
-    }
+        event: "license.activated",
+        title: "License activated",
+        description: `${license.keyPreview} bound to a device (${claim.active_devices}/${license.deviceLimit}).`,
+        fields: [
+          { name: "Product", value: product?.name ?? "—", inline: true },
+          { name: "HWID", value: hwid.slice(0, 40), inline: true },
+        ],
+      }),
+    );
   }
 
   return {
@@ -260,7 +259,8 @@ export async function validateLicense(args: ValidateArgs): Promise<ValidationRes
       product: product?.name ?? null,
       planDays: license.durationDays,
       expiresAt: expiresAt ? expiresAt.toISOString() : null,
-      hwidLocked: requiresHwid,
+      deviceLimit: license.deviceLimit,
+      activeDevices: Number(claim.active_devices) || 0,
     },
   };
 }

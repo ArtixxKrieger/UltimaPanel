@@ -71,6 +71,7 @@ function GenerateKeysSession({
   const [copied, setCopied] = useState(false);
   const [productId, setProductId] = useState(products[0]?.id ?? "none");
   const [quantity, setQuantity] = useState(1);
+  const [deviceLimit, setDeviceLimit] = useState(1);
   const [customKeysText, setCustomKeysText] = useState("");
 
   const selected = products.find((product) => product.id === productId);
@@ -171,7 +172,7 @@ function GenerateKeysSession({
             </Select>
           </Field>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Field label="Quantity" hint="1–500 per batch.">
               <Input
                 name="quantity"
@@ -194,7 +195,24 @@ function GenerateKeysSession({
                 required
               />
             </Field>
+            <Field label="Devices per key" hint="1–10,000 unique devices per key.">
+              <Input
+                name="deviceLimit"
+                type="number"
+                min={1}
+                max={10000}
+                value={deviceLimit}
+                onChange={(event) =>
+                  setDeviceLimit(Math.max(1, Math.min(10000, Number(event.target.value) || 1)))
+                }
+                required
+              />
+            </Field>
           </div>
+          <p className="text-[11px] text-muted">
+            Each key can activate on up to <span className="mono text-fg">{deviceLimit}</span> unique device
+            {deviceLimit === 1 ? "" : "s"}. A device is identified by its HWID.
+          </p>
 
           <Field label="Key prefix" hint="Optional. Defaults to ULTA.">
             <Input name="prefix" placeholder="ULTA" maxLength={8} className="mono uppercase" />

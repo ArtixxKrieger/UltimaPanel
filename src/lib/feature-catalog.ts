@@ -62,15 +62,15 @@ export const panelFeatureGroups = [
     features: [
       {
         title: "Single-key controls",
-        body: "Extend or change duration, reset a device, enable, disable, revoke, or delete.",
+        body: "Extend or change duration, reset active devices, enable, disable, revoke, or delete.",
       },
       {
         title: "Bulk actions",
-        body: "Owners can extend active keys, reset all devices, or delete all keys.",
+        body: "Owners can extend active keys, reset all device bindings, or delete all keys.",
       },
       {
         title: "Device binding",
-        body: "The first valid check binds the key; later device mismatches are rejected.",
+        body: "Each key allows a configurable number of unique devices. Validations beyond the limit are rejected.",
       },
       {
         title: "Expiry starts on activation",

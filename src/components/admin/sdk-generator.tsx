@@ -940,7 +940,7 @@ function ApiTester({
               className="mt-0.5 size-3.5 shrink-0 accent-[#c8f75a]"
             />
             <span>
-              I understand a valid request may start the license term and bind the key to this HWID. I am using a
+              I understand a valid request may start the license term and bind this HWID to the key. I am using a
               disposable test key.
             </span>
           </label>

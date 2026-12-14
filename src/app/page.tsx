@@ -126,7 +126,7 @@ export default function Home() {
               and per key so brute forcing costs more than buying a key.
             </p>
             <ul className="mt-6 space-y-2.5 text-xs text-muted">
-              {["Fail-closed on HWID mismatch", "Expiry and revocation checked on every call", "Per-IP and per-key throttling", "JSON responses, CORS enabled"].map(
+              {["Fail-closed at the key's device limit", "Expiry and revocation checked on every call", "Per-IP and per-key throttling", "JSON responses, CORS enabled"].map(
                 (item) => (
                   <li key={item} className="flex items-center gap-2">
                     <span className="size-1.5 rounded-full bg-accent" />
@@ -158,7 +158,8 @@ export default function Home() {
     "product": "Pro Suite",
     "planDays": 30,
     "expiresAt": "2027-01-13T...",
-    "hwidLocked": true
+    "deviceLimit": 1,
+    "activeDevices": 1
   }
 }`}
             </pre>
@@ -188,7 +189,7 @@ export default function Home() {
               {[
                 { label: "Top up", value: "+250 credits", detail: "Bank transfer cleared" },
                 { label: "Mint", value: "10 keys · 30d", detail: "Reseller workspace" },
-                { label: "Bind", value: "New device", detail: "HWID locked on activate" },
+                { label: "Bind", value: "New device", detail: "HWID tracked on activation" },
                 { label: "Audit", value: "reseller.debit", detail: "Balance 240 after" },
               ].map((item) => (
                 <div key={item.label} className="rounded-xl border border-line-soft bg-panel/60 p-4">

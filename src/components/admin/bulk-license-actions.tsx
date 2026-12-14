@@ -83,7 +83,7 @@ export function BulkLicenseActions() {
             ? "Permanently delete every license and activation record? This cannot be undone."
             : intent === "extend"
               ? `Extend every active, finite license by ${amount} ${unit === "days" ? "day" : "hour"}${numericAmount === 1 ? "" : "s"}? Lifetime keys will be unchanged. Unactivated keys receive the extension when first validated.`
-              : "Clear the bound device from every license? Each key will bind to the next device that validates it."
+              : "Clear all active device bindings from every license? Each key can bind up to its device limit again on future validations. Activation history is kept."
         }
         confirmLabel={intent === "delete" ? "Delete all keys" : intent === "extend" ? "Extend all" : "Reset all devices"}
         pending={pending}

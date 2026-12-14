@@ -2,6 +2,7 @@ import { relations, sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -52,7 +53,6 @@ export const products = pgTable("products", {
   requireEncryption: boolean("require_encryption").notNull().default(false),
   allowLegacyConnect: boolean("allow_legacy_connect").notNull().default(true),
   remoteConfig: jsonb("remote_config").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
-  hwidLock: boolean("hwid_lock").notNull().default(true),
   defaultDurationDays: integer("default_duration_days").notNull().default(30),
   keyPriceCredits: integer("key_price_credits").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -114,6 +114,7 @@ export const licenses = pgTable(
     keyPreview: text("key_preview").notNull(),
     status: licenseStatus("status").notNull().default("active"),
     durationDays: integer("duration_days").notNull(),
+    deviceLimit: integer("device_limit").notNull().default(1),
     pendingExtensionMinutes: integer("pending_extension_minutes").notNull().default(0),
     salePriceCredits: integer("sale_price_credits").notNull().default(0),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
@@ -133,6 +134,7 @@ export const licenses = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    check("licenses_device_limit_check", sql`${t.deviceLimit} between 1 and 10000`),
     index("licenses_status_idx").on(t.status),
     index("licenses_expires_idx").on(t.expiresAt),
     index("licenses_owner_idx").on(t.ownerUserId),
@@ -150,11 +152,14 @@ export const activations = pgTable(
     hwid: text("hwid").notNull(),
     ip: text("ip"),
     userAgent: text("user_agent"),
+    isActive: boolean("is_active").notNull().default(true),
+    deactivatedAt: timestamp("deactivated_at", { withTimezone: true }),
     firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("activations_license_hwid_idx").on(t.licenseId, t.hwid),
+    index("activations_license_active_idx").on(t.licenseId, t.isActive),
     index("activations_hwid_idx").on(t.hwid),
   ],
 );

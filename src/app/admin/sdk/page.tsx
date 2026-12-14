@@ -142,7 +142,7 @@ export default async function SdkPage() {
           <CardContent>
             <ul className="space-y-2 text-xs leading-relaxed text-muted">
               <li>HTTPS transport, workspace-scoped key lookup, and per-IP/per-key rate limits.</li>
-              <li>Optional device binding and server-side expiry, revoke, and disable checks; application endpoints enforce the selected app.</li>
+              <li>Per-key device limits and server-side expiry, revoke, and disable checks; application endpoints enforce the selected app.</li>
               <li>
                 The project ID identifies the workspace; it is public routing information, not an API secret.
               </li>

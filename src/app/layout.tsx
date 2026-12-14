@@ -12,7 +12,7 @@ export const metadata: Metadata = {
     template: "%s · Ultima Panel",
   },
   description:
-    "Issue, bind, and revoke license keys with HWID locking, expiries, reseller credits, and a validation API.",
+    "Issue, bind, and revoke license keys with per-key device limits, expiries, reseller credits, and a validation API.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

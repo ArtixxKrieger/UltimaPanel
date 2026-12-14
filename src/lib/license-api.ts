@@ -36,9 +36,9 @@ export function docsResponse(endpoint: string, productSlug?: string) {
       },
       response: {
         valid: "boolean",
-        code: "valid | invalid_key | expired | disabled | revoked | product_disabled | product_mismatch | hwid_required | hwid_mismatch | blocked_ip | blocked_hwid",
+        code: "valid | invalid_key | expired | disabled | revoked | product_disabled | product_mismatch | hwid_required | device_limit_reached | blocked_ip | blocked_hwid",
         message: "human readable",
-        license: "{ preview, product, planDays, expiresAt, hwidLocked }",
+        license: "{ preview, product, planDays, expiresAt, deviceLimit, activeDevices }",
       },
     },
     { headers: LICENSE_API_CORS },

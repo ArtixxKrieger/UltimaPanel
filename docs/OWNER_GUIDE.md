@@ -88,7 +88,11 @@ workspace and backfills existing admins, products, licenses, settings, audit ent
 transactions, and webhook records into it. Existing license and reseller data is preserved.
 The application-settings migration adds version/status/security fields and admin credit accounts;
 it keeps existing applications compatible with older clients by setting their minimum version to
-`0.0.0`. New applications default to `1.0.0`.
+`0.0.0`. New applications default to `1.0.0`. Migration
+`0008_add_key_device_limits` adds per-key device limits, tracks active activation bindings, keeps
+inactive device history after resets, and removes the old application-wide single-device setting.
+Existing licenses default to a device limit of 1; generate new keys with the desired limit when
+moving to multi-device licenses.
 
 Open `http://localhost:3000/auth/sign-up` and create an account. A new account gets its own owner
 workspace; invited accounts join the workspace that invited them.
@@ -120,27 +124,30 @@ Auth; that identity can no longer access the panel unless invited again.
 
 1. Add an application under **Applications**. Creating an application does not cost credits.
    Configure its API slug, status, version requirements, heartbeat interval, security options,
-   remote config, default key duration, and HWID policy.
+   remote config, and default key duration.
 2. Set its per-key charge separately in **Key pricing**. A price of `0` means admin and reseller key
    generation for that application is free.
 3. Open **Licenses → Generate keys**.
-4. Select an application, quantity, duration, and optional note/prefix.
+4. Select an application, quantity, duration, devices per key (1–10,000), and optional note/prefix.
 5. To use your own key strings, enter one custom key per line instead of leaving the custom-key
    field blank. Custom keys must contain 12–72 uppercase letters, digits, or hyphens and be unique.
 6. Copy or download the result immediately. Plaintext is only returned at generation time.
 
-Each license has controls to reveal its key, enable/disable/revoke it, reset its device, extend it,
-change its duration (including lifetime), or delete it. Revealing a key is audited. Resellers can
-use these controls only on keys they issued.
-The **License actions** dialog can copy the last known HWID (including the most recent prior
-activation if the binding was reset) and, for owners/admins, the IP from the last successful
-validation. Keys without a device lock can still show their last successful-validation IP.
+Each license has controls to reveal its key, enable/disable/revoke it, reset its device bindings,
+extend it, change its duration (including lifetime), or delete it. Revealing a key is audited.
+Resellers can use these controls only on keys they issued.
+The **License actions** dialog lists every activation record for that license. It shows each HWID,
+whether the device is active or inactive, first/last seen times, and (for owners/admins) the latest
+IP recorded for that device. HWID and IP values have copy buttons. Reset devices deactivates all
+current bindings for that key while preserving activation history. The latest IP is updated whenever
+that HWID validates; the panel does not keep a separate per-IP event history.
 
 Owners can use the bulk controls on the Licenses page:
 
 - **Extend all** extends active, non-lifetime licenses by the selected number of hours or days.
   Extensions on unactivated keys are included when their expiry starts on first validation.
-- **Reset all devices** clears every bound HWID so each key binds on its next valid check.
+- **Reset all devices** clears every active device binding so each key can bind up to its device
+  limit again on future validations. Activation history is kept.
 - **Delete all keys** permanently removes all license rows and activation history.
 
 These are owner-only operations and require confirmation. Review the impact before proceeding.
@@ -197,7 +204,7 @@ content-type: application/json
 In **SDK & API**, select the application and SDK type, then copy or download the generated client.
 Changing the application changes both endpoint paths; the server scopes every check to that
 application, so a key generated for another application will fail before activation or device
-binding. The key prefix is not fixed: the client must send the exact key entered/generated in the
+binding. Each key stores its own device limit and record of active devices. The key prefix is not fixed: the client must send the exact key entered/generated in the
 panel, not assume a prefix such as `ULTA`. `YOUR-PROJECT-ID` is a public workspace identifier, not
 an authorization token.
 
@@ -241,6 +248,9 @@ HMAC or AES makes a client uncrackable. No RSA response-signature protocol is im
   server session or remote kill switch. Your app must stop protected features itself when a
   heartbeat response is invalid.
 - **Remote config:** the configured JSON object is returned only after a successful license check.
+- **Device limits:** each key accepts up to its configured number of active unique HWIDs (1–10,000).
+  The same HWID can revalidate repeatedly without consuming another slot; a new HWID beyond the
+  limit receives `device_limit_reached`. An HWID is required for validation.
 - **Legacy MD5 `/connect`:** enabled by default for compatibility and can be disabled per
   application. Prefer the modern JSON API for new integrations.
 
@@ -333,6 +343,7 @@ Create a random installation identifier on first run, store it in the app's loca
 send that same value on each validation. If you derive an identifier, hash it before sending. Avoid
 raw hardware serial numbers: they are sensitive, can be unavailable, and can change. A client-side
 identifier is not a cryptographic proof of a physical device; a modified client can spoof it.
+Each key accepts the number of active device identifiers selected at generation time (1–10,000).
 
 ### Security boundary
 
@@ -352,8 +363,9 @@ curl -sS -X POST "https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/applic
 
 This example works only when HMAC and encryption are disabled for that application. For protected
 applications, use the SDK generator's API tester or generated client. Use a real test key from the
-panel. The first valid check binds the key to the supplied HWID when that application has device
-locking enabled. A different HWID should receive `hwid_mismatch`.
+panel. Every key requires an HWID. The first valid check activates the supplied device; additional
+unique devices are accepted until the key's device limit is reached. A new HWID beyond the limit
+receives `device_limit_reached`.
 
 ## Deploy to Vercel
 

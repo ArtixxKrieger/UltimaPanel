@@ -40,7 +40,6 @@ export default async function ProductsPage() {
       remoteConfig: products.remoteConfig,
       defaultDurationDays: products.defaultDurationDays,
       keyPriceCredits: products.keyPriceCredits,
-      hwidLock: products.hwidLock,
       active: products.active,
       licenseCount: sql<number>`count(${licenses.id})::int`,
       activeLicenses: sql<number>`(count(${licenses.id}) filter (where ${licenses.status} = 'active'))::int`,
@@ -104,7 +103,6 @@ export default async function ProductsPage() {
                   remoteConfig: product.remoteConfig,
                   defaultDurationDays: product.defaultDurationDays,
                   keyPriceCredits: product.keyPriceCredits,
-                  hwidLock: product.hwidLock,
                   active: product.active,
                 };
                 return (

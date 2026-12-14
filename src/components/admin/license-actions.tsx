@@ -4,11 +4,21 @@ import { Ban, CalendarPlus, KeyRound, Loader2, MoreHorizontal, Pencil, RotateCcw
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type FormEvent } from "react";
 import { toast } from "sonner";
-import { adminRevealKeyAction, licenseCommand, type LicenseIntent } from "@/actions/admin";
+import {
+  adminRevealKeyAction,
+  licenseCommand,
+  licenseDevicesAction,
+  type LicenseDeviceRecord,
+  type LicenseIntent,
+} from "@/actions/admin";
 import { CopyButton } from "@/components/copy-button";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
+import { formatDate } from "@/lib/utils";
+
+const DEVICES_PER_PAGE = 50;
 
 type Props = {
   licenseId: string;
@@ -17,8 +27,8 @@ type Props = {
   durationDays: number;
   salePriceCredits: number;
   role: "owner" | "admin" | "reseller";
-  lastHwid: string | null;
-  lastValidatedIp: string | null;
+  deviceLimit: number;
+  activeDevices: number;
 };
 
 type ConfirmableIntent = "revoke" | "delete" | "extend" | "change_duration";
@@ -30,8 +40,8 @@ export function LicenseActions({
   durationDays,
   salePriceCredits,
   role,
-  lastHwid,
-  lastValidatedIp,
+  deviceLimit,
+  activeDevices,
 }: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -41,6 +51,32 @@ export function LicenseActions({
   const [confirmation, setConfirmation] = useState<{ intent: ConfirmableIntent; days?: number } | null>(null);
   const [durationEditorOpen, setDurationEditorOpen] = useState(false);
   const [days, setDays] = useState(String(durationDays));
+  const [devices, setDevices] = useState<LicenseDeviceRecord[] | null>(null);
+  const [devicesLoading, setDevicesLoading] = useState(false);
+  const [devicesError, setDevicesError] = useState<string | null>(null);
+  const [activeDeviceCount, setActiveDeviceCount] = useState(activeDevices);
+  const [devicePage, setDevicePage] = useState(0);
+
+  async function openActions() {
+    setOpen(true);
+    setDevices(null);
+    setDevicesError(null);
+    setDevicesLoading(true);
+    setDevicePage(0);
+    try {
+      const result = await licenseDevicesAction(licenseId);
+      if (result.ok) {
+        setDevices(result.devices ?? []);
+        setActiveDeviceCount(result.activeDevices ?? activeDevices);
+      } else {
+        setDevicesError(result.message ?? "Could not load devices.");
+      }
+    } catch {
+      setDevicesError("Could not load devices.");
+    } finally {
+      setDevicesLoading(false);
+    }
+  }
 
   function run(intent: LicenseIntent, actionDays?: number) {
     setBusy(intent);
@@ -81,6 +117,10 @@ export function LicenseActions({
   }
 
   const isDisabled = status === "disabled";
+  const devicePageCount = devices ? Math.max(1, Math.ceil(devices.length / DEVICES_PER_PAGE)) : 1;
+  const visibleDevices = devices
+    ? devices.slice(devicePage * DEVICES_PER_PAGE, (devicePage + 1) * DEVICES_PER_PAGE)
+    : [];
   const isRevoked = status === "revoked";
   const durationChangeDescription = confirmation?.intent === "extend"
     ? "Add 30 days to this license."
@@ -102,11 +142,11 @@ export function LicenseActions({
 
   return (
     <>
-      <Button variant="ghost" size="icon" onClick={() => setOpen(true)} aria-label={`Actions for ${preview}`}>
+      <Button variant="ghost" size="icon" onClick={() => { void openActions(); }} aria-label={`Actions for ${preview}`}>
         <MoreHorizontal className="size-4" />
       </Button>
 
-      <Modal open={open} onClose={() => setOpen(false)} title="License actions" description={preview}>
+      <Modal open={open} onClose={() => setOpen(false)} title="License actions" description={preview} wide>
         {confirmation ? (
           <div className="space-y-4">
             <p className="text-sm leading-relaxed text-muted">{confirmationDescription}</p>
@@ -184,29 +224,90 @@ export function LicenseActions({
             </div>
 
             <div className="rounded-lg border border-line-soft bg-ink-2 p-3">
-              <p className="text-[10px] uppercase tracking-wider text-muted">Last known device</p>
-              <div className="mt-2 space-y-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-[10px] text-muted">HWID</p>
-                    <code className="mt-1 block break-all text-[11px] text-fg/85">{lastHwid ?? "Not recorded"}</code>
-                  </div>
-                  {lastHwid ? <CopyButton value={lastHwid} label="Copy HWID" className="shrink-0" /> : null}
-                </div>
-                {role !== "reseller" ? (
-                  <div className="flex items-start justify-between gap-3 border-t border-line-soft pt-2">
-                    <div className="min-w-0">
-                      <p className="text-[10px] text-muted">Last successful-validation IP</p>
-                      <code className="mt-1 block break-all text-[11px] text-fg/85">
-                        {lastValidatedIp ?? "Not recorded"}
-                      </code>
-                    </div>
-                    {lastValidatedIp ? (
-                      <CopyButton value={lastValidatedIp} label="Copy IP" className="shrink-0" />
-                    ) : null}
-                  </div>
-                ) : null}
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-[10px] uppercase tracking-wider text-muted">Devices</p>
+                <span className="mono text-[11px] text-fg">
+                  {activeDeviceCount} / {deviceLimit} active
+                </span>
               </div>
+              {devicesLoading ? (
+                <p className="mt-3 flex items-center gap-2 text-[11px] text-muted">
+                  <Loader2 className="size-3.5 animate-spin" />
+                  Loading device history…
+                </p>
+              ) : devicesError ? (
+                <p className="mt-3 text-[11px] text-danger">{devicesError}</p>
+              ) : !devices || devices.length === 0 ? (
+                <p className="mt-3 text-[11px] text-muted">No device activations recorded yet.</p>
+              ) : (
+                <div className="mt-2 max-h-80 space-y-2 overflow-y-auto pr-1">
+                  {visibleDevices.map((device) => (
+                    <div
+                      key={device.id}
+                      className="rounded-md border border-line-soft bg-panel px-2.5 py-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge tone={device.isActive ? "success" : "neutral"} className="text-[10px]">
+                              {device.isActive ? "active" : "inactive"}
+                            </Badge>
+                            <span className="text-[10px] text-muted">
+                              First seen {formatDate(device.firstSeenAt)}
+                            </span>
+                          </div>
+                          <p className="mt-2 text-[10px] text-muted">HWID</p>
+                          <code className="mt-1 block break-all text-[11px] text-fg/85">{device.hwid}</code>
+                        </div>
+                        <CopyButton value={device.hwid} label="Copy HWID" className="shrink-0" />
+                      </div>
+                      {role !== "reseller" ? (
+                        <div className="mt-2 flex items-start justify-between gap-2 border-t border-line-soft pt-2">
+                          <div className="min-w-0">
+                            <p className="text-[10px] text-muted">IP address</p>
+                            <code className="mt-1 block break-all text-[11px] text-fg/85">
+                              {device.ip ?? "Not recorded"}
+                            </code>
+                          </div>
+                          {device.ip ? <CopyButton value={device.ip} label="Copy IP" className="shrink-0" /> : null}
+                        </div>
+                      ) : null}
+                      <p className="mt-1.5 text-[10px] text-muted">
+                        Last seen {formatDate(device.lastSeenAt)}
+                        {!device.isActive && device.deactivatedAt
+                          ? ` · deactivated ${formatDate(device.deactivatedAt)}`
+                          : ""}
+                      </p>
+                    </div>
+                  ))}
+                  {devices.length > DEVICES_PER_PAGE ? (
+                    <div className="flex items-center justify-between gap-2 border-t border-line-soft pt-2 text-[10px] text-muted">
+                      <span>
+                        {devicePage * DEVICES_PER_PAGE + 1}–
+                        {Math.min((devicePage + 1) * DEVICES_PER_PAGE, devices.length)} of {devices.length}
+                      </span>
+                      <div className="flex gap-1">
+                        <button
+                          type="button"
+                          className="rounded border border-line px-2 py-1 hover:bg-panel-2 disabled:opacity-40"
+                          onClick={() => setDevicePage((page) => Math.max(0, page - 1))}
+                          disabled={devicePage === 0}
+                        >
+                          Previous
+                        </button>
+                        <button
+                          type="button"
+                          className="rounded border border-line px-2 py-1 hover:bg-panel-2 disabled:opacity-40"
+                          onClick={() => setDevicePage((page) => Math.min(devicePageCount - 1, page + 1))}
+                          disabled={devicePage >= devicePageCount - 1}
+                        >
+                          Next
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              )}
             </div>
 
             <div className="grid gap-2 sm:grid-cols-2">
@@ -228,7 +329,7 @@ export function LicenseActions({
               )}
               <Button variant="secondary" onClick={() => run("reset_hwid")} disabled={pending}>
                 <RotateCcw className="size-4" />
-                Reset device
+                Reset devices
               </Button>
               <Button
                 variant="secondary"

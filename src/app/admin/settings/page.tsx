@@ -66,8 +66,8 @@ export default async function SettingsPage() {
                 reveal. No plaintext column.
               </li>
               <li>
-                <span className="text-fg">HWID binding:</span> first validation locks the device; mismatches are
-                rejected and logged.
+                <span className="text-fg">Device limits:</span> each key accepts up to its configured number of
+                unique HWIDs; extra devices are rejected and logged.
               </li>
               <li>
                 <span className="text-fg">Expiry:</span> optional start-on-activation so resold keys do not burn

@@ -77,7 +77,7 @@ export async function applicationDocsResponse(
       },
       response: {
         valid: "boolean",
-        code: "valid | invalid_key | expired | disabled | revoked | update_required | application_offline | application_maintenance",
+        code: "valid | invalid_key | expired | disabled | revoked | hwid_required | device_limit_reached | update_required | application_offline | application_maintenance",
         application: "{ status, currentVersion, minimumVersion, heartbeatIntervalSeconds, remoteConfig }",
       },
     },

@@ -13,7 +13,7 @@ no customer login or customer dashboard: customer apps validate license keys thr
 - Random or custom key generation, bulk CSV export, reveal-on-demand, and encrypted key recovery.
 - Single-key and owner-only bulk reset, extend, edit-duration, delete, revoke, and enable/disable actions.
 - Owner/admin referral attribution for invited admins and resellers; manual reseller credit rewards.
-- Configurable panel name, 30-day audit-log retention, optional Discord notifications, HWID binding, and expiry on activation.
+- Configurable panel name, 30-day audit-log retention, optional Discord notifications, per-key device limits (1–10,000 devices), full HWID/IP activation history, and expiry on activation.
 - Workspace-wide IP and device-HWID blacklist with temporary or permanent blocks.
 - Public license validation API; resellers use the panel and have no API access.
 
@@ -59,9 +59,12 @@ licenses, and the old `POST /api/v1/validate` route remains restricted to the mi
 workspace. The generated legacy `/connect` route uses the Kuro-compatible MD5 protocol and is
 compatibility-only; it can be disabled per application.
 
-Successful checks return `valid: true` and `code: "valid"`. The endpoint enforces application scope, version minimums, service state, device binding, expiry,
-and workspace IP/HWID blocks. The key prefix is customizable and is not hardcoded by the API;
-clients must submit the exact generated key.
+Successful checks return `valid: true` and `code: "valid"`, plus `license.deviceLimit` and
+`license.activeDevices`. The endpoint enforces application scope, version minimums, service state,
+per-key device limits, expiry, and workspace IP/HWID blocks. A key with a device limit of 1 behaves
+as a single-device key; keys can be generated with limits from 1 to 10,000. Revalidating the same
+HWID does not consume another device slot. The key prefix is customizable and is not hardcoded by
+the API; clients must submit the exact generated key.
 
 ## Reseller credits
 
@@ -81,6 +84,7 @@ npx drizzle-kit generate
 ```
 
 Keys are SHA-256 hashed for lookups and encrypted with AES-256-GCM for authorized reveal. Expiry
-starts on first successful activation; `durationDays: 0` means lifetime. Audit records are immutable
+starts on first successful activation; `durationDays: 0` means lifetime. Each license records its
+own device limit. Audit records are immutable
 in the app and automatically pruned after 30 days by a daily Vercel Cron job; configure `CRON_SECRET`
 in the Vercel project for the cleanup endpoint to authenticate.

@@ -163,7 +163,7 @@ export default async function AdminOverviewPage() {
               <ol className="mt-4 space-y-3 text-[13px] text-muted">
                 <li className="flex gap-3">
                   <span className="mono grid size-5 shrink-0 place-items-center rounded bg-panel-2 text-[10px] text-fg">1</span>
-                  Create an application to set its API, device-lock policy, and default key duration.
+                  Create an application to set its API, security options, and default key duration.
                 </li>
                 <li className="flex gap-3">
                   <span className="mono grid size-5 shrink-0 place-items-center rounded bg-panel-2 text-[10px] text-fg">2</span>

@@ -24,7 +24,7 @@ export default function AuthLayout({ children }: LayoutProps<"/auth">) {
           <div className="mt-8 space-y-3 text-xs text-muted">
             {[
               "SHA-256 lookup, AES-256-GCM at rest",
-              "HWID locks with one reset per day",
+              "Per-key device limits from 1 to 10,000 devices",
               "Expiry starts on first activation",
             ].map((line) => (
               <div key={line} className="flex items-center gap-2">

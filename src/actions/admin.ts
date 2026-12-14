@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, gte, gt, inArray, notExists, sql } from "drizzle-orm";
+import { and, desc, eq, gte, gt, inArray, notExists, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
@@ -23,6 +23,7 @@ import {
 import {
   admins,
   adminTransactions,
+  activations,
   appSettings,
   blacklistEntries,
   licenses,
@@ -52,6 +53,7 @@ const generateSchema = z.object({
   productId: z.string().min(1),
   quantity: z.coerce.number().int().min(1).max(500),
   durationDays: z.coerce.number().int().min(0).max(36_500),
+  deviceLimit: z.coerce.number().int().min(1).max(10_000),
   note: z.string().max(200).optional(),
   prefix: z.string().max(8).optional(),
   customKeys: z.string().max(50_000).optional(),
@@ -64,6 +66,7 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
       productId: formData.get("productId"),
       quantity: formData.get("quantity"),
       durationDays: formData.get("durationDays"),
+      deviceLimit: formData.get("deviceLimit") ?? 1,
       note: formData.get("note") || undefined,
       prefix: formData.get("prefix") || undefined,
       customKeys: String(formData.get("customKeys") ?? "").trim() || undefined,
@@ -162,6 +165,7 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
         quantity,
         customKeys,
         durationDays: parsed.data.durationDays,
+        deviceLimit: parsed.data.deviceLimit,
         salePriceCredits,
         resellerId,
         note: parsed.data.note,
@@ -207,6 +211,7 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
         metadata: {
           count: keys.length,
           durationDays: parsed.data.durationDays,
+          deviceLimit: parsed.data.deviceLimit,
           productId,
           resellerId,
         },
@@ -338,17 +343,10 @@ export async function licenseCommand(input: {
           message = "License revoked.";
           break;
         case "reset_hwid":
-          await db
-            .update(licenses)
-            .set({
-              hwid: null,
-              hwidLockedAt: null,
-              hwidResets: sql`${licenses.hwidResets} + 1`,
-              lastHwidResetAt: now,
-              updatedAt: now,
-            })
-            .where(and(eq(licenses.id, license.id), eq(licenses.workspaceId, workspaceId)));
-          message = "HWID reset. The next validation binds a new device.";
+          await db.execute(sql`
+            SELECT public.reset_license_devices(${workspaceId}::uuid, ${license.id}::uuid)
+          `);
+          message = "Device bindings cleared. This key can bind devices again up to its limit.";
           break;
         case "extend": {
           const days = Math.max(1, Math.min(input.days ?? 30, 36_500));
@@ -437,7 +435,6 @@ const applicationSchema = z.object({
   allowLegacyConnect: z.boolean(),
   remoteConfig: z.record(z.string(), z.unknown()),
   defaultDurationDays: z.coerce.number().int().min(0).max(36_500),
-  hwidLock: z.boolean(),
   active: z.boolean(),
 });
 
@@ -469,7 +466,6 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
       allowLegacyConnect: formData.get("allowLegacyConnect") === "on",
       remoteConfig,
       defaultDurationDays: formData.get("defaultDurationDays"),
-      hwidLock: formData.get("hwidLock") === "on",
       active: formData.get("active") === "on",
     });
     if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid input" };
@@ -502,7 +498,6 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
           allowLegacyConnect: parsed.data.allowLegacyConnect,
           remoteConfig: parsed.data.remoteConfig,
           defaultDurationDays: parsed.data.defaultDurationDays,
-          hwidLock: parsed.data.hwidLock,
           active: parsed.data.active,
           updatedAt: new Date(),
         })
@@ -529,7 +524,6 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
         allowLegacyConnect: parsed.data.allowLegacyConnect,
         remoteConfig: parsed.data.remoteConfig,
         defaultDurationDays: parsed.data.defaultDurationDays,
-        hwidLock: parsed.data.hwidLock,
         active: parsed.data.active,
       });
     }
@@ -1061,19 +1055,13 @@ export async function bulkLicenseCommand(input:
     const owner = await requireOwner();
     const workspaceId = owner.workspaceId;
     let affected: { id: string }[] = [];
+    let resetCount: number | null = null;
     let extension: z.infer<typeof bulkExtensionSchema> | null = null;
     if (input.intent === "reset_hwid") {
-      affected = await db
-        .update(licenses)
-        .set({
-          hwid: null,
-          hwidLockedAt: null,
-          hwidResets: sql`${licenses.hwidResets} + 1`,
-          lastHwidResetAt: new Date(),
-          updatedAt: new Date(),
-        })
-        .where(and(eq(licenses.workspaceId, workspaceId), sql`${licenses.hwid} is not null`))
-        .returning({ id: licenses.id });
+      const result = await db.execute<{ count: number | string }>(sql`
+        SELECT public.reset_license_devices(${workspaceId}::uuid, NULL::uuid) AS count
+      `);
+      resetCount = Number(result.rows[0]?.count) || 0;
     } else if (input.intent === "extend") {
       const parsed = bulkExtensionSchema.safeParse({ amount: input.amount, unit: input.unit });
       if (!parsed.success) {
@@ -1105,6 +1093,7 @@ export async function bulkLicenseCommand(input:
       affected = await db.delete(licenses).where(eq(licenses.workspaceId, workspaceId)).returning({ id: licenses.id });
     }
 
+    const affectedCount = resetCount ?? affected.length;
     await logAudit({
       workspaceId,
       actorType: "admin",
@@ -1113,7 +1102,7 @@ export async function bulkLicenseCommand(input:
       action: `licenses.bulk.${input.intent}`,
       targetType: "license_batch",
       metadata: {
-        count: affected.length,
+        count: affectedCount,
         amount: extension?.amount ?? null,
         unit: extension?.unit ?? null,
       },
@@ -1121,8 +1110,8 @@ export async function bulkLicenseCommand(input:
     revalidatePath("/admin/licenses");
     revalidatePath("/admin");
     const message = extension
-      ? `${affected.length} key${affected.length === 1 ? "" : "s"} extended by ${extension.amount} ${extension.unit === "days" ? "day" : "hour"}${extension.amount === 1 ? "" : "s"}.`
-      : `${affected.length} key${affected.length === 1 ? "" : "s"} updated.`;
+      ? `${affectedCount} key${affectedCount === 1 ? "" : "s"} extended by ${extension.amount} ${extension.unit === "days" ? "day" : "hour"}${extension.amount === 1 ? "" : "s"}.`
+      : `${affectedCount} key${affectedCount === 1 ? "" : "s"} updated.`;
     return { ok: true, message };
   } catch (error) {
     return { ok: false, message: errorMessage(error) };
@@ -1321,6 +1310,75 @@ export async function claimAdminAction(): Promise<ActionResult> {
 
   revalidatePath("/admin");
   return { ok: true, message: "Owner workspace created." };
+}
+
+export type LicenseDeviceRecord = {
+  id: string;
+  hwid: string;
+  ip: string | null;
+  isActive: boolean;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  deactivatedAt: string | null;
+};
+
+export async function licenseDevicesAction(licenseId: string): Promise<{
+  ok: boolean;
+  message?: string;
+  deviceLimit?: number;
+  activeDevices?: number;
+  devices?: LicenseDeviceRecord[];
+}> {
+  try {
+    const { user, role, workspaceId } = await requirePanelAccess();
+    const license = await db.query.licenses.findFirst({
+      where: and(eq(licenses.id, licenseId), eq(licenses.workspaceId, workspaceId)),
+      columns: { id: true, deviceLimit: true, resellerId: true },
+    });
+    if (!license) return { ok: false, message: "License not found." };
+    if (role === "reseller") {
+      const reseller = await db.query.resellers.findFirst({
+        where: and(eq(resellers.userId, user.id), eq(resellers.workspaceId, workspaceId)),
+        columns: { id: true },
+      });
+      if (!reseller || reseller.id !== license.resellerId) {
+        return { ok: false, message: "License not found on your reseller account." };
+      }
+    }
+
+    const rows = await db
+      .select({
+        id: activations.id,
+        hwid: activations.hwid,
+        ip: activations.ip,
+        isActive: activations.isActive,
+        firstSeenAt: activations.firstSeenAt,
+        lastSeenAt: activations.lastSeenAt,
+        deactivatedAt: activations.deactivatedAt,
+      })
+      .from(activations)
+      .where(eq(activations.licenseId, license.id))
+      .orderBy(desc(activations.isActive), desc(activations.lastSeenAt), desc(activations.id));
+
+    const devices = rows.map((row) => ({
+      id: row.id,
+      hwid: row.hwid,
+      ip: role === "reseller" ? null : row.ip,
+      isActive: row.isActive,
+      firstSeenAt: row.firstSeenAt.toISOString(),
+      lastSeenAt: row.lastSeenAt.toISOString(),
+      deactivatedAt: row.deactivatedAt ? row.deactivatedAt.toISOString() : null,
+    }));
+
+    return {
+      ok: true,
+      deviceLimit: license.deviceLimit,
+      activeDevices: devices.filter((device) => device.isActive).length,
+      devices,
+    };
+  } catch (error) {
+    return { ok: false, message: errorMessage(error) };
+  }
 }
 
 export async function adminRevealKeyAction(

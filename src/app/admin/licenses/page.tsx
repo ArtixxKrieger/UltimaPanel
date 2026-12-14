@@ -56,6 +56,7 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
       ilike(licenses.hwid, `%${q}%`),
       ilike(licenses.note, `%${q}%`),
       eq(licenses.keyHash, hashKey(q)),
+      sql`exists (select 1 from ${activations} where ${activations.licenseId} = ${licenses.id} and (${activations.hwid} ilike ${`%${q}%`} or ${activations.ip} ilike ${`%${q}%`}))`,
     );
     if (search) conditions.push(search);
   }
@@ -95,17 +96,24 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
       .orderBy(products.name),
   ]);
 
-  const activationRows = rows.length
+  const activationStats = rows.length
     ? (
-        await db.execute<{ license_id: string; hwid: string }>(sql`
-          SELECT DISTINCT ON (license_id) license_id, hwid
+        await db.execute<{ license_id: string; active_devices: number; total_devices: number }>(sql`
+          SELECT license_id,
+            count(*) filter (where is_active)::int AS active_devices,
+            count(*)::int AS total_devices
           FROM ${activations}
           WHERE ${activations.licenseId} IN (${sql.join(rows.map((row) => sql`${row.id}`), sql`, `)})
-          ORDER BY ${activations.licenseId}, ${activations.lastSeenAt} DESC, ${activations.id} DESC
+          GROUP BY license_id
         `)
       ).rows
     : [];
-  const lastHwidByLicense = new Map(activationRows.map((activation) => [activation.license_id, activation.hwid]));
+  const deviceStatsByLicense = new Map(
+    activationStats.map((stats) => [
+      stats.license_id,
+      { activeDevices: Number(stats.active_devices) || 0, totalDevices: Number(stats.total_devices) || 0 },
+    ]),
+  );
 
   const total = countRow?.count ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -138,7 +146,7 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
             <Input
               name="q"
               defaultValue={q}
-              placeholder="Search key, owner email, HWID, or note…"
+              placeholder="Search key, owner email, HWID, IP, or note…"
               className="sm:min-w-64"
             />
           </div>
@@ -197,7 +205,7 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
                 <TH>Plan</TH>
                 <TH>Expires</TH>
                 <TH>Owner</TH>
-                <TH>Device</TH>
+                <TH>Devices</TH>
                 <TH>Last check</TH>
                 <TH className="text-right">Actions</TH>
               </TR>
@@ -206,6 +214,8 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
               {rows.map((license) => {
                 const expired =
                   license.status === "active" && license.expiresAt !== null && license.expiresAt <= now;
+                const deviceStats = deviceStatsByLicense.get(license.id);
+                const activeDevices = deviceStats?.activeDevices ?? 0;
                 return (
                   <TR key={license.id}>
                     <TD>
@@ -234,8 +244,15 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
                           : "On activation"}
                     </TD>
                     <TD className="max-w-40 truncate text-xs text-muted">{license.ownerEmail ?? "—"}</TD>
-                    <TD className="mono text-[11px] text-muted">
-                      {license.hwid ? `${license.hwid.slice(0, 10)}…` : "—"}
+                    <TD className="text-[11px] text-muted">
+                      <span className="mono text-fg">
+                        {activeDevices} / {license.deviceLimit}
+                      </span>
+                      <p className="text-[10px]">
+                        {deviceStats?.totalDevices
+                          ? `${deviceStats.totalDevices} recorded`
+                          : "No activations"}
+                      </p>
                     </TD>
                     <TD className="text-xs text-muted">{timeAgo(license.lastValidatedAt)}</TD>
                     <TD className="text-right">
@@ -246,8 +263,8 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
                         durationDays={license.durationDays}
                         salePriceCredits={license.salePriceCredits}
                         role={role}
-                        lastHwid={license.hwid ?? lastHwidByLicense.get(license.id) ?? null}
-                        lastValidatedIp={role === "reseller" ? null : license.lastValidatedIp}
+                        deviceLimit={license.deviceLimit}
+                        activeDevices={activeDevices}
                       />
                     </TD>
                   </TR>
