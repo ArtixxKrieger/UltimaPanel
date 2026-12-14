@@ -12,7 +12,7 @@ no customer login or customer dashboard: customer apps validate license keys thr
 - Random or custom key generation, bulk CSV export, reveal-on-demand, and encrypted key recovery.
 - Single-key and owner-only bulk reset, extend, edit-duration, delete, revoke, and enable/disable actions.
 - Owner/admin referral attribution for invited admins and resellers; manual reseller credit rewards.
-- Configurable panel name, audit log, optional Discord notifications, HWID binding, and expiry on activation.
+- Configurable panel name, 30-day audit-log retention, optional Discord notifications, HWID binding, and expiry on activation.
 - Workspace-wide IP and device-HWID blacklist with temporary or permanent blocks.
 - Public license validation API; resellers use the panel and have no API access.
 
@@ -77,5 +77,6 @@ npx drizzle-kit generate
 ```
 
 Keys are SHA-256 hashed for lookups and encrypted with AES-256-GCM for authorized reveal. Expiry
-starts on first successful activation; `durationDays: 0` means lifetime. The audit log is append-only
-from the application's perspective.
+starts on first successful activation; `durationDays: 0` means lifetime. Audit records are immutable
+in the app and automatically pruned after 30 days by a daily Vercel Cron job; configure `CRON_SECRET`
+in the Vercel project for the cleanup endpoint to authenticate.

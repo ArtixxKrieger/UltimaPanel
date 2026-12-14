@@ -78,7 +78,7 @@ export default async function SettingsPage() {
               </li>
               <li>
                 <span className="text-fg">Audit trail:</span> admin actions, key reveals, activations, reseller
-                debits.
+                debits; records are retained for 30 days.
               </li>
             </ul>
           </CardContent>

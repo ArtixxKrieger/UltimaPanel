@@ -2,6 +2,7 @@
 
 import { Check, Copy } from "lucide-react";
 import { useState } from "react";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 export function CopyButton({ value, className, label }: { value: string; className?: string; label?: string }) {
@@ -13,7 +14,7 @@ export function CopyButton({ value, className, label }: { value: string; classNa
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
     } catch {
-      /* clipboard unavailable */
+      toast.error("Clipboard unavailable.");
     }
   }
 

@@ -41,7 +41,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
     <div className="space-y-5">
       <PageHeader
         title="Audit log"
-        description="Every admin, reseller, and API event. Append-only from the app's perspective."
+        description="Admin, reseller, and API events are retained for 30 days and then automatically removed."
       />
 
       <Card className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center">

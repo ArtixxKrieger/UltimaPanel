@@ -57,18 +57,23 @@ Set these values in `.env.local`:
 | `NEON_AUTH_BASE_URL` | Managed Auth URL for the same branch, including its database/auth path. |
 | `NEON_AUTH_COOKIE_SECRET` | Random secret of at least 32 characters. |
 | `KEY_ENCRYPTION_SECRET` | Independent random secret used to encrypt recoverable license keys. |
+| `CRON_SECRET` | Header-safe random secret used to authenticate Vercel's daily audit-log cleanup request. |
 | `NEXT_PUBLIC_APP_URL` | Local or deployed app origin, without a trailing slash. |
 | `ADMIN_EMAILS` | Optional comma-separated owner email allowlist for recovery/bootstrap. |
 | `DISCORD_WEBHOOK_URL` | Optional fallback Discord webhook. |
 
-Generate both secrets separately:
+Generate the secrets separately:
 
 ```bash
 openssl rand -base64 32
 openssl rand -base64 32
+openssl rand -hex 32
 ```
 
-Do not commit `.env.local` or copy server secrets into a client app.
+Use the third value as `CRON_SECRET` in Vercel's Production environment variables. Redeploy after
+adding it so the daily `/api/cron/prune-audit-logs` job can authenticate. The job removes audit-log
+records older than 30 days; cleanup runs daily at 03:15 UTC. Do not commit `.env.local` or copy server
+secrets into a client app.
 
 ### 3. Apply the database schema
 
@@ -121,6 +126,9 @@ Auth; that identity can no longer access the panel unless invited again.
 Each license has controls to reveal its key, enable/disable/revoke it, reset its device, extend it,
 change its duration (including lifetime), or delete it. Revealing a key is audited. Resellers can
 use these controls only on keys they issued.
+The **License actions** dialog can copy the last known HWID (including the most recent prior
+activation if the binding was reset) and, for owners/admins, the IP from the last successful
+validation. Keys without a device lock can still show their last successful-validation IP.
 
 Owners can use the bulk controls on the Licenses page:
 

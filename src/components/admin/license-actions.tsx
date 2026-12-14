@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition, type FormEvent } from "react";
 import { toast } from "sonner";
 import { adminRevealKeyAction, licenseCommand, type LicenseIntent } from "@/actions/admin";
+import { CopyButton } from "@/components/copy-button";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
@@ -16,11 +17,22 @@ type Props = {
   durationDays: number;
   salePriceCredits: number;
   role: "owner" | "admin" | "reseller";
+  lastHwid: string | null;
+  lastValidatedIp: string | null;
 };
 
 type ConfirmableIntent = "revoke" | "delete" | "extend" | "change_duration";
 
-export function LicenseActions({ licenseId, preview, status, durationDays, salePriceCredits, role }: Props) {
+export function LicenseActions({
+  licenseId,
+  preview,
+  status,
+  durationDays,
+  salePriceCredits,
+  role,
+  lastHwid,
+  lastValidatedIp,
+}: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [revealed, setRevealed] = useState<string | null>(null);
@@ -169,6 +181,32 @@ export function LicenseActions({ licenseId, preview, status, durationDays, saleP
                 ) : null}
               </div>
               <p className="mt-2 text-[10px] text-muted">Revealing a key is written to the audit log.</p>
+            </div>
+
+            <div className="rounded-lg border border-line-soft bg-ink-2 p-3">
+              <p className="text-[10px] uppercase tracking-wider text-muted">Last known device</p>
+              <div className="mt-2 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[10px] text-muted">HWID</p>
+                    <code className="mt-1 block break-all text-[11px] text-fg/85">{lastHwid ?? "Not recorded"}</code>
+                  </div>
+                  {lastHwid ? <CopyButton value={lastHwid} label="Copy HWID" className="shrink-0" /> : null}
+                </div>
+                {role !== "reseller" ? (
+                  <div className="flex items-start justify-between gap-3 border-t border-line-soft pt-2">
+                    <div className="min-w-0">
+                      <p className="text-[10px] text-muted">Last successful-validation IP</p>
+                      <code className="mt-1 block break-all text-[11px] text-fg/85">
+                        {lastValidatedIp ?? "Not recorded"}
+                      </code>
+                    </div>
+                    {lastValidatedIp ? (
+                      <CopyButton value={lastValidatedIp} label="Copy IP" className="shrink-0" />
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
             </div>
 
             <div className="grid gap-2 sm:grid-cols-2">

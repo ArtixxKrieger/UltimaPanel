@@ -195,6 +195,7 @@ export async function validateLicense(args: ValidateArgs): Promise<ValidationRes
       hwid: bindHwid,
       hwidLockedAt: bindHwid && !license.hwid ? now : license.hwidLockedAt,
       lastValidatedAt: now,
+      ...(args.ip && args.ip !== "unknown" ? { lastValidatedIp: args.ip } : {}),
       validationCount: sql`${licenses.validationCount} + 1`,
       updatedAt: now,
     })

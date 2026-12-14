@@ -43,6 +43,13 @@
       "when": 1797261607654,
       "tag": "0005_add_pending_extension_minutes",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797263103244,
+      "tag": "0006_funny_zodiak",
+      "breakpoints": true
     }
   ]
 }

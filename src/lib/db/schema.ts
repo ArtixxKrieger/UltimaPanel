@@ -112,6 +112,7 @@ export const licenses = pgTable(
     note: text("note"),
     createdBy: text("created_by").notNull(),
     lastValidatedAt: timestamp("last_validated_at", { withTimezone: true }),
+    lastValidatedIp: text("last_validated_ip"),
     validationCount: integer("validation_count").notNull().default(0),
     hwidResets: integer("hwid_resets").notNull().default(0),
     lastHwidResetAt: timestamp("last_hwid_reset_at", { withTimezone: true }),

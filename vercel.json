@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/prune-audit-logs",
+      "schedule": "15 3 * * *"
+    }
+  ]
+}

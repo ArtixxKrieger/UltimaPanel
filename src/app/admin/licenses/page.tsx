@@ -12,7 +12,7 @@ import { EmptyState, PageHeader } from "@/components/ui/page";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { db } from "@/lib/db";
 import { requirePanelAccess } from "@/lib/admin";
-import { licenses, products, resellers } from "@/lib/db/schema";
+import { activations, licenses, products, resellers } from "@/lib/db/schema";
 import { hashKey } from "@/lib/keys";
 import { formatDay, formatNumber, statusTone, timeAgo } from "@/lib/utils";
 
@@ -80,6 +80,18 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
       .where(eq(products.workspaceId, workspaceId))
       .orderBy(products.name),
   ]);
+
+  const activationRows = rows.length
+    ? (
+        await db.execute<{ license_id: string; hwid: string }>(sql`
+          SELECT DISTINCT ON (license_id) license_id, hwid
+          FROM ${activations}
+          WHERE ${activations.licenseId} IN (${sql.join(rows.map((row) => sql`${row.id}`), sql`, `)})
+          ORDER BY ${activations.licenseId}, ${activations.lastSeenAt} DESC, ${activations.id} DESC
+        `)
+      ).rows
+    : [];
+  const lastHwidByLicense = new Map(activationRows.map((activation) => [activation.license_id, activation.hwid]));
 
   const total = countRow?.count ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -220,6 +232,8 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
                         durationDays={license.durationDays}
                         salePriceCredits={license.salePriceCredits}
                         role={role}
+                        lastHwid={license.hwid ?? lastHwidByLicense.get(license.id) ?? null}
+                        lastValidatedIp={role === "reseller" ? null : license.lastValidatedIp}
                       />
                     </TD>
                   </TR>
