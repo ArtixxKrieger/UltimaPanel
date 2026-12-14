@@ -1,0 +1,249 @@
+import { and, desc, eq, gt, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
+import { Filter, X } from "lucide-react";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { BulkLicenseActions } from "@/components/admin/bulk-license-actions";
+import { GenerateKeysDialog } from "@/components/admin/generate-keys-dialog";
+import { LicenseActions } from "@/components/admin/license-actions";
+import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
+import { Input, Select } from "@/components/ui/input";
+import { EmptyState, PageHeader } from "@/components/ui/page";
+import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { db } from "@/lib/db";
+import { getPanelRole } from "@/lib/admin";
+import { getSessionUser } from "@/lib/auth/server";
+import { licenses, products, resellers } from "@/lib/db/schema";
+import { hashKey } from "@/lib/keys";
+import { formatDay, formatNumber, statusTone, timeAgo } from "@/lib/utils";
+
+export const metadata = { title: "Licenses" };
+
+const PAGE_SIZE = 40;
+
+type SearchParams = { q?: string; status?: string; product?: string; page?: string };
+
+export default async function LicensesPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const params = await searchParams;
+  const user = await getSessionUser();
+  const role = await getPanelRole(user);
+  if (!user || !role) redirect("/auth/sign-in");
+  const q = params.q?.trim() ?? "";
+  const status = params.status ?? "all";
+  const productId = params.product ?? "all";
+  const page = Math.max(1, Number(params.page ?? 1) || 1);
+  const now = new Date();
+
+  const conditions: SQL[] = [];
+  if (role === "reseller") {
+    const reseller = await db.query.resellers.findFirst({
+      where: eq(resellers.userId, user.id),
+      columns: { id: true },
+    });
+    if (!reseller) redirect("/admin");
+    conditions.push(eq(licenses.resellerId, reseller.id));
+  }
+  if (q) {
+    const search = or(
+      ilike(licenses.keyPreview, `%${q}%`),
+      ilike(licenses.ownerEmail, `%${q}%`),
+      ilike(licenses.hwid, `%${q}%`),
+      ilike(licenses.note, `%${q}%`),
+      eq(licenses.keyHash, hashKey(q)),
+    );
+    if (search) conditions.push(search);
+  }
+  if (status === "active") {
+    conditions.push(sql`${licenses.status} = 'active' and (${licenses.expiresAt} is null or ${licenses.expiresAt} > ${now})`);
+  } else if (status === "expired") {
+    conditions.push(sql`${licenses.expiresAt} is not null and ${licenses.expiresAt} <= ${now}`);
+  } else if (status === "disabled") {
+    conditions.push(eq(licenses.status, "disabled"));
+  } else if (status === "revoked") {
+    conditions.push(eq(licenses.status, "revoked"));
+  } else if (status === "unactivated") {
+    conditions.push(and(isNull(licenses.expiresAt), gt(licenses.durationDays, 0))!);
+  }
+  if (productId !== "all") conditions.push(eq(licenses.productId, productId));
+
+  const where = conditions.length ? and(...conditions) : undefined;
+
+  const [rows, [countRow], productOptions] = await Promise.all([
+    db.query.licenses.findMany({
+      where,
+      with: { product: { columns: { name: true } }, reseller: { columns: { name: true } } },
+      orderBy: [desc(licenses.createdAt)],
+      limit: PAGE_SIZE,
+      offset: (page - 1) * PAGE_SIZE,
+    }),
+    db.select({ count: sql<number>`count(*)::int` }).from(licenses).where(where),
+    db
+      .select({ id: products.id, name: products.name, defaultDurationDays: products.defaultDurationDays })
+      .from(products)
+      .orderBy(products.name),
+  ]);
+
+  const total = countRow?.count ?? 0;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  function pageHref(target: number) {
+    const query = new URLSearchParams();
+    if (q) query.set("q", q);
+    if (status !== "all") query.set("status", status);
+    if (productId !== "all") query.set("product", productId);
+    query.set("page", String(target));
+    return `/admin/licenses?${query.toString()}`;
+  }
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title={role === "reseller" ? "My keys" : "Licenses"}
+        description={`${formatNumber(total)} key${total === 1 ? " matches" : "s match"} the current filters.`}
+        actions={
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {role === "owner" ? <BulkLicenseActions /> : null}
+            <GenerateKeysDialog products={productOptions} />
+          </div>
+        }
+      />
+
+      <Card className="p-3">
+        <form className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Input
+              name="q"
+              defaultValue={q}
+              placeholder="Search key, owner email, HWID, or note…"
+              className="sm:min-w-64"
+            />
+          </div>
+          <Select name="status" defaultValue={status} className="sm:w-40">
+            <option value="all">All statuses</option>
+            <option value="active">Active</option>
+            <option value="unactivated">Not activated</option>
+            <option value="expired">Expired</option>
+            <option value="disabled">Disabled</option>
+            <option value="revoked">Revoked</option>
+          </Select>
+          <Select name="product" defaultValue={productId} className="sm:w-44">
+            <option value="all">All products</option>
+            {productOptions.map((product) => (
+              <option key={product.id} value={product.id}>
+                {product.name}
+              </option>
+            ))}
+          </Select>
+          <button
+            type="submit"
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-line bg-panel-2 px-3 text-xs font-medium text-fg transition-colors hover:border-[#3a4048]"
+          >
+            <Filter className="size-3.5" />
+            Filter
+          </button>
+          {q || status !== "all" || productId !== "all" ? (
+            <Link
+              href="/admin/licenses"
+              className="inline-flex h-9 items-center justify-center gap-1 rounded-lg px-2 text-xs text-muted hover:text-fg"
+            >
+              <X className="size-3.5" />
+              Clear
+            </Link>
+          ) : null}
+        </form>
+      </Card>
+
+      <Card>
+        {rows.length === 0 ? (
+          <EmptyState
+            title={total === 0 && !q ? "No licenses yet" : "No matches"}
+            description={
+              total === 0 && !q
+                ? "Generate your first batch of keys. They are shown once, so copy or export them immediately."
+                : "Try a different key preview, owner email, or status filter."
+            }
+          />
+        ) : (
+          <Table>
+            <THead>
+              <TR>
+                <TH>Key</TH>
+                <TH>Product</TH>
+                <TH>Status</TH>
+                <TH>Plan</TH>
+                <TH>Expires</TH>
+                <TH>Owner</TH>
+                <TH>Device</TH>
+                <TH>Last check</TH>
+                <TH className="text-right">Actions</TH>
+              </TR>
+            </THead>
+            <TBody>
+              {rows.map((license) => {
+                const expired =
+                  license.status === "active" && license.expiresAt !== null && license.expiresAt <= now;
+                return (
+                  <TR key={license.id}>
+                    <TD>
+                      <span className="mono text-[12px] text-fg">{license.keyPreview}</span>
+                      {license.note ? (
+                        <p className="max-w-40 truncate text-[10px] text-muted">{license.note}</p>
+                      ) : null}
+                    </TD>
+                    <TD className="text-xs text-muted">{license.product?.name ?? "—"}</TD>
+                    <TD>
+                      <div className="flex items-center gap-1.5">
+                        <Badge tone={statusTone(license.status)} className="capitalize">
+                          {license.status}
+                        </Badge>
+                        {expired ? <Badge tone="warning">expired</Badge> : null}
+                      </div>
+                    </TD>
+                    <TD className="text-xs text-muted">
+                      {license.durationDays === 0 ? "Lifetime" : `${license.durationDays}d`}
+                    </TD>
+                    <TD className="text-xs text-muted">
+                      {license.expiresAt
+                        ? formatDay(license.expiresAt)
+                        : license.durationDays === 0
+                          ? "Never"
+                          : "On activation"}
+                    </TD>
+                    <TD className="max-w-40 truncate text-xs text-muted">{license.ownerEmail ?? "—"}</TD>
+                    <TD className="mono text-[11px] text-muted">
+                      {license.hwid ? `${license.hwid.slice(0, 10)}…` : "—"}
+                    </TD>
+                    <TD className="text-xs text-muted">{timeAgo(license.lastValidatedAt)}</TD>
+                    <TD className="text-right">
+                      <LicenseActions licenseId={license.id} preview={license.keyPreview} status={license.status} />
+                    </TD>
+                  </TR>
+                );
+              })}
+            </TBody>
+          </Table>
+        )}
+      </Card>
+
+      {pages > 1 ? (
+        <div className="flex items-center justify-between text-xs text-muted">
+          <span>
+            Page {page} of {pages}
+          </span>
+          <div className="flex gap-2">
+            {page > 1 ? (
+              <Link href={pageHref(page - 1)} className="rounded-md border border-line px-2.5 py-1 hover:bg-panel-2">
+                Previous
+              </Link>
+            ) : null}
+            {page < pages ? (
+              <Link href={pageHref(page + 1)} className="rounded-md border border-line px-2.5 py-1 hover:bg-panel-2">
+                Next
+              </Link>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

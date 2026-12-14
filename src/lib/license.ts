@@ -1,0 +1,240 @@
+import { eq, sql } from "drizzle-orm";
+import { after } from "next/server";
+import { logAudit } from "@/lib/audit";
+import { db } from "@/lib/db";
+import { activations, licenses, type Product } from "@/lib/db/schema";
+import { notifyDiscord } from "@/lib/discord";
+import { encryptSecret, generateLicenseKey, hashKey, keyPreview } from "@/lib/keys";
+import { addDays } from "@/lib/utils";
+
+export type IssuedKey = {
+  id: string;
+  key: string;
+  preview: string;
+  durationDays: number;
+};
+
+export type IssueInput = {
+  productId: string | null;
+  quantity: number;
+  /** 0 means lifetime */
+  durationDays: number;
+  note?: string | null;
+  resellerId?: string | null;
+  createdBy: string;
+  prefix?: string;
+  customKeys?: string[];
+  salePriceCredits?: number;
+};
+
+/**
+ * Creates keys and returns their plaintext exactly once. Only a hash and an
+ * AES-GCM ciphertext are persisted.
+ */
+export async function issueLicenses(input: IssueInput): Promise<IssuedKey[]> {
+  const quantity = Math.max(1, Math.min(input.quantity, 500));
+  const durationDays = Math.max(0, Math.min(input.durationDays, 36_500));
+
+  const keys = input.customKeys?.length
+    ? input.customKeys.map((key) => key.trim().toUpperCase())
+    : Array.from({ length: quantity }, () => generateLicenseKey(input.prefix));
+  if (keys.some((key) => key.length < 12 || key.length > 72 || !/^[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(key))) {
+    throw new Error("Custom keys must be 12–72 letters, numbers, or hyphens.");
+  }
+  const generated = keys.map((key) => ({ key, keyHash: hashKey(key) }));
+  if (new Set(generated.map((entry) => entry.keyHash)).size !== generated.length) {
+    throw new Error("Custom keys must be unique.");
+  }
+  const plaintextByHash = new Map(generated.map((entry) => [entry.keyHash, entry.key]));
+
+  const inserted = await db
+    .insert(licenses)
+    .values(
+      generated.map(({ key, keyHash }) => ({
+        productId: input.productId,
+        keyHash,
+        keyCipher: encryptSecret(key),
+        keyPreview: keyPreview(key),
+        durationDays,
+        salePriceCredits: input.salePriceCredits ?? 0,
+        expiresAt: null,
+        resellerId: input.resellerId ?? null,
+        note: input.note?.trim() || null,
+        createdBy: input.createdBy,
+      })),
+    )
+    .returning({ id: licenses.id, keyHash: licenses.keyHash, keyPreview: licenses.keyPreview });
+
+  return inserted.map((row) => ({
+    id: row.id,
+    key: plaintextByHash.get(row.keyHash) ?? "",
+    preview: row.keyPreview,
+    durationDays,
+  }));
+}
+
+export type ValidationCode =
+  | "valid"
+  | "invalid_key"
+  | "expired"
+  | "disabled"
+  | "revoked"
+  | "product_disabled"
+  | "hwid_required"
+  | "hwid_mismatch";
+
+export type ValidationResponse = {
+  valid: boolean;
+  code: ValidationCode;
+  message: string;
+  license?: {
+    preview: string;
+    product: string | null;
+    planDays: number;
+    expiresAt: string | null;
+    hwidLocked: boolean;
+  };
+};
+
+type ValidateArgs = {
+  key: string;
+  hwid?: string | null;
+  ip?: string | null;
+  userAgent?: string | null;
+};
+
+const MESSAGES: Record<ValidationCode, string> = {
+  valid: "License valid.",
+  invalid_key: "License key not found.",
+  expired: "License has expired.",
+  disabled: "License is disabled.",
+  revoked: "License has been revoked.",
+  product_disabled: "This product is no longer available.",
+  hwid_required: "This license requires a hardware ID.",
+  hwid_mismatch: "Hardware ID does not match this license.",
+};
+
+async function reject(
+  code: ValidationCode,
+  args: ValidateArgs,
+  licenseId?: string,
+): Promise<ValidationResponse> {
+  await logAudit({
+    actorType: "api",
+    actorLabel: "license-api",
+    action: `license.validate.${code}`,
+    targetType: "license",
+    targetId: licenseId ?? null,
+    metadata: { hwid: args.hwid ?? null },
+    ip: args.ip ?? null,
+  });
+  return { valid: false, code, message: MESSAGES[code] };
+}
+
+export async function validateLicense(args: ValidateArgs): Promise<ValidationResponse> {
+  const trimmedKey = args.key?.trim();
+  if (!trimmedKey) return { valid: false, code: "invalid_key", message: "License key is required." };
+
+  const license = await db.query.licenses.findFirst({
+    where: eq(licenses.keyHash, hashKey(trimmedKey)),
+    with: { product: true },
+  });
+
+  if (!license) return await reject("invalid_key", args);
+  if (license.status === "revoked") return await reject("revoked", args, license.id);
+  if (license.status === "disabled") return await reject("disabled", args, license.id);
+
+  const product: Product | null = license.product;
+  if (product && !product.active) return await reject("product_disabled", args, license.id);
+
+  if (license.expiresAt && license.expiresAt.getTime() <= Date.now()) {
+    return await reject("expired", args, license.id);
+  }
+
+  const requiresHwid = product?.hwidLock ?? true;
+  const hwid = args.hwid?.trim() || null;
+  if (requiresHwid && !license.hwid && !hwid) return await reject("hwid_required", args, license.id);
+  if (requiresHwid && license.hwid && hwid && license.hwid !== hwid) {
+    return await reject("hwid_mismatch", args, license.id);
+  }
+
+  const now = new Date();
+  const startsNow = license.expiresAt === null && license.durationDays > 0;
+  const expiresAt = startsNow ? addDays(now, license.durationDays) : license.expiresAt;
+  const bindHwid = requiresHwid && !license.hwid && hwid ? hwid : license.hwid;
+
+  await db
+    .update(licenses)
+    .set({
+      expiresAt,
+      hwid: bindHwid,
+      hwidLockedAt: bindHwid && !license.hwid ? now : license.hwidLockedAt,
+      lastValidatedAt: now,
+      validationCount: sql`${licenses.validationCount} + 1`,
+      updatedAt: now,
+    })
+    .where(eq(licenses.id, license.id));
+
+  if (bindHwid) {
+    const existing = await db.query.activations.findFirst({
+      where: (table, { and, eq: eqOp }) =>
+        and(eqOp(table.licenseId, license.id), eqOp(table.hwid, bindHwid)),
+      columns: { id: true },
+    });
+
+    if (existing) {
+      await db
+        .update(activations)
+        .set({ lastSeenAt: now, ip: args.ip ?? null })
+        .where(eq(activations.id, existing.id));
+    } else {
+      await db.insert(activations).values({
+        licenseId: license.id,
+        hwid: bindHwid,
+        ip: args.ip ?? null,
+        userAgent: args.userAgent?.slice(0, 400) ?? null,
+      });
+
+      await logAudit({
+        actorType: "api",
+        actorLabel: "license-api",
+        action: "license.activated",
+        targetType: "license",
+        targetId: license.id,
+        metadata: { preview: license.keyPreview, hwid: bindHwid },
+        ip: args.ip ?? null,
+      });
+      after(() =>
+        notifyDiscord({
+          event: "license.activated",
+          title: "License activated",
+          description: `${license.keyPreview} bound to a new device.`,
+          fields: [
+            { name: "Product", value: product?.name ?? "—", inline: true },
+            { name: "HWID", value: bindHwid.slice(0, 40), inline: true },
+          ],
+        }),
+      );
+    }
+  }
+
+  return {
+    valid: true,
+    code: "valid",
+    message: MESSAGES.valid,
+    license: {
+      preview: license.keyPreview,
+      product: product?.name ?? null,
+      planDays: license.durationDays,
+      expiresAt: expiresAt ? expiresAt.toISOString() : null,
+      hwidLocked: requiresHwid,
+    },
+  };
+}
+
+export async function findLicenseByKey(rawKey: string) {
+  return db.query.licenses.findFirst({
+    where: eq(licenses.keyHash, hashKey(rawKey.trim())),
+    with: { product: true },
+  });
+}

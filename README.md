@@ -1,0 +1,72 @@
+# Ultima Panel
+
+An admin-only product and license control panel built with Next.js, React, TypeScript, Neon
+Postgres, and Neon Managed Auth. The panel supports Owner, Admin, and Reseller accounts. There is
+no customer login or customer dashboard: customer apps validate license keys through the HTTP API.
+
+## Features
+
+- Owner/admin/reseller access with email-based account invitations and one active panel session per account.
+- Product and reseller management, balances, and per-product reseller key pricing.
+- Random or custom key generation, bulk CSV export, reveal-on-demand, and encrypted key recovery.
+- Single-key and owner-only bulk reset, extend, edit-duration, delete, revoke, and enable/disable actions.
+- Owner/admin referral attribution for invited admins and resellers; manual reseller credit rewards.
+- Configurable panel name, audit log, optional Discord notifications, HWID binding, and expiry on activation.
+- Public license validation API and bearer-authenticated reseller key-generation API.
+
+## Setup and owner guide
+
+See the complete [Owner Guide](./docs/OWNER_GUIDE.md) for Neon setup, environment variables,
+first-owner claim, team invitations, Vercel deployment, role permissions, key operations, API
+examples, and JavaScript/C# / Python / C++ app integration.
+
+Quick start after setting `.env.local`:
+
+```bash
+npm install
+npx drizzle-kit migrate
+npm run dev
+```
+
+Set the environment using [.env.example](./.env.example). Keep database credentials and key
+encryption secrets on the server; never bundle them into a client app.
+
+## Validation API
+
+```http
+POST /api/v1/validate
+content-type: application/json
+
+{ "key": "ULTA-7K3QM-2XZ9P-...", "hwid": "stable-install-id" }
+```
+
+Successful checks return `valid: true` and `code: "valid"`. Failure codes include `invalid_key`,
+`expired`, `disabled`, `revoked`, `product_disabled`, `hwid_required`, and `hwid_mismatch`.
+
+## Reseller API
+
+```http
+POST /api/v1/reseller/keys
+authorization: Bearer rk_...
+content-type: application/json
+
+{ "quantity": 5, "durationDays": 30, "productId": null, "note": "Order #1234" }
+```
+
+Returns the generated keys and remaining balance, `402` for insufficient credits, or `401` for an
+invalid/rotated key. Product key price is deducted per key (`0` means free); generating without a
+product costs one credit. `GET /api/v1/reseller/keys` returns the balance and recent keys.
+
+## Development checks
+
+```bash
+npm run dev
+npm run lint
+npx tsc --noEmit
+npm run build
+npx drizzle-kit generate
+```
+
+Keys are SHA-256 hashed for lookups and encrypted with AES-256-GCM for authorized reveal. Expiry
+starts on first successful activation; `durationDays: 0` means lifetime. The audit log is append-only
+from the application's perspective.

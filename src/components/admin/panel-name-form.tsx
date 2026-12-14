@@ -1,0 +1,26 @@
+"use client";
+
+import { useActionState, useEffect } from "react";
+import { toast } from "sonner";
+import { savePanelNameAction, type ActionResult } from "@/actions/admin";
+import { Input } from "@/components/ui/input";
+import { SubmitButton } from "@/components/ui/submit-button";
+
+const initial: ActionResult = { ok: false };
+
+export function PanelNameForm({ panelName }: { panelName: string }) {
+  const [state, formAction] = useActionState(savePanelNameAction, initial);
+
+  useEffect(() => {
+    if (!state.message) return;
+    if (state.ok) toast.success(state.message);
+    else toast.error(state.message);
+  }, [state]);
+
+  return (
+    <form action={formAction} className="flex flex-col gap-2 sm:flex-row">
+      <Input name="panelName" defaultValue={panelName} minLength={2} maxLength={60} required className="sm:max-w-sm" />
+      <SubmitButton pendingText="Saving…">Save panel name</SubmitButton>
+    </form>
+  );
+}

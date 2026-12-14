@@ -1,0 +1,56 @@
+"use client";
+
+import {
+  Boxes,
+  Gauge,
+  KeyRound,
+  CircleUserRound,
+  ScrollText,
+  Settings,
+  Store,
+} from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { cn } from "@/lib/utils";
+import type { PanelRole } from "@/lib/admin";
+
+export function AdminNav({ variant = "sidebar", role }: { variant?: "sidebar" | "bar"; role: PanelRole }) {
+  const pathname = usePathname();
+  const bar = variant === "bar";
+  const links = [
+    { href: "/admin", label: "Overview", icon: Gauge, exact: true },
+    { href: "/admin/licenses", label: "Licenses", icon: KeyRound },
+    ...(role === "reseller"
+      ? []
+      : [
+          { href: "/admin/products", label: "Products", icon: Boxes },
+          { href: "/admin/resellers", label: "Resellers", icon: Store },
+          { href: "/admin/team", label: "Team", icon: CircleUserRound },
+          { href: "/admin/audit", label: "Audit log", icon: ScrollText },
+          ...(role === "owner" ? [{ href: "/admin/settings", label: "Settings", icon: Settings }] : []),
+        ]),
+    { href: "/admin/profile", label: "Profile", icon: CircleUserRound },
+  ];
+
+  return (
+    <nav className={bar ? "flex items-center gap-1 overflow-x-auto" : "flex flex-col gap-1"}>
+      {links.map(({ href, label, icon: Icon, exact }) => {
+        const active = exact ? pathname === href : pathname.startsWith(href);
+        return (
+          <Link
+            key={href}
+            href={href}
+            className={cn(
+              "group flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors",
+              active ? "bg-accent/10 text-accent" : "text-muted hover:bg-panel-2 hover:text-fg",
+            )}
+          >
+            <Icon className={cn("size-4", active ? "text-accent" : "text-muted group-hover:text-fg")} />
+            {label}
+          </Link>
+        );
+      })}
+      {bar ? <div className="mx-2 h-5 w-px shrink-0 bg-line-soft" /> : <div className="my-3 h-px bg-line-soft" />}
+    </nav>
+  );
+}
