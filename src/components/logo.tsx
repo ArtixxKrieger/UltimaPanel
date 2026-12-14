@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { cn } from "@/lib/utils";
 
 export function Logo({
@@ -11,12 +12,13 @@ export function Logo({
 }) {
   return (
     <span className={cn("flex items-center gap-2.5", className)}>
-      <span className="relative grid size-8 place-items-center rounded-lg border border-accent/30 bg-accent/10">
-        <svg viewBox="0 0 24 24" className="size-4 text-accent" fill="none" aria-hidden="true">
-          <path d="M5 5v8.5A5.5 5.5 0 0 0 10.5 19h1" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-          <path d="M19 19v-8.5A5.5 5.5 0 0 0 13.5 5h-1" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-        </svg>
-      </span>
+      <Image
+        src="/dragon-logo.png"
+        alt=""
+        width={48}
+        height={48}
+        className="size-12 shrink-0 object-contain drop-shadow-[0_0_5px_rgba(200,247,90,0.16)]"
+      />
       {!compact ? (
         <span className="text-sm font-semibold tracking-[0.14em] text-fg">
           {name.toUpperCase()}<span className="text-accent">.</span>
