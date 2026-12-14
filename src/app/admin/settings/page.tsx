@@ -139,7 +139,7 @@ export default async function SettingsPage() {
         <CardHeader>
           <div>
             <CardTitle>API reference</CardTitle>
-            <CardDescription>Two endpoints, cookie-free, key or bearer authenticated.</CardDescription>
+            <CardDescription>Customer apps use the public license-validation endpoint.</CardDescription>
           </div>
         </CardHeader>
         <CardContent>
@@ -147,13 +147,7 @@ export default async function SettingsPage() {
 {`# Validate (public, rate limited)
 curl -X POST ${appUrl}/api/v1/validate \\
   -H 'content-type: application/json' \\
-  -d '{"key":"ULTA-...","hwid":"abc123"}'
-
-# Reseller: mint keys (Bearer rk_…)
-curl -X POST ${appUrl}/api/v1/reseller/keys \\
-  -H "authorization: Bearer rk_..." \\
-  -H 'content-type: application/json' \\
-  -d '{"quantity":5,"durationDays":30}'`}
+  -d '{"key":"ULTA-...","hwid":"abc123"}'`}
           </pre>
         </CardContent>
       </Card>

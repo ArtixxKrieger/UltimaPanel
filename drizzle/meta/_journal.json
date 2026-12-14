@@ -15,6 +15,13 @@
       "when": 1797237724219,
       "tag": "0001_massive_tana_nile",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797242528124,
+      "tag": "0002_remove_reseller_api_credentials",
+      "breakpoints": true
     }
   ]
 }

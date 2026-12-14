@@ -26,7 +26,7 @@ import {
   resellerTransactions,
 } from "@/lib/db/schema";
 import { notifyDiscord, WEBHOOK_SETTING_KEY } from "@/lib/discord";
-import { apiKeyPreview, decryptSecret, generateApiKey, hashApiKey } from "@/lib/keys";
+import { decryptSecret } from "@/lib/keys";
 import { issueLicenses, type IssuedKey } from "@/lib/license";
 import { addDays, slugify } from "@/lib/utils";
 
@@ -34,7 +34,6 @@ export type ActionResult = {
   ok: boolean;
   message?: string;
   keys?: { key: string; preview: string }[];
-  secret?: string;
 };
 
 function errorMessage(error: unknown): string {
@@ -88,6 +87,7 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
     }
 
     const quantity = customKeys?.length ?? parsed.data.quantity;
+    const totalCost = salePriceCredits * quantity;
     let debitedBalance: number | null = null;
     if (role === "reseller") {
       const reseller = await db.query.resellers.findFirst({
@@ -96,11 +96,10 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
       });
       if (!reseller?.active) return { ok: false, message: "Reseller account is inactive." };
       resellerId = reseller.id;
-      const cost = salePriceCredits * quantity;
       const [debited] = await db
         .update(resellers)
-        .set({ creditBalance: sql`${resellers.creditBalance} - ${cost}`, updatedAt: new Date() })
-        .where(and(eq(resellers.id, reseller.id), gte(resellers.creditBalance, cost)))
+        .set({ creditBalance: sql`${resellers.creditBalance} - ${totalCost}`, updatedAt: new Date() })
+        .where(and(eq(resellers.id, reseller.id), gte(resellers.creditBalance, totalCost)))
         .returning({ creditBalance: resellers.creditBalance });
       if (!debited) return { ok: false, message: "Insufficient credits for this batch." };
       debitedBalance = debited.creditBalance;
@@ -126,7 +125,7 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
           .values({
             resellerId,
             type: "debit",
-            amount: -(salePriceCredits * quantity),
+            amount: -totalCost,
             balanceAfter: debitedBalance,
             reason: `${quantity} key(s)`,
             createdBy: user.email,
@@ -161,7 +160,7 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
         }
         await db
           .update(resellers)
-          .set({ creditBalance: sql`${resellers.creditBalance} + ${salePriceCredits * quantity}`, updatedAt: new Date() })
+          .set({ creditBalance: sql`${resellers.creditBalance} + ${totalCost}`, updatedAt: new Date() })
           .where(eq(resellers.id, resellerId));
       }
       throw error;
@@ -178,7 +177,10 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
     revalidatePath("/admin");
     return {
       ok: true,
-      message: `${keys.length} key${keys.length === 1 ? "" : "s"} generated. Copy them now — they are shown once.`,
+      message:
+        resellerId && debitedBalance !== null
+          ? `${keys.length} key${keys.length === 1 ? "" : "s"} generated. ${totalCost} credits deducted; ${debitedBalance} remaining.`
+          : `${keys.length} key${keys.length === 1 ? "" : "s"} generated. Copy them now — they are shown once.`,
       keys: keys.map((key) => ({ key: key.key, preview: key.preview })),
     };
   } catch (error) {
@@ -210,89 +212,173 @@ export async function licenseCommand(input: {
         status: true,
         expiresAt: true,
         durationDays: true,
+        salePriceCredits: true,
         hwid: true,
         hwidResets: true,
         resellerId: true,
       },
     });
     if (!license) return { ok: false, message: "License not found." };
+    let resellerAccount: { id: string; active: boolean } | undefined;
     if (role === "reseller") {
-      const reseller = await db.query.resellers.findFirst({
+      resellerAccount = await db.query.resellers.findFirst({
         where: eq(resellers.userId, user.id),
-        columns: { id: true },
+        columns: { id: true, active: true },
       });
-      if (!reseller || reseller.id !== license.resellerId) {
+      if (!resellerAccount?.active || resellerAccount.id !== license.resellerId) {
         return { ok: false, message: "License not found on your reseller account." };
       }
     }
 
     const now = new Date();
     let message = "Updated.";
+    const billable = role === "reseller" && (input.intent === "extend" || input.intent === "change_duration");
+    const charge = billable ? license.salePriceCredits : 0;
 
-    switch (input.intent) {
-      case "disable":
-        await db.update(licenses).set({ status: "disabled", updatedAt: now }).where(eq(licenses.id, license.id));
-        message = "License disabled.";
-        break;
-      case "enable":
-        await db.update(licenses).set({ status: "active", updatedAt: now }).where(eq(licenses.id, license.id));
-        message = "License enabled.";
-        break;
-      case "revoke":
-        await db.update(licenses).set({ status: "revoked", updatedAt: now }).where(eq(licenses.id, license.id));
-        message = "License revoked.";
-        break;
-      case "reset_hwid":
-        await db
-          .update(licenses)
-          .set({
-            hwid: null,
-            hwidLockedAt: null,
-            hwidResets: sql`${licenses.hwidResets} + 1`,
-            lastHwidResetAt: now,
-            updatedAt: now,
-          })
-          .where(eq(licenses.id, license.id));
-        message = "HWID reset. The next validation binds a new device.";
-        break;
-      case "extend": {
-        const days = Math.max(1, Math.min(input.days ?? 30, 36_500));
-        if (license.durationDays === 0) {
-          return { ok: false, message: "Lifetime licenses do not expire." };
-        }
-        if (license.expiresAt) {
+    if (billable && charge > 0) {
+      if (!resellerAccount) return { ok: false, message: "Reseller account is inactive." };
+      const days =
+        input.intent === "extend"
+          ? Math.max(1, Math.min(input.days ?? 30, 36_500))
+          : Math.max(0, Math.min(input.days ?? 30, 36_500));
+      if (input.intent === "extend" && license.durationDays === 0) {
+        return { ok: false, message: "Lifetime licenses do not expire." };
+      }
+
+      const reason =
+        input.intent === "extend" ? `Extended license by ${days} days` : `Changed license duration to ${days} days`;
+      const result = await db.execute<{
+        owns_license: boolean;
+        lifetime_license: boolean | null;
+        updated_license: boolean;
+        balance_after: number | null;
+      }>(sql`
+        WITH locked_license AS MATERIALIZED (
+          SELECT id, duration_days
+          FROM licenses
+          WHERE id = ${license.id} AND reseller_id = ${resellerAccount.id}
+          FOR UPDATE
+        ),
+        debited AS (
+          UPDATE resellers
+          SET credit_balance = credit_balance - ${charge}, updated_at = ${now}
+          WHERE id = ${resellerAccount.id}
+            AND active = true
+            AND credit_balance >= ${charge}
+            AND EXISTS (
+              SELECT 1 FROM locked_license
+              WHERE ${input.intent === "extend" ? sql`duration_days <> 0` : sql`true`}
+            )
+          RETURNING id, credit_balance
+        ),
+        changed AS (
+          UPDATE licenses
+          SET
+            expires_at = ${
+              input.intent === "extend"
+                ? sql`CASE WHEN licenses.expires_at IS NULL THEN NULL ELSE licenses.expires_at + (${days} * interval '1 day') END`
+                : sql`CASE WHEN licenses.expires_at IS NOT NULL AND ${days} > 0 THEN ${now} + (${days} * interval '1 day') ELSE NULL END`
+            },
+            duration_days = ${
+              input.intent === "extend"
+                ? sql`CASE WHEN licenses.expires_at IS NULL THEN licenses.duration_days + ${days} ELSE licenses.duration_days END`
+                : sql`${days}`
+            },
+            updated_at = ${now}
+          FROM debited, locked_license
+          WHERE licenses.id = locked_license.id AND licenses.reseller_id = debited.id
+          RETURNING licenses.id
+        ),
+        ledger AS (
+          INSERT INTO reseller_transactions (
+            reseller_id, type, amount, balance_after, reason, license_id, created_by
+          )
+          SELECT debited.id, 'debit'::reseller_tx_type, -${charge}, debited.credit_balance, ${reason}, ${license.id}, ${user.email}
+          FROM debited
+          INNER JOIN changed ON true
+          RETURNING id
+        )
+        SELECT
+          EXISTS (SELECT 1 FROM locked_license) AS owns_license,
+          (SELECT duration_days = 0 FROM locked_license) AS lifetime_license,
+          EXISTS (SELECT 1 FROM changed) AS updated_license,
+          (SELECT credit_balance FROM debited) AS balance_after
+      `);
+      const outcome = result.rows[0];
+      if (!outcome?.owns_license) return { ok: false, message: "License not found on your reseller account." };
+      if (outcome.lifetime_license) return { ok: false, message: "Lifetime licenses do not expire." };
+      if (!outcome.updated_license) return { ok: false, message: "Insufficient credits for this action." };
+      message =
+        input.intent === "extend"
+          ? `Added ${days} day${days === 1 ? "" : "s"}. ${charge} credits deducted; ${outcome.balance_after} remaining.`
+          : `${days === 0 ? "License changed to lifetime." : `License duration changed to ${days} days.`} ${charge} credits deducted; ${outcome.balance_after} remaining.`;
+    } else {
+      switch (input.intent) {
+        case "disable":
+          await db.update(licenses).set({ status: "disabled", updatedAt: now }).where(eq(licenses.id, license.id));
+          message = "License disabled.";
+          break;
+        case "enable":
+          if (license.status === "revoked") return { ok: false, message: "Revoked licenses cannot be enabled." };
+          await db.update(licenses).set({ status: "active", updatedAt: now }).where(eq(licenses.id, license.id));
+          message = "License enabled.";
+          break;
+        case "revoke":
+          await db.update(licenses).set({ status: "revoked", updatedAt: now }).where(eq(licenses.id, license.id));
+          message = "License revoked.";
+          break;
+        case "reset_hwid":
           await db
             .update(licenses)
-            .set({ expiresAt: addDays(license.expiresAt, days), updatedAt: now })
+            .set({
+              hwid: null,
+              hwidLockedAt: null,
+              hwidResets: sql`${licenses.hwidResets} + 1`,
+              lastHwidResetAt: now,
+              updatedAt: now,
+            })
             .where(eq(licenses.id, license.id));
-        } else {
+          message = "HWID reset. The next validation binds a new device.";
+          break;
+        case "extend": {
+          const days = Math.max(1, Math.min(input.days ?? 30, 36_500));
+          if (license.durationDays === 0) {
+            return { ok: false, message: "Lifetime licenses do not expire." };
+          }
+          if (license.expiresAt) {
+            await db
+              .update(licenses)
+              .set({ expiresAt: addDays(license.expiresAt, days), updatedAt: now })
+              .where(eq(licenses.id, license.id));
+          } else {
+            await db
+              .update(licenses)
+              .set({ durationDays: license.durationDays + days, updatedAt: now })
+              .where(eq(licenses.id, license.id));
+          }
+          message = `Added ${days} day${days === 1 ? "" : "s"}.`;
+          break;
+        }
+        case "change_duration": {
+          const days = Math.max(0, Math.min(input.days ?? 30, 36_500));
           await db
             .update(licenses)
-            .set({ durationDays: license.durationDays + days, updatedAt: now })
+            .set({
+              durationDays: days,
+              expiresAt: license.expiresAt && days > 0 ? addDays(new Date(), days) : null,
+              updatedAt: now,
+            })
             .where(eq(licenses.id, license.id));
+          message = days === 0 ? "License changed to lifetime." : `License duration changed to ${days} days.`;
+          break;
         }
-        message = `Added ${days} day${days === 1 ? "" : "s"}.`;
-        break;
+        case "delete":
+          await db.delete(licenses).where(eq(licenses.id, license.id));
+          message = "License deleted.";
+          break;
+        default:
+          return { ok: false, message: "Unknown action." };
       }
-      case "change_duration": {
-        const days = Math.max(0, Math.min(input.days ?? 30, 36_500));
-        await db
-          .update(licenses)
-          .set({
-            durationDays: days,
-            expiresAt: license.expiresAt && days > 0 ? addDays(new Date(), days) : null,
-            updatedAt: now,
-          })
-          .where(eq(licenses.id, license.id));
-        message = days === 0 ? "License changed to lifetime." : `License duration changed to ${days} days.`;
-        break;
-      }
-      case "delete":
-        await db.delete(licenses).where(eq(licenses.id, license.id));
-        message = "License deleted.";
-        break;
-      default:
-        return { ok: false, message: "Unknown action." };
     }
 
     await logAudit({
@@ -302,7 +388,7 @@ export async function licenseCommand(input: {
       action: `license.${input.intent}`,
       targetType: "license",
       targetId: license.id,
-      metadata: { preview: license.keyPreview, days: input.days ?? null },
+      metadata: { preview: license.keyPreview, days: input.days ?? null, creditsCharged: charge },
     });
     if (input.intent === "revoke") {
       after(() =>
@@ -439,14 +525,11 @@ export async function createResellerAction(_prev: ActionResult, formData: FormDa
     const existingAdmin = await db.query.admins.findFirst({ where: eq(admins.email, email), columns: { id: true } });
     if (existingAdmin) return { ok: false, message: "That email already has admin access." };
 
-    const secret = generateApiKey();
     const [created] = await db
       .insert(resellers)
       .values({
         name: parsed.data.name,
         email,
-        apiKeyHash: hashApiKey(secret),
-        apiKeyPreview: apiKeyPreview(secret),
         creditBalance: parsed.data.credits,
         referrerEmail: admin.email,
       })
@@ -474,7 +557,7 @@ export async function createResellerAction(_prev: ActionResult, formData: FormDa
     });
 
     revalidatePath("/admin/resellers");
-    return { ok: true, message: "Reseller created. Copy the API key now — it is shown once.", secret };
+    return { ok: true, message: "Reseller created. They can sign in using the invited email." };
   } catch (error) {
     return { ok: false, message: errorMessage(error) };
   }
@@ -528,32 +611,6 @@ export async function topupResellerAction(_prev: ActionResult, formData: FormDat
   }
 }
 
-export async function rotateResellerKeyAction(resellerId: string): Promise<ActionResult> {
-  try {
-    const admin = await requireAdmin();
-    const secret = generateApiKey();
-    const [updated] = await db
-      .update(resellers)
-      .set({ apiKeyHash: hashApiKey(secret), apiKeyPreview: apiKeyPreview(secret), updatedAt: new Date() })
-      .where(eq(resellers.id, resellerId))
-      .returning({ id: resellers.id });
-    if (!updated) return { ok: false, message: "Reseller not found." };
-
-    await logAudit({
-      actorType: "admin",
-      actorId: admin.id,
-      actorLabel: admin.email,
-      action: "reseller.key.rotated",
-      targetType: "reseller",
-      targetId: resellerId,
-    });
-    revalidatePath("/admin/resellers");
-    return { ok: true, message: "API key rotated. Copy it now.", secret };
-  } catch (error) {
-    return { ok: false, message: errorMessage(error) };
-  }
-}
-
 export async function toggleResellerAction(id: string, active: boolean): Promise<ActionResult> {
   try {
     const admin = await requireAdmin();
@@ -575,7 +632,7 @@ export async function toggleResellerAction(id: string, active: boolean): Promise
 
 export async function saveWebhookAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   try {
-    const admin = await requireAdmin();
+    const admin = await requireOwner();
     const url = String(formData.get("webhookUrl") ?? "").trim();
     if (url && !/^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\//.test(url)) {
       return { ok: false, message: "Enter a valid Discord webhook URL." };
@@ -608,7 +665,7 @@ export async function saveWebhookAction(_prev: ActionResult, formData: FormData)
 
 export async function testWebhookAction(): Promise<ActionResult> {
   try {
-    await requireAdmin();
+    await requireOwner();
     await notifyDiscord({
       event: "webhook.test",
       title: "Test notification",

@@ -17,7 +17,7 @@ export default async function ProfilePage() {
         <CardHeader>
           <div>
             <CardTitle>Account details</CardTitle>
-            <CardDescription>Your sign-in identity is managed by Neon Auth.</CardDescription>
+            <CardDescription>Your sign-in identity is managed securely by the panel.</CardDescription>
           </div>
         </CardHeader>
         <CardContent>

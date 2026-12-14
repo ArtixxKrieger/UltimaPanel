@@ -62,7 +62,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   const panelName = typeof nameSetting?.value === "string" ? nameSetting.value : "Ultima";
 
   return (
-    <div className="min-h-dvh">
+    <div className="admin-shell-enter min-h-dvh">
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col border-r border-line-soft bg-ink-2/70 px-4 py-5 lg:flex">
         <Link href="/admin" className="px-2">
           <Logo name={panelName} />
@@ -77,7 +77,6 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
             <span className="rounded border border-accent/25 bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-accent">
               {role}
             </span>
-            <SignOutButton />
           </div>
         </div>
       </aside>
@@ -95,7 +94,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
               Console
             </div>
             <div className="flex items-center gap-3">
-              <SignOutButton className="hidden sm:inline-flex" />
+              <SignOutButton />
             </div>
           </div>
           <div className="border-t border-line-soft px-2 py-1.5 lg:hidden">

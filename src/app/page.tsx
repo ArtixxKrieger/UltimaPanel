@@ -1,49 +1,12 @@
 import {
   ArrowRight,
   Boxes,
-  Fingerprint,
-  KeyRound,
   Radio,
-  ShieldCheck,
   Store,
-  Timer,
-  Webhook,
 } from "lucide-react";
 import Link from "next/link";
 import { Logo } from "@/components/logo";
-
-const features = [
-  {
-    icon: KeyRound,
-    title: "Bulk key generation",
-    body: "Mint 1 or 500 keys at once with custom prefixes. Plaintext is shown once, then encrypted at rest.",
-  },
-  {
-    icon: Fingerprint,
-    title: "HWID binding",
-    body: "First validation locks a device. Mismatches fail closed and land in the audit log.",
-  },
-  {
-    icon: Timer,
-    title: "Expiry that waits",
-    body: "Durations start on activation, not generation — resold keys keep their full shelf life.",
-  },
-  {
-    icon: Store,
-    title: "Reseller workspace",
-    body: "Resellers sign in to their own panel, mint attributed keys, and track their available credits.",
-  },
-  {
-    icon: Webhook,
-    title: "Discord signals",
-    body: "Activations, revocations, and generated batches post straight to your channel.",
-  },
-  {
-    icon: ShieldCheck,
-    title: "Audit everything",
-    body: "Key reveals, device resets, reseller debits, and failed checks are recorded with actor and IP.",
-  },
-];
+import { panelFeatureGroups } from "@/lib/feature-catalog";
 
 export default function Home() {
   return (
@@ -85,7 +48,7 @@ export default function Home() {
           <div>
             <p className="inline-flex items-center gap-2 rounded-full border border-line bg-panel/60 px-3 py-1 text-[11px] text-muted">
               <span className="size-1.5 rounded-full bg-accent" />
-              License control plane · Next.js + Neon
+              License control plane for software teams
             </p>
             <h1 className="mt-5 text-balance text-[2.6rem] font-semibold leading-[1.05] tracking-[-0.03em] text-fg sm:text-6xl">
               Keys that hold.
@@ -128,15 +91,24 @@ export default function Home() {
               Built for desktop tools and game utilities where a key is a device seat, not a login.
             </p>
           </div>
-          <div className="mt-10 grid gap-px overflow-hidden rounded-xl border border-line-soft bg-line-soft sm:grid-cols-2 lg:grid-cols-3">
-            {features.map(({ icon: Icon, title, body }) => (
-              <div key={title} className="bg-ink p-5 transition-colors hover:bg-panel/60">
-                <span className="grid size-9 place-items-center rounded-lg border border-line bg-panel-2 text-accent">
-                  <Icon className="size-4" />
-                </span>
-                <h3 className="mt-3.5 text-[13px] font-semibold text-fg">{title}</h3>
-                <p className="mt-1.5 text-xs leading-relaxed text-muted">{body}</p>
-              </div>
+          <div className="mt-8 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {panelFeatureGroups.map(({ icon: Icon, title, features: groupFeatures }) => (
+              <section key={title} className="rounded-xl border border-line-soft bg-panel/30 p-4">
+                <div className="flex items-center gap-2.5">
+                  <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-line bg-panel-2 text-accent">
+                    <Icon className="size-4" />
+                  </span>
+                  <h3 className="text-[13px] font-semibold text-fg">{title}</h3>
+                </div>
+                <ul className="mt-3 space-y-2.5 border-t border-line-soft pt-3">
+                  {groupFeatures.map((feature) => (
+                    <li key={feature.title} className="text-[11px] leading-relaxed">
+                      <span className="font-medium text-fg">{feature.title}</span>
+                      <span className="text-muted"> — {feature.body}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             ))}
           </div>
         </div>
@@ -203,11 +175,11 @@ export default function Home() {
                 Let partners sell. Keep the switchboard.
               </h2>
               <p className="mt-3 text-[14px] leading-relaxed text-muted">
-                Give partners a login and credits. They can generate keys in their own panel or use the API, while
-                every key remains attributed to them and visible in your audit log.
+                Give partners a login and credits. They generate keys in their own workspace, while every key remains
+                attributed to them and visible in your audit log.
               </p>
               <div className="mt-6 flex flex-wrap gap-2 text-[11px] text-muted">
-                <Pill icon={<Store className="size-3" />}>Bearer auth</Pill>
+                <Pill icon={<Store className="size-3" />}>Email-based access</Pill>
                 <Pill icon={<Radio className="size-3" />}>Product-based credits</Pill>
                 <Pill icon={<Boxes className="size-3" />}>Attribution</Pill>
               </div>
@@ -215,7 +187,7 @@ export default function Home() {
             <div className="grid gap-3 sm:grid-cols-2">
               {[
                 { label: "Top up", value: "+250 credits", detail: "Bank transfer cleared" },
-                { label: "Mint", value: "10 keys · 30d", detail: "Reseller panel or API" },
+                { label: "Mint", value: "10 keys · 30d", detail: "Reseller workspace" },
                 { label: "Bind", value: "New device", detail: "HWID locked on activate" },
                 { label: "Audit", value: "reseller.debit", detail: "Balance 240 after" },
               ].map((item) => (
@@ -249,7 +221,7 @@ export default function Home() {
       <footer className="border-t border-line-soft">
         <div className="mx-auto flex w-full max-w-6xl flex-col items-center justify-between gap-3 px-5 py-6 text-[11px] text-muted sm:flex-row">
           <Logo />
-          <p>Built on Next.js and Neon. Keys hashed with SHA-256, sealed with AES-256-GCM.</p>
+          <p>Keys hashed with SHA-256 and encrypted for secure recovery.</p>
           <div className="flex items-center gap-4">
             <Link href="/auth/sign-in" className="hover:text-fg">
               Sign in

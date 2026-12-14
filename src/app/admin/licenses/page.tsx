@@ -215,7 +215,14 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
                     </TD>
                     <TD className="text-xs text-muted">{timeAgo(license.lastValidatedAt)}</TD>
                     <TD className="text-right">
-                      <LicenseActions licenseId={license.id} preview={license.keyPreview} status={license.status} />
+                      <LicenseActions
+                        licenseId={license.id}
+                        preview={license.keyPreview}
+                        status={license.status}
+                        durationDays={license.durationDays}
+                        salePriceCredits={license.salePriceCredits}
+                        role={role}
+                      />
                     </TD>
                   </TR>
                 );

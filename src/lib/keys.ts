@@ -57,22 +57,3 @@ export function decryptSecret(payload: string): string {
   decipher.setAuthTag(Buffer.from(tagPart, "base64url"));
   return Buffer.concat([decipher.update(Buffer.from(dataPart, "base64url")), decipher.final()]).toString("utf8");
 }
-
-export function generateApiKey(): string {
-  return `rk_${randomBytes(24).toString("base64url")}`;
-}
-
-export function apiKeyPreview(raw: string): string {
-  return `${raw.slice(0, 8)}…${raw.slice(-4)}`;
-}
-
-export function hashApiKey(raw: string): string {
-  return createHash("sha256").update(raw.trim()).digest("hex");
-}
-
-export function constantTimeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}

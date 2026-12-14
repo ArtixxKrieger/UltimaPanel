@@ -54,17 +54,20 @@ export default async function AdminOverviewPage() {
     limit: 6,
   });
 
-  const recentAudit = await db
-    .select({
-      id: auditLogs.id,
-      action: auditLogs.action,
-      actorLabel: auditLogs.actorLabel,
-      actorType: auditLogs.actorType,
-      createdAt: auditLogs.createdAt,
-    })
-    .from(auditLogs)
-    .orderBy(desc(auditLogs.createdAt))
-    .limit(8);
+  const recentAudit =
+    role === "owner"
+      ? await db
+          .select({
+            id: auditLogs.id,
+            action: auditLogs.action,
+            actorLabel: auditLogs.actorLabel,
+            actorType: auditLogs.actorType,
+            createdAt: auditLogs.createdAt,
+          })
+          .from(auditLogs)
+          .orderBy(desc(auditLogs.createdAt))
+          .limit(8)
+      : [];
 
   const topProducts = await db
     .select({
@@ -252,34 +255,36 @@ content-type: application/json
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <div>
-                <CardTitle>Activity</CardTitle>
-                <CardDescription>Latest audited actions.</CardDescription>
-              </div>
-              <Link href="/admin/audit" className="text-xs text-muted hover:text-fg">
-                Log
-              </Link>
-            </CardHeader>
-            <CardContent className="space-y-2.5">
-              {recentAudit.length === 0 ? (
-                <p className="text-xs text-muted">Nothing recorded yet.</p>
-              ) : (
-                recentAudit.map((entry) => (
-                  <div key={entry.id} className="flex items-start justify-between gap-3 text-xs">
-                    <div className="min-w-0">
-                      <p className="mono truncate text-[11px] text-fg/85">{entry.action}</p>
-                      <p className="truncate text-[11px] text-muted">
-                        {entry.actorLabel} · {entry.actorType}
-                      </p>
+          {role === "owner" ? (
+            <Card>
+              <CardHeader>
+                <div>
+                  <CardTitle>Activity</CardTitle>
+                  <CardDescription>Latest audited actions.</CardDescription>
+                </div>
+                <Link href="/admin/audit" className="text-xs text-muted hover:text-fg">
+                  Log
+                </Link>
+              </CardHeader>
+              <CardContent className="space-y-2.5">
+                {recentAudit.length === 0 ? (
+                  <p className="text-xs text-muted">Nothing recorded yet.</p>
+                ) : (
+                  recentAudit.map((entry) => (
+                    <div key={entry.id} className="flex items-start justify-between gap-3 text-xs">
+                      <div className="min-w-0">
+                        <p className="mono truncate text-[11px] text-fg/85">{entry.action}</p>
+                        <p className="truncate text-[11px] text-muted">
+                          {entry.actorLabel} · {entry.actorType}
+                        </p>
+                      </div>
+                      <span className="shrink-0 text-[10px] text-muted">{timeAgo(entry.createdAt)}</span>
                     </div>
-                    <span className="shrink-0 text-[10px] text-muted">{timeAgo(entry.createdAt)}</span>
-                  </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+          ) : null}
         </div>
       </div>
 
@@ -321,7 +326,7 @@ async function ResellerOverview({ userId, email }: { userId: string; email: stri
     <div className="space-y-6">
       <PageHeader title={`Welcome, ${reseller.name}`} description={`Reseller workspace · ${email}`} actions={<GenerateKeysDialog products={products} />} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-        <StatCard label="Credits" value={formatNumber(reseller.creditBalance)} sub="Available to generate keys" icon={<Wallet className="size-4" />} accent />
+        <StatCard label="Credits" value={formatNumber(reseller.creditBalance)} sub="For key generation and duration changes" icon={<Wallet className="size-4" />} accent />
         <StatCard label="Active keys" value={formatNumber(stats?.active ?? 0)} sub={`${formatNumber(stats?.total ?? 0)} total`} icon={<KeyRound className="size-4" />} />
         <StatCard label="Products" value={formatNumber(products.length)} sub="Available to your account" icon={<Boxes className="size-4" />} />
       </div>

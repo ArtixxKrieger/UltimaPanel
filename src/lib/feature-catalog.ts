@@ -1,0 +1,119 @@
+import {
+  Code2,
+  KeyRound,
+  Palette,
+  SlidersHorizontal,
+  UsersRound,
+  Wallet,
+} from "lucide-react";
+
+export const panelFeatureGroups = [
+  {
+    icon: UsersRound,
+    title: "Accounts and access",
+    features: [
+      {
+        title: "Team sign-in and registration",
+        body: "Invited emails get panel access; sign-up alone does not grant a role.",
+      },
+      {
+        title: "One active session",
+        body: "Signing in on another device replaces the previous panel session.",
+      },
+      {
+        title: "Owner, admin, and reseller roles",
+        body: "Each role has restricted permissions; resellers manage only their own keys.",
+      },
+      {
+        title: "Role-based dashboards",
+        body: "Each account sees the tools and activity for its role.",
+      },
+      {
+        title: "Profile and username",
+        body: "Panel members can update the profile name shown to the team.",
+      },
+      {
+        title: "Team access removal",
+        body: "Owners remove admins; admins and owners can delete reseller accounts.",
+      },
+    ],
+  },
+  {
+    icon: KeyRound,
+    title: "Key creation",
+    features: [
+      {
+        title: "Random and custom keys",
+        body: "Generate up to 500 random keys per batch or supply unique key strings.",
+      },
+      {
+        title: "Product pricing",
+        body: "Set reseller credit prices for each product.",
+      },
+      {
+        title: "Protected key storage",
+        body: "Validation uses hashes; stored copies for authorized reveals are encrypted.",
+      },
+    ],
+  },
+  {
+    icon: SlidersHorizontal,
+    title: "License management",
+    features: [
+      {
+        title: "Single-key controls",
+        body: "Extend or change duration, reset a device, enable, disable, revoke, or delete.",
+      },
+      {
+        title: "Bulk actions",
+        body: "Owners can extend active keys, reset all devices, or delete all keys.",
+      },
+      {
+        title: "Device binding",
+        body: "The first valid check binds the key; later device mismatches are rejected.",
+      },
+      {
+        title: "Expiry starts on activation",
+        body: "Duration begins at first activation, not key generation.",
+      },
+    ],
+  },
+  {
+    icon: Wallet,
+    title: "Reseller operations",
+    features: [
+      {
+        title: "Credit balances",
+        body: "Owners and admins add or adjust credits; generation and eligible duration changes debit them.",
+      },
+      {
+        title: "Referral tracking",
+        body: "Owner and admin invitations are attributed and counted in Team; payouts are not automatic.",
+      },
+    ],
+  },
+  {
+    icon: Palette,
+    title: "Owner controls",
+    features: [
+      {
+        title: "Custom panel name",
+        body: "Owners can change the name shown across the workspace.",
+      },
+      {
+        title: "Audit trail",
+        body: "Key reveals, device resets, license changes, balance activity, and validation failures are recorded.",
+      },
+    ],
+  },
+  {
+    icon: Code2,
+    title: "App integration",
+    features: [
+      {
+        title: "License validation API",
+        body: "Apps validate keys and device fingerprints through one rate-limited endpoint. Resellers get no separate API.",
+      },
+    ],
+  },
+] as const;

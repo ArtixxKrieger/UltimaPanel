@@ -18,8 +18,8 @@ server talks to the database. Client apps must never connect to Neon Postgres di
 | Role | Access |
 | --- | --- |
 | Owner | Full access, adds admins, manages team, products, key batches, panel name, settings, and all reseller balances. Owner-only bulk key operations. |
-| Admin | Creates products and keys, manages resellers and balances, views audit history, and manages their profile. |
-| Reseller | Has a restricted workspace, generates/manages their own keys, and uses the reseller API with their credit balance. |
+| Admin | Manages products and prices, all licenses (including key reveal), reseller accounts, and balances. Admins cannot manage admins, change panel settings, run bulk license operations, or view the audit log. |
+| Reseller | Uses a restricted workspace to generate, reveal, and manage only their own keys. Resellers have no API access and cannot see other resellers' data. |
 
 New signups do not receive panel access automatically. The first account can claim owner access
 when no owner exists. After that, an owner adds admins and an admin or owner creates reseller
@@ -52,6 +52,7 @@ Set these values in `.env.local`:
 | Variable | Description |
 | --- | --- |
 | `DATABASE_URL` | Neon pooled Postgres connection string. Keep it server-side. |
+| `DATABASE_URL_UNPOOLED` | Optional direct connection string for schema migrations; use the hostname without `-pooler`. |
 | `NEON_AUTH_BASE_URL` | Managed Auth URL for the same branch, including its database/auth path. |
 | `NEON_AUTH_COOKIE_SECRET` | Random secret of at least 32 characters. |
 | `KEY_ENCRYPTION_SECRET` | Independent random secret used to encrypt recoverable license keys. |
@@ -75,6 +76,10 @@ npx drizzle-kit migrate
 npm run dev
 ```
 
+When upgrading an existing deployment, apply pending migrations against the same Neon branch before
+using the updated app. The new reseller migration drops obsolete bearer API credential columns;
+reseller balances and license records are preserved.
+
 Open `http://localhost:3000/auth/sign-up` and create the intended first account. Open
 `http://localhost:3000/admin` and claim owner access if the setup screen offers it.
 
@@ -92,9 +97,10 @@ owner must be the only owner. Never run a broad delete against a database contai
 - **Owner:** open **Team → Add an admin**, enter their email, then tell them to sign up or sign in
   using that exact email.
 - **Admin or owner:** open **Resellers → New reseller**, enter the reseller's name, email, and
-  starting credits. The API token is shown once; copy it at creation time.
+  starting credits.
 - **Reseller:** signs up or signs in with the email on the reseller record. They land in their
-  restricted workspace and can use their balance to issue keys.
+  restricted workspace and can use their balance to issue and manage only their own keys. Reseller
+  access is tied to the exact invited email.
 
 Removing a panel member removes their panel role/access. It does not delete the identity from Neon
 Auth; that identity can no longer access the panel unless invited again.
@@ -110,7 +116,8 @@ Auth; that identity can no longer access the panel unless invited again.
 5. Copy or download the result immediately. Plaintext is only returned at generation time.
 
 Each license has controls to reveal its key, enable/disable/revoke it, reset its device, extend it,
-change its duration (including lifetime), or delete it. Revealing a key is audited.
+change its duration (including lifetime), or delete it. Revealing a key is audited. Resellers can
+use these controls only on keys they issued.
 
 Owners can use the bulk controls on the Licenses page:
 
@@ -118,12 +125,14 @@ Owners can use the bulk controls on the Licenses page:
 - **Reset all devices** clears every bound HWID so each key binds on its next valid check.
 - **Delete all keys** permanently removes all license rows and activation history.
 
-These are owner-only operations and require a browser confirmation. Review the impact before
-confirming.
+These are owner-only operations and require confirmation. Review the impact before proceeding.
 
 Reseller credit balances are managed in **Resellers**. The selected product's price is charged per
-issued key in both the panel and reseller API. A product price of `0` is free; generating a key
-without a product costs one credit. Balance changes are recorded in the reseller transaction ledger.
+issued key. A product price of `0` is free; generating a key without a product costs one credit.
+Each license stores the price originally charged. Reseller extensions and duration changes deduct
+that stored price once per action and fail if the balance is too low. Device resets, enable/disable,
+revoke, and delete actions are free. Charges and manual balance adjustments are recorded in the
+reseller transaction ledger.
 
 ## Owner and admin referrals
 

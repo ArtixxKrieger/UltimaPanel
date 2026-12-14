@@ -40,7 +40,7 @@ export default async function TeamPage() {
           <CardHeader>
             <div>
               <CardTitle>Add an admin</CardTitle>
-              <CardDescription>They can create products and keys, manage resellers, and see audit activity.</CardDescription>
+              <CardDescription>They can manage products, licenses, and reseller accounts. Audit access stays owner-only.</CardDescription>
             </div>
           </CardHeader>
           <CardContent>
@@ -53,7 +53,7 @@ export default async function TeamPage() {
         <CardHeader>
           <div>
             <CardTitle>Admins</CardTitle>
-            <CardDescription>Owner has full control. Admins operate products, keys, resellers, and settings.</CardDescription>
+            <CardDescription>Admins manage products, licenses, and reseller accounts. Only the owner manages admins and settings.</CardDescription>
           </div>
         </CardHeader>
         {adminRows.length === 0 ? (
@@ -94,7 +94,7 @@ export default async function TeamPage() {
         <CardHeader>
           <div>
             <CardTitle>Resellers</CardTitle>
-            <CardDescription>Resellers use their assigned email to sign in and their API token to automate key generation.</CardDescription>
+            <CardDescription>Resellers sign in with their assigned email and manage only the keys they issue.</CardDescription>
           </div>
         </CardHeader>
         {resellerRows.length === 0 ? (

@@ -7,13 +7,13 @@ import { EmptyState, PageHeader } from "@/components/ui/page";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { db } from "@/lib/db";
 import { auditLogs } from "@/lib/db/schema";
-import { requireAdminPage } from "@/lib/admin";
+import { requireOwnerPage } from "@/lib/admin";
 import { formatDate } from "@/lib/utils";
 
 export const metadata = { title: "Audit log" };
 
 export default async function AuditPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  await requireAdminPage();
+  await requireOwnerPage();
   const { q } = await searchParams;
   const search = q?.trim();
 

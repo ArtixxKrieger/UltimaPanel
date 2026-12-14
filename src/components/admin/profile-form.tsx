@@ -30,7 +30,7 @@ export function ProfileForm({ name, email }: { name: string; email: string }) {
       <Field label="Username">
         <Input name="name" defaultValue={name} minLength={2} maxLength={80} required />
       </Field>
-      <Field label="Email" hint="Email changes are managed by Neon Auth and are not available here.">
+      <Field label="Email" hint="Email changes are not available from this panel.">
         <Input value={email} readOnly aria-readonly="true" />
       </Field>
       <div className="flex justify-end">

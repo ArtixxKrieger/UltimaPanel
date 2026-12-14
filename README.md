@@ -12,7 +12,7 @@ no customer login or customer dashboard: customer apps validate license keys thr
 - Single-key and owner-only bulk reset, extend, edit-duration, delete, revoke, and enable/disable actions.
 - Owner/admin referral attribution for invited admins and resellers; manual reseller credit rewards.
 - Configurable panel name, audit log, optional Discord notifications, HWID binding, and expiry on activation.
-- Public license validation API and bearer-authenticated reseller key-generation API.
+- Public license validation API; resellers use the panel and have no API access.
 
 ## Setup and owner guide
 
@@ -43,19 +43,13 @@ content-type: application/json
 Successful checks return `valid: true` and `code: "valid"`. Failure codes include `invalid_key`,
 `expired`, `disabled`, `revoked`, `product_disabled`, `hwid_required`, and `hwid_mismatch`.
 
-## Reseller API
+## Reseller credits
 
-```http
-POST /api/v1/reseller/keys
-authorization: Bearer rk_...
-content-type: application/json
-
-{ "quantity": 5, "durationDays": 30, "productId": null, "note": "Order #1234" }
-```
-
-Returns the generated keys and remaining balance, `402` for insufficient credits, or `401` for an
-invalid/rotated key. Product key price is deducted per key (`0` means free); generating without a
-product costs one credit. `GET /api/v1/reseller/keys` returns the balance and recent keys.
+Resellers generate keys in the panel. The selected product's credit price is charged per generated
+key; generating without a product costs one credit. Extending a key or changing its duration also
+deducts that license's recorded sale price once per action, and is rejected if the reseller has
+insufficient credits. Device resets, status changes, revoking, and deleting do not cost credits.
+Admins can adjust reseller balances; each charge and adjustment is recorded in the ledger.
 
 ## Development checks
 

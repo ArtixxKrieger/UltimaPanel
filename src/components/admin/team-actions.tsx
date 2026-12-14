@@ -1,10 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useActionState, useEffect, useTransition } from "react";
+import { useActionState, useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { createAdminAction, removePanelUserAction, type ActionResult } from "@/actions/admin";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { SubmitButton } from "@/components/ui/submit-button";
 
@@ -43,15 +44,13 @@ export function RemovePanelUserButton({
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   function remove() {
-    const message = kind === "admin"
-      ? `Remove panel access for ${label}?`
-      : `Delete reseller ${label} and remove its panel access?`;
-    if (!window.confirm(message)) return;
     startTransition(async () => {
       const result = await removePanelUserAction({ id, kind });
       if (result.ok) {
+        setConfirmOpen(false);
         toast.success(result.message);
         router.refresh();
       } else {
@@ -61,8 +60,25 @@ export function RemovePanelUserButton({
   }
 
   return (
-    <Button variant="danger" size="sm" onClick={remove} disabled={pending}>
-      {pending ? "Removing…" : "Remove"}
-    </Button>
+    <>
+      <Button variant="danger" size="sm" onClick={() => setConfirmOpen(true)} disabled={pending}>
+        Remove
+      </Button>
+      <ConfirmDialog
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        onConfirm={remove}
+        title={kind === "admin" ? "Remove admin access?" : "Delete reseller?"}
+        description={
+          kind === "admin"
+            ? `Remove panel access for ${label}?`
+            : `Delete reseller ${label} and remove its panel access?`
+        }
+        confirmLabel="Remove access"
+        pendingLabel="Removing…"
+        pending={pending}
+        danger
+      />
+    </>
   );
 }

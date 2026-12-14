@@ -62,8 +62,6 @@ export const resellers = pgTable("resellers", {
   userId: text("user_id").unique(),
   name: text("name").notNull(),
   email: text("email").notNull().unique(),
-  apiKeyHash: text("api_key_hash").notNull().unique(),
-  apiKeyPreview: text("api_key_preview").notNull(),
   creditBalance: integer("credit_balance").notNull().default(0),
   referrerEmail: text("referrer_email"),
   active: boolean("active").notNull().default(true),

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { bindPanelSessionAction } from "@/actions/admin";
+import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { authClient } from "@/lib/auth/client";
@@ -13,6 +14,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [transitioning, setTransitioning] = useState(false);
   const isSignUp = mode === "sign-up";
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -39,7 +41,11 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
         setError(access.message ?? "This account does not have panel access.");
         return;
       }
-      router.push("/admin");
+      setTransitioning(true);
+      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        await new Promise((resolve) => setTimeout(resolve, 650));
+      }
+      router.replace("/admin");
       router.refresh();
     } catch {
       setError("Unable to reach the auth service. Try again.");
@@ -49,7 +55,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   }
 
   return (
-    <div className="w-full max-w-sm">
+    <div className="auth-form-enter w-full max-w-sm">
       <div className="mb-7">
         <h1 className="text-xl font-semibold tracking-tight text-fg">
           {isSignUp ? "Create your account" : "Welcome back"}
@@ -111,6 +117,24 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
           ← Back to home
         </Link>
       </p>
+      {transitioning ? (
+        <div className="auth-splash fixed inset-0 z-[100] grid place-items-center px-6" role="status" aria-live="polite">
+          <div className="auth-splash-grid absolute inset-0" aria-hidden="true" />
+          <div className="auth-splash-content relative flex flex-col items-center text-center">
+            <div className="auth-splash-mark grid size-16 place-items-center rounded-2xl border border-accent/30 bg-accent/10">
+              <Logo compact />
+            </div>
+            <p className="mt-7 text-[11px] font-semibold uppercase tracking-[0.2em] text-accent">Ultima Panel</p>
+            <p className="mt-2 text-xl font-semibold tracking-tight text-fg">
+              {isSignUp ? "Setting up your workspace" : "Welcome back"}
+            </p>
+            <p className="mt-1 text-sm text-muted">Opening your console…</p>
+            <div className="auth-splash-progress mt-7 h-1 w-40 overflow-hidden rounded-full bg-panel-2">
+              <span className="block h-full w-full origin-left rounded-full bg-accent" />
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

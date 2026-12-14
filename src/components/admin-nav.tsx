@@ -26,8 +26,12 @@ export function AdminNav({ variant = "sidebar", role }: { variant?: "sidebar" | 
           { href: "/admin/products", label: "Products", icon: Boxes },
           { href: "/admin/resellers", label: "Resellers", icon: Store },
           { href: "/admin/team", label: "Team", icon: CircleUserRound },
-          { href: "/admin/audit", label: "Audit log", icon: ScrollText },
-          ...(role === "owner" ? [{ href: "/admin/settings", label: "Settings", icon: Settings }] : []),
+          ...(role === "owner"
+            ? [
+                { href: "/admin/audit", label: "Audit log", icon: ScrollText },
+                { href: "/admin/settings", label: "Settings", icon: Settings },
+              ]
+            : []),
         ]),
     { href: "/admin/profile", label: "Profile", icon: CircleUserRound },
   ];
@@ -41,7 +45,7 @@ export function AdminNav({ variant = "sidebar", role }: { variant?: "sidebar" | 
             key={href}
             href={href}
             className={cn(
-              "group flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors",
+              "group flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium transition-[color,background-color,transform] duration-200 ease-out hover:-translate-y-px active:translate-y-0 active:scale-[0.99] motion-reduce:transform-none motion-reduce:transition-none",
               active ? "bg-accent/10 text-accent" : "text-muted hover:bg-panel-2 hover:text-fg",
             )}
           >

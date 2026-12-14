@@ -1,8 +1,8 @@
 import { desc, eq, sql } from "drizzle-orm";
-import { Copy, Store, Wallet } from "lucide-react";
+import { Store, Wallet } from "lucide-react";
 import { NewResellerDialog, ResellerRowActions } from "@/components/admin/reseller-actions";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { EmptyState, PageHeader, StatCard } from "@/components/ui/page";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { db } from "@/lib/db";
@@ -19,7 +19,6 @@ export default async function ResellersPage() {
       id: resellers.id,
       name: resellers.name,
       email: resellers.email,
-      apiKeyPreview: resellers.apiKeyPreview,
       creditBalance: resellers.creditBalance,
       active: resellers.active,
       createdAt: resellers.createdAt,
@@ -37,7 +36,7 @@ export default async function ResellersPage() {
     <div className="space-y-5">
       <PageHeader
         title="Resellers"
-        description="Give partners an API key and a credit balance. They mint keys without console access."
+        description="Invite partners to the panel, set their credit balance, and manage their access."
         actions={<NewResellerDialog />}
       />
 
@@ -51,14 +50,13 @@ export default async function ResellersPage() {
         {rows.length === 0 ? (
           <EmptyState
             title="No resellers yet"
-            description="Create a reseller, hand them the one-time API key, and they can generate keys with credits you control."
+            description="Create a reseller account and share the sign-in link with the invited email."
           />
         ) : (
           <Table>
             <THead>
               <TR>
                 <TH>Reseller</TH>
-                <TH>API key</TH>
                 <TH>Credits</TH>
                 <TH>Keys</TH>
                 <TH>Status</TH>
@@ -71,9 +69,6 @@ export default async function ResellersPage() {
                   <TD>
                     <p className="text-[13px] text-fg">{row.name}</p>
                     <p className="text-[11px] text-muted">{row.email}</p>
-                  </TD>
-                  <TD>
-                    <span className="mono text-[11px] text-muted">{row.apiKeyPreview}</span>
                   </TD>
                   <TD className="mono text-xs text-fg">{formatNumber(row.creditBalance)}</TD>
                   <TD className="mono text-xs text-muted">{formatNumber(row.licenseCount)}</TD>
@@ -92,27 +87,6 @@ export default async function ResellersPage() {
         )}
       </Card>
 
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>Reseller API</CardTitle>
-            <CardDescription>Bearer-authenticated, charged at the selected product price.</CardDescription>
-          </div>
-          <Copy className="size-4 text-muted" />
-        </CardHeader>
-        <CardContent>
-          <pre className="mono overflow-x-auto rounded-lg border border-line bg-ink-2 p-3 text-[11px] leading-relaxed text-fg/80">
-{`POST /api/v1/reseller/keys
-authorization: Bearer rk_xxxxxxxx
-
-{ "quantity": 10, "durationDays": 30, "productId": null }
-
-→ 201 { "ok": true, "creditBalance": 90, "keys": [...] }
-
-GET /api/v1/reseller/keys   # balance + recent keys`}
-          </pre>
-        </CardContent>
-      </Card>
     </div>
   );
 }
