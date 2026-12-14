@@ -1,0 +1,147 @@
+import { and, desc, eq, like, or, sql } from "drizzle-orm";
+import { Shield, ShieldAlert } from "lucide-react";
+import Link from "next/link";
+import { BlacklistManager } from "@/components/admin/blacklist-manager";
+import type { BlacklistEntryView } from "@/components/admin/blacklist-manager";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { PageHeader } from "@/components/ui/page";
+import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { requireAdminPage } from "@/lib/admin";
+import { db } from "@/lib/db";
+import { admins, auditLogs, blacklistEntries } from "@/lib/db/schema";
+import { formatDate } from "@/lib/utils";
+
+export const metadata = { title: "Security" };
+
+export default async function SecurityPage() {
+  const { workspaceId, email } = await requireAdminPage();
+  const ownerEmail = process.env.ADMIN_EMAILS
+    ?.split(",")
+    .map((value) => value.trim().toLowerCase())
+    .includes(email.toLowerCase());
+  const owner = ownerEmail || Boolean(await db.query.admins.findFirst({
+    where: and(eq(admins.workspaceId, workspaceId), eq(admins.email, email.toLowerCase()), eq(admins.role, "owner")),
+    columns: { id: true },
+  }));
+
+  const [entries, recentEvents] = await Promise.all([
+    db
+      .select({
+        id: blacklistEntries.id,
+        type: blacklistEntries.type,
+        targetValue: blacklistEntries.targetValue,
+        reason: blacklistEntries.reason,
+        createdBy: blacklistEntries.createdBy,
+        expiresAt: blacklistEntries.expiresAt,
+        expired: sql<boolean>`${blacklistEntries.expiresAt} IS NOT NULL AND ${blacklistEntries.expiresAt} <= NOW()`,
+      })
+      .from(blacklistEntries)
+      .where(eq(blacklistEntries.workspaceId, workspaceId))
+      .orderBy(desc(blacklistEntries.createdAt))
+      .limit(100),
+    db
+      .select({
+        id: auditLogs.id,
+        action: auditLogs.action,
+        actorLabel: auditLogs.actorLabel,
+        metadata: auditLogs.metadata,
+        ip: auditLogs.ip,
+        createdAt: auditLogs.createdAt,
+      })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.workspaceId, workspaceId),
+          or(like(auditLogs.action, "license.validate.%"), like(auditLogs.action, "blacklist.%")),
+        ),
+      )
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(30),
+  ]);
+  const entryViews: BlacklistEntryView[] = entries.map((entry) => ({
+    id: entry.id,
+    type: entry.type,
+    targetValue: entry.targetValue,
+    reason: entry.reason,
+    createdBy: entry.createdBy,
+    expiresAtLabel: entry.expiresAt ? formatDate(entry.expiresAt) : null,
+    expired: entry.expired,
+  }));
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title="Security & blacklist"
+        description="Block a device identifier or IP address from validating keys in this workspace."
+      />
+
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <Shield className="size-4 text-accent" />
+            <CardTitle>Blacklist (IP & HWID)</CardTitle>
+          </div>
+          <CardDescription>
+            Blocks apply to all products in this workspace. Device identifiers can be changed by a modified client;
+            IP blocks may affect users sharing a network.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <BlacklistManager entries={entryViews} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>Recent security activity</CardTitle>
+            <CardDescription>Rejected license validations and blacklist changes, newest first.</CardDescription>
+          </div>
+          {owner ? (
+            <Link href="/admin/audit" className="text-xs text-muted hover:text-fg">
+              Full audit log
+            </Link>
+          ) : null}
+        </CardHeader>
+        <CardContent>
+          {recentEvents.length === 0 ? (
+            <div className="flex items-center gap-2 py-2 text-xs text-muted">
+              <ShieldAlert className="size-4" />
+              No security events recorded yet.
+            </div>
+          ) : (
+            <Table className="min-w-[700px]">
+              <THead>
+                <TR>
+                  <TH>Time</TH>
+                  <TH>Event</TH>
+                  <TH>Actor</TH>
+                  <TH>IP</TH>
+                  <TH>Device HWID</TH>
+                </TR>
+              </THead>
+              <TBody>
+                {recentEvents.map((event) => (
+                  <TR key={event.id}>
+                    <TD className="text-[11px] text-muted">{formatDate(event.createdAt)}</TD>
+                    <TD>
+                      <Badge tone={event.action.includes(".blocked_") ? "danger" : "neutral"}>
+                        {event.action}
+                      </Badge>
+                    </TD>
+                    <TD className="max-w-40 truncate text-[11px] text-muted">{event.actorLabel}</TD>
+                    <TD className="mono text-[11px] text-muted">{event.ip ?? "—"}</TD>
+                    <TD className="max-w-48 truncate mono text-[11px] text-muted">
+                      {typeof event.metadata?.hwid === "string" ? event.metadata.hwid : "—"}
+                    </TD>
+                  </TR>
+                ))}
+              </TBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

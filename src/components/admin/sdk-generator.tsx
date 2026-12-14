@@ -233,12 +233,12 @@ function curlExample(endpoint: string, product: ProductOption, sdkType: SdkType)
     return `curl --fail-with-body --request POST '${endpoint}' \\
   --header 'content-type: application/x-www-form-urlencoded' \\
   --data-urlencode 'game=${product.slug.toUpperCase()}' \\
-  --data-urlencode 'user_key=ULTA-...' \\
+    --data-urlencode 'user_key=YOUR-GENERATED-LICENSE-KEY' \\
   --data-urlencode 'serial=stable-install-id'`;
   }
   return `curl --fail-with-body --request POST '${endpoint}' \\
   --header 'content-type: application/json' \\
-  --data '{"key":"ULTA-...","hwid":"stable-install-id","product":"${product.slug}"}'`;
+    --data '{"key":"YOUR-GENERATED-LICENSE-KEY","hwid":"stable-install-id","product":"${product.slug}"}'`;
 }
 
 export function SdkConsole({

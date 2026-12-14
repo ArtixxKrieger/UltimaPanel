@@ -29,6 +29,13 @@
       "when": 1797246816122,
       "tag": "0003_purple_shatterstar",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797259968423,
+      "tag": "0004_add_blacklist",
+      "breakpoints": true
     }
   ]
 }

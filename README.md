@@ -13,6 +13,7 @@ no customer login or customer dashboard: customer apps validate license keys thr
 - Single-key and owner-only bulk reset, extend, edit-duration, delete, revoke, and enable/disable actions.
 - Owner/admin referral attribution for invited admins and resellers; manual reseller credit rewards.
 - Configurable panel name, audit log, optional Discord notifications, HWID binding, and expiry on activation.
+- Workspace-wide IP and device-HWID blacklist with temporary or permanent blocks.
 - Public license validation API; resellers use the panel and have no API access.
 
 ## Setup and owner guide
@@ -41,12 +42,14 @@ optional product constraint:
 POST /api/v1/projects/{projectId}/validate
 content-type: application/json
 
-{ "key": "ULTA-7K3QM-2XZ9P-...", "hwid": "stable-install-id", "product": "optional-product-slug" }
+{ "key": "YOUR-GENERATED-LICENSE-KEY", "hwid": "stable-install-id", "product": "optional-product-slug" }
 ```
 
 Successful checks return `valid: true` and `code: "valid"`. Failure codes include `invalid_key`,
 `expired`, `disabled`, `revoked`, `product_disabled`, `product_mismatch`, `hwid_required`, and
-`hwid_mismatch`. When supplied, `product` must match the key's product slug.
+`hwid_mismatch`, `blocked_ip`, and `blocked_hwid`. When supplied, `product` must match the key's
+product slug. Replace the key placeholder with the exact key from the panel; the API accepts custom
+prefixes and does not require `ULTA`.
 The SDK generator uses product-scoped URLs so changing its product selection changes the endpoint:
 `POST /api/v1/projects/{projectId}/products/{productSlug}/validate` and, for legacy compatibility,
 `POST /api/v1/projects/{projectId}/products/{productSlug}/connect`. These routes enforce the product

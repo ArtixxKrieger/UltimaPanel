@@ -18,6 +18,8 @@ export const licenseStatus = pgEnum("license_status", ["active", "disabled", "re
 export const actorType = pgEnum("actor_type", ["admin", "system", "reseller", "user", "api"]);
 export const resellerTxType = pgEnum("reseller_tx_type", ["topup", "debit", "refund", "adjustment"]);
 export const adminRole = pgEnum("admin_role", ["owner", "admin"]);
+export const blacklistType = pgEnum("blacklist_type", ["ip", "hwid"]);
+export type BlacklistType = (typeof blacklistType.enumValues)[number];
 
 export const workspaces = pgTable(
   "workspaces",
@@ -218,6 +220,24 @@ export const webhookDeliveries = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("webhook_created_idx").on(t.createdAt)],
+);
+
+export const blacklistEntries = pgTable(
+  "blacklist_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    type: blacklistType("type").notNull(),
+    targetValue: text("target_value").notNull(),
+    reason: text("reason").notNull(),
+    createdBy: text("created_by").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("blacklist_workspace_target_idx").on(t.workspaceId, t.type, t.targetValue),
+    index("blacklist_workspace_expiry_idx").on(t.workspaceId, t.expiresAt),
+  ],
 );
 
 export const licensesRelations = relations(licenses, ({ one, many }) => ({

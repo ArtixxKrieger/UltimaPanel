@@ -137,6 +137,28 @@ that stored price once per action and fail if the balance is too low. Device res
 revoke, and delete actions are free. Charges and manual balance adjustments are recorded in the
 reseller transaction ledger.
 
+## Blocking IP addresses and devices
+
+Owners and admins can open **Security** to block an exact IP address or device HWID across every
+product in their workspace. Enter a reason and optionally set a duration in minutes; leaving the
+duration empty creates a permanent block. Timed entries stop blocking after their expiry, and
+**Unblock** removes an entry immediately. IPs must be individual IPv4 or IPv6 addresses (CIDR ranges
+are not supported).
+
+The API rejects a matching request with `blocked_ip` or `blocked_hwid` before checking or binding the
+license. The Security page shows recent validation denials and blacklist changes, not a complete log
+of every successful API request. Device IDs are client supplied and can be spoofed by a modified
+client; IP blocks can affect multiple people behind the same network or VPN.
+On Vercel, blocks use Vercel's client-IP header. If you put another proxy in front of Vercel, its
+address may be used unless your deployment has trusted-proxy support configured.
+
+This feature requires the `0004_add_blacklist` database migration. Apply pending migrations using
+the direct `DATABASE_URL_UNPOOLED` connection before deploying the updated app:
+
+```bash
+npx drizzle-kit migrate
+```
+
 ## Owner and admin referrals
 
 New admin and reseller accounts record the panel member who added them. The Team page shows
@@ -154,7 +176,7 @@ identifier to the validation endpoint:
 POST https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/validate
 content-type: application/json
 
-{"key":"ULTA-ABCDE-12345-67890-FGHIJ","hwid":"your-stable-device-id"}
+{"key":"YOUR-GENERATED-LICENSE-KEY","hwid":"your-stable-device-id"}
 ```
 
 Successful response:
@@ -165,7 +187,7 @@ Successful response:
   "code": "valid",
   "message": "License valid.",
   "license": {
-    "preview": "ULTA-ABCDE…FGHIJ",
+    "preview": "CUSTOM-ABCDE…FGHIJ",
     "product": "Pro Suite",
     "planDays": 30,
     "expiresAt": "2027-01-13T07:53:22.563Z",
@@ -178,8 +200,9 @@ Copy the exact endpoint shown in **Settings → Your validation endpoint** or ge
 **SDK & API**. Choose an active product and SDK type; the generated endpoint changes with the product
 and is scoped to it on the server. A key generated for another product will fail validation before
 activation or device binding. The general workspace endpoint above remains available for integrations
-that send a product slug in the JSON body. The
-`YOUR-PROJECT-ID` value is a public workspace identifier, not a secret or an authorization token.
+that send a product slug in the JSON body. The key prefix is not fixed: replace the example placeholder
+with the exact key generated in the panel. The `YOUR-PROJECT-ID` value is a public workspace identifier,
+not a secret or an authorization token.
 Validation queries are still scoped to the matching workspace. The legacy `/api/v1/validate`
 endpoint remains available only for data in the migrated default workspace.
 For a client app, store the full URL as `NEXT_PUBLIC_LICENSE_API` (or your app's equivalent) and

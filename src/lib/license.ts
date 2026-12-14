@@ -1,6 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { after } from "next/server";
 import { logAudit } from "@/lib/audit";
+import { findActiveBlacklistEntry } from "@/lib/blacklist";
 import { db } from "@/lib/db";
 import { activations, licenses, type Product } from "@/lib/db/schema";
 import { notifyDiscord } from "@/lib/discord";
@@ -84,7 +85,9 @@ export type ValidationCode =
   | "product_disabled"
   | "product_mismatch"
   | "hwid_required"
-  | "hwid_mismatch";
+  | "hwid_mismatch"
+  | "blocked_ip"
+  | "blocked_hwid";
 
 export type ValidationResponse = {
   valid: boolean;
@@ -118,20 +121,23 @@ const MESSAGES: Record<ValidationCode, string> = {
   product_mismatch: "This key does not belong to the selected product.",
   hwid_required: "This license requires a hardware ID.",
   hwid_mismatch: "Hardware ID does not match this license.",
+  blocked_ip: "This IP address is blocked.",
+  blocked_hwid: "This device is blocked.",
 };
 
 async function reject(
   code: ValidationCode,
   args: ValidateArgs,
-  licenseId?: string,
+  targetId?: string,
+  targetType = "license",
 ): Promise<ValidationResponse> {
   await logAudit({
     workspaceId: args.workspaceId,
     actorType: "api",
     actorLabel: "license-api",
     action: `license.validate.${code}`,
-    targetType: "license",
-    targetId: licenseId ?? null,
+    targetType,
+    targetId: targetId ?? null,
     metadata: { hwid: args.hwid ?? null },
     ip: args.ip ?? null,
   });
@@ -141,6 +147,12 @@ async function reject(
 export async function validateLicense(args: ValidateArgs): Promise<ValidationResponse> {
   const trimmedKey = args.key?.trim();
   if (!trimmedKey) return { valid: false, code: "invalid_key", message: "License key is required." };
+
+  const blockedEntry = await findActiveBlacklistEntry(args);
+  if (blockedEntry) {
+    const code = blockedEntry.type === "ip" ? "blocked_ip" : "blocked_hwid";
+    return await reject(code, args, blockedEntry.id, "blacklist_entry");
+  }
 
   const license = await db.query.licenses.findFirst({
     where: and(eq(licenses.keyHash, hashKey(trimmedKey)), eq(licenses.workspaceId, args.workspaceId)),

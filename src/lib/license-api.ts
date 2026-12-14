@@ -30,13 +30,13 @@ export function docsResponse(endpoint: string, productSlug?: string) {
       endpoint,
       method: "POST",
       body: {
-        key: "ULTA-XXXXX-XXXXX-XXXXX-XXXXX",
+        key: "YOUR-GENERATED-LICENSE-KEY",
         hwid: "stable install identifier",
         product: productSlug ?? "optional product slug",
       },
       response: {
         valid: "boolean",
-        code: "valid | invalid_key | expired | disabled | revoked | product_disabled | product_mismatch | hwid_required | hwid_mismatch",
+        code: "valid | invalid_key | expired | disabled | revoked | product_disabled | product_mismatch | hwid_required | hwid_mismatch | blocked_ip | blocked_hwid",
         message: "human readable",
         license: "{ preview, product, planDays, expiresAt, hwidLocked }",
       },

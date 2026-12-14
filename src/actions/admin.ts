@@ -14,10 +14,12 @@ import {
 } from "@/lib/admin";
 import { auth, getSessionUser } from "@/lib/auth/server";
 import { logAudit } from "@/lib/audit";
+import { normalizeBlacklistTarget } from "@/lib/blacklist";
 import { db } from "@/lib/db";
 import {
   admins,
   appSettings,
+  blacklistEntries,
   licenses,
   panelSessions,
   products,
@@ -930,6 +932,117 @@ export async function bulkLicenseCommand(input: {
     revalidatePath("/admin/licenses");
     revalidatePath("/admin");
     return { ok: true, message: `${affected.length} key${affected.length === 1 ? "" : "s"} updated.` };
+  } catch (error) {
+    return { ok: false, message: errorMessage(error) };
+  }
+}
+
+const blacklistSchema = z.object({
+  type: z.enum(["ip", "hwid"]),
+  targetValue: z.string().trim().min(1).max(200),
+  reason: z.string().trim().min(1).max(200),
+  durationMinutes: z.preprocess(
+    (value) => (value === null || value === "" ? null : Number(value)),
+    z.number().int().min(1).max(52_560_000).nullable(),
+  ),
+});
+
+export async function addBlacklistEntryAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  try {
+    const admin = await requireAdmin();
+    const durationValue = String(formData.get("durationMinutes") ?? "").trim();
+    const parsed = blacklistSchema.safeParse({
+      type: formData.get("type"),
+      targetValue: formData.get("targetValue"),
+      reason: formData.get("reason"),
+      durationMinutes: durationValue || null,
+    });
+    if (!parsed.success) {
+      return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid blacklist entry." };
+    }
+
+    const targetValue = normalizeBlacklistTarget(parsed.data.type, parsed.data.targetValue);
+    if (!targetValue) {
+      return {
+        ok: false,
+        message: parsed.data.type === "ip"
+          ? "Enter a valid IPv4 or IPv6 address."
+          : "Enter a valid device identifier without control characters.",
+      };
+    }
+
+    const now = new Date();
+    const expiresAt = parsed.data.durationMinutes === null
+      ? null
+      : new Date(now.getTime() + parsed.data.durationMinutes * 60_000);
+    await db
+      .insert(blacklistEntries)
+      .values({
+        workspaceId: admin.workspaceId,
+        type: parsed.data.type,
+        targetValue,
+        reason: parsed.data.reason,
+        createdBy: admin.email,
+        expiresAt,
+        createdAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [blacklistEntries.workspaceId, blacklistEntries.type, blacklistEntries.targetValue],
+        set: {
+          reason: parsed.data.reason,
+          createdBy: admin.email,
+          expiresAt,
+          createdAt: now,
+        },
+      });
+
+    await logAudit({
+      workspaceId: admin.workspaceId,
+      actorType: "admin",
+      actorId: admin.id,
+      actorLabel: admin.email,
+      action: "blacklist.block.saved",
+      targetType: "blacklist_entry",
+      targetId: targetValue,
+      metadata: { type: parsed.data.type, reason: parsed.data.reason, expiresAt: expiresAt?.toISOString() ?? null },
+    });
+    revalidatePath("/admin/security");
+    revalidatePath("/admin/audit");
+    return { ok: true, message: "Block saved." };
+  } catch (error) {
+    return { ok: false, message: errorMessage(error) };
+  }
+}
+
+export async function removeBlacklistEntryAction(id: string): Promise<ActionResult> {
+  try {
+    const admin = await requireAdmin();
+    if (!z.string().uuid().safeParse(id).success) return { ok: false, message: "Invalid blacklist entry." };
+
+    const entry = await db.query.blacklistEntries.findFirst({
+      where: and(eq(blacklistEntries.id, id), eq(blacklistEntries.workspaceId, admin.workspaceId)),
+      columns: { type: true, targetValue: true, reason: true },
+    });
+    if (!entry) return { ok: false, message: "Blacklist entry not found." };
+
+    const [removed] = await db
+      .delete(blacklistEntries)
+      .where(and(eq(blacklistEntries.id, id), eq(blacklistEntries.workspaceId, admin.workspaceId)))
+      .returning({ id: blacklistEntries.id });
+    if (!removed) return { ok: false, message: "Blacklist entry not found." };
+    await logAudit({
+      workspaceId: admin.workspaceId,
+      actorType: "admin",
+      actorId: admin.id,
+      actorLabel: admin.email,
+      action: "blacklist.block.removed",
+      targetType: "blacklist_entry",
+      targetId: entry.targetValue,
+      metadata: { type: entry.type, reason: entry.reason },
+    });
+    revalidatePath("/admin/security");
+    revalidatePath("/admin/audit");
+    return { ok: true, message: "Block removed." };
   } catch (error) {
     return { ok: false, message: errorMessage(error) };
   }

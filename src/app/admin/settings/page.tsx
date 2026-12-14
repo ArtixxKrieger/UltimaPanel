@@ -97,7 +97,7 @@ export default async function SettingsPage() {
 {`# Validate (public, rate limited)
 curl -X POST ${validationEndpoint} \\
   -H 'content-type: application/json' \\
-  -d '{"key":"ULTA-...","hwid":"abc123"}'`}
+  -d '{"key":"YOUR-GENERATED-LICENSE-KEY","hwid":"abc123"}'`}
           </pre>
         </CardContent>
       </Card>

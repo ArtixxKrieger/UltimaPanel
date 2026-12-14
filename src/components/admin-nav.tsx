@@ -7,6 +7,7 @@ import {
   KeyRound,
   CircleUserRound,
   ScrollText,
+  Shield,
   Settings,
   Store,
 } from "lucide-react";
@@ -28,6 +29,7 @@ export function AdminNav({ variant = "sidebar", role }: { variant?: "sidebar" | 
           { href: "/admin/sdk", label: "SDK & API", icon: Code2 },
           { href: "/admin/resellers", label: "Resellers", icon: Store },
           { href: "/admin/team", label: "Team", icon: CircleUserRound },
+          { href: "/admin/security", label: "Security", icon: Shield },
           ...(role === "owner"
             ? [
                 { href: "/admin/audit", label: "Audit log", icon: ScrollText },
