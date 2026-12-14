@@ -24,7 +24,7 @@ export function ClaimAdmin() {
   return (
     <Button onClick={claim} disabled={pending} size="lg">
       {pending ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
-      {pending ? "Claiming…" : "Claim owner access"}
+      {pending ? "Creating…" : "Create owner workspace"}
     </Button>
   );
 }

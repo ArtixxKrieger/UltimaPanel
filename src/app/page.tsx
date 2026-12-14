@@ -57,8 +57,8 @@ export default function Home() {
             </h1>
             <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-muted">
               Ultima is the panel behind your app&apos;s license keys: bulk generation, hardware binding,
-              start-on-activation expiry, reseller credits, and a single validation endpoint. Keys are hashed and
-              encrypted — never stored in plaintext.
+              start-on-activation expiry, reseller credits, and an isolated validation endpoint for each owner
+              workspace. Keys are hashed and encrypted — never stored in plaintext.
             </p>
             <div className="mt-7 flex flex-wrap items-center gap-3">
               <Link
@@ -71,7 +71,7 @@ export default function Home() {
             </div>
             <dl className="mt-9 grid max-w-md grid-cols-3 gap-4 border-t border-line-soft pt-5">
               <Stat value="0" label="plaintext keys stored" />
-              <Stat value="1" label="endpoint to validate" />
+              <Stat value="1" label="endpoint per workspace" />
               <Stat value="500" label="keys per batch" />
             </dl>
           </div>
@@ -141,10 +141,10 @@ export default function Home() {
               <span className="size-2 rounded-full bg-[#3a3f46]" />
               <span className="size-2 rounded-full bg-[#3a3f46]" />
               <span className="size-2 rounded-full bg-[#3a3f46]" />
-              <span className="mono ml-2 text-[10px] text-muted">POST /api/v1/validate</span>
+              <span className="mono ml-2 text-[10px] text-muted">POST /api/v1/projects/&lt;id&gt;/validate</span>
             </div>
             <pre className="mono overflow-x-auto p-4 text-[11px] leading-[1.7] text-fg/80">
-{`curl -X POST https://<app>/api/v1/validate \\
+{`curl -X POST https://<app>/api/v1/projects/<projectId>/validate \\
   -H 'content-type: application/json' \\
   -d '{
         "key": "ULTA-7K3QM-2XZ9P-...",
@@ -175,8 +175,8 @@ export default function Home() {
                 Let partners sell. Keep the switchboard.
               </h2>
               <p className="mt-3 text-[14px] leading-relaxed text-muted">
-                Give partners a login and credits. They generate keys in their own workspace, while every key remains
-                attributed to them and visible in your audit log.
+                Give partners a login and credits. They generate keys inside your workspace with access limited to
+                their own keys, while every issue remains attributed to them.
               </p>
               <div className="mt-6 flex flex-wrap gap-2 text-[11px] text-muted">
                 <Pill icon={<Store className="size-3" />}>Email-based access</Pill>

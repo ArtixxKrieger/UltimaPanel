@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { auditLogs } from "@/lib/db/schema";
 
 type AuditInput = {
+  workspaceId: string;
   actorType: "admin" | "system" | "reseller" | "user" | "api";
   actorId?: string | null;
   actorLabel: string;
@@ -16,6 +17,7 @@ type AuditInput = {
 export async function logAudit(input: AuditInput): Promise<void> {
   try {
     await db.insert(auditLogs).values({
+      workspaceId: input.workspaceId,
       actorType: input.actorType,
       actorId: input.actorId ?? null,
       actorLabel: input.actorLabel,

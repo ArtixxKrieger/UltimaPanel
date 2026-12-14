@@ -19,10 +19,23 @@ export const actorType = pgEnum("actor_type", ["admin", "system", "reseller", "u
 export const resellerTxType = pgEnum("reseller_tx_type", ["topup", "debit", "refund", "adjustment"]);
 export const adminRole = pgEnum("admin_role", ["owner", "admin"]);
 
+export const workspaces = pgTable(
+  "workspaces",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    publicId: uuid("public_id").notNull().defaultRandom().unique(),
+    name: text("name").notNull().default("Ultima"),
+    isDefault: boolean("is_default").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("workspaces_default_idx").on(t.isDefault).where(sql`${t.isDefault} = true`)],
+);
+
 export const products = pgTable("products", {
   id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
-  slug: text("slug").notNull().unique(),
+  slug: text("slug").notNull(),
   description: text("description"),
   active: boolean("active").notNull().default(true),
   hwidLock: boolean("hwid_lock").notNull().default(true),
@@ -30,19 +43,24 @@ export const products = pgTable("products", {
   keyPriceCredits: integer("key_price_credits").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (t) => [uniqueIndex("products_workspace_slug_idx").on(t.workspaceId, t.slug)]);
 
 export const admins = pgTable(
   "admins",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     userId: text("user_id").unique(),
+    workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
     email: text("email").notNull().unique(),
     role: adminRole("role").notNull().default("admin"),
     referrerEmail: text("referrer_email"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("admins_single_owner_idx").on(t.role).where(sql`${t.role} = 'owner'`)],
+  (t) => [
+    uniqueIndex("admins_single_owner_idx")
+      .on(t.workspaceId, t.role)
+      .where(sql`${t.role} = 'owner'`),
+  ],
 );
 
 export const appUsers = pgTable(
@@ -60,6 +78,7 @@ export const appUsers = pgTable(
 export const resellers = pgTable("resellers", {
   id: uuid("id").primaryKey().defaultRandom(),
   userId: text("user_id").unique(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
   email: text("email").notNull().unique(),
   creditBalance: integer("credit_balance").notNull().default(0),
@@ -73,6 +92,7 @@ export const licenses = pgTable(
   "licenses",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
     productId: uuid("product_id").references(() => products.id, { onDelete: "set null" }),
     keyHash: text("key_hash").notNull().unique(),
     keyCipher: text("key_cipher").notNull(),
@@ -126,6 +146,7 @@ export const resellerTransactions = pgTable(
   "reseller_transactions",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
     resellerId: uuid("reseller_id")
       .notNull()
       .references(() => resellers.id, { onDelete: "cascade" }),
@@ -144,6 +165,7 @@ export const auditLogs = pgTable(
   "audit_logs",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
     actorType: actorType("actor_type").notNull(),
     actorId: text("actor_id"),
     actorLabel: text("actor_label").notNull(),
@@ -157,11 +179,16 @@ export const auditLogs = pgTable(
   (t) => [index("audit_created_idx").on(t.createdAt), index("audit_action_idx").on(t.action)],
 );
 
-export const appSettings = pgTable("app_settings", {
-  key: text("key").primaryKey(),
-  value: jsonb("value").$type<unknown>().notNull(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const appSettings = pgTable(
+  "app_settings",
+  {
+    workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    value: jsonb("value").$type<unknown>().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.key] })],
+);
 
 export const rateLimits = pgTable(
   "rate_limits",
@@ -183,6 +210,7 @@ export const webhookDeliveries = pgTable(
   "webhook_deliveries",
   {
     id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
     event: text("event").notNull(),
     ok: boolean("ok").notNull(),
     statusCode: integer("status_code"),
@@ -208,4 +236,5 @@ export type Reseller = typeof resellers.$inferSelect;
 export type AuditLog = typeof auditLogs.$inferSelect;
 export type LicenseStatus = (typeof licenseStatus.enumValues)[number];
 
+export const DEFAULT_WORKSPACE_ID = "00000000-0000-0000-0000-000000000001";
 export const DEFAULT_PRODUCT_SLUG = "default";

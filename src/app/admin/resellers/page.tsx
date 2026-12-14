@@ -1,4 +1,4 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { Store, Wallet } from "lucide-react";
 import { NewResellerDialog, ResellerRowActions } from "@/components/admin/reseller-actions";
 import { Badge } from "@/components/ui/badge";
@@ -13,7 +13,7 @@ import { formatNumber } from "@/lib/utils";
 export const metadata = { title: "Resellers" };
 
 export default async function ResellersPage() {
-  await requireAdminPage();
+  const { workspaceId } = await requireAdminPage();
   const rows = await db
     .select({
       id: resellers.id,
@@ -25,7 +25,11 @@ export default async function ResellersPage() {
       licenseCount: sql<number>`count(${licenses.id})::int`,
     })
     .from(resellers)
-    .leftJoin(licenses, eq(licenses.resellerId, resellers.id))
+    .leftJoin(
+      licenses,
+      and(eq(licenses.resellerId, resellers.id), eq(licenses.workspaceId, workspaceId)),
+    )
+    .where(eq(resellers.workspaceId, workspaceId))
     .groupBy(resellers.id)
     .orderBy(desc(resellers.createdAt));
 

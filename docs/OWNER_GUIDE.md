@@ -19,11 +19,12 @@ server talks to the database. Client apps must never connect to Neon Postgres di
 | --- | --- |
 | Owner | Full access, adds admins, manages team, products, key batches, panel name, settings, and all reseller balances. Owner-only bulk key operations. |
 | Admin | Manages products and prices, all licenses (including key reveal), reseller accounts, and balances. Admins cannot manage admins, change panel settings, run bulk license operations, or view the audit log. |
-| Reseller | Uses a restricted workspace to generate, reveal, and manage only their own keys. Resellers have no API access and cannot see other resellers' data. |
+| Reseller | Works inside the inviting owner's workspace to generate, reveal, and manage only their own keys. Resellers have no API access and cannot see other resellers' data. |
 
-New signups do not receive panel access automatically. The first account can claim owner access
-when no owner exists. After that, an owner adds admins and an admin or owner creates reseller
-accounts. The invited person signs up with the exact email address on the invitation/account.
+Each new, uninvited signup creates an isolated owner workspace. If an owner or admin has invited
+that email as an admin or reseller, signing in with that exact email joins the inviting owner's
+workspace instead. An account can belong to one panel workspace; a reseller cannot use another
+owner's products or keys.
 Invitations are recorded in the panel but are not emailed automatically; share the sign-in URL and
 email address with the person yourself.
 
@@ -77,20 +78,22 @@ npm run dev
 ```
 
 When upgrading an existing deployment, apply pending migrations against the same Neon branch before
-using the updated app. The new reseller migration drops obsolete bearer API credential columns;
-reseller balances and license records are preserved.
+using the updated app. The workspace migration (`0003_purple_shatterstar`) creates the default
+workspace and backfills existing admins, products, licenses, settings, audit entries, resellers,
+transactions, and webhook records into it. Existing license and reseller data is preserved.
 
-Open `http://localhost:3000/auth/sign-up` and create the intended first account. Open
-`http://localhost:3000/admin` and claim owner access if the setup screen offers it.
+Open `http://localhost:3000/auth/sign-up` and create an account. A new account gets its own owner
+workspace; invited accounts join the workspace that invited them.
 
-If the database already contains rows in `admins`, inspect them before claiming:
+If the database already contains rows in `admins`, inspect them before changing the owner account:
 
 ```sql
 SELECT email, role, created_at FROM admins ORDER BY created_at;
 ```
 
-Only remove a row after verifying it is a stale test account and not an intended owner. The first
-owner must be the only owner. Never run a broad delete against a database containing real accounts.
+Only remove a row after verifying it is a stale test account and not an intended owner. Each
+workspace has one owner; different owners have separate workspaces. Never run a broad delete against
+a database containing real accounts.
 
 ### 4. Add team members
 
@@ -99,8 +102,8 @@ owner must be the only owner. Never run a broad delete against a database contai
 - **Admin or owner:** open **Resellers → New reseller**, enter the reseller's name, email, and
   starting credits.
 - **Reseller:** signs up or signs in with the email on the reseller record. They land in their
-  restricted workspace and can use their balance to issue and manage only their own keys. Reseller
-  access is tied to the exact invited email.
+  inviting owner's workspace and can use their balance to issue and manage only their own keys.
+  Reseller access is tied to the exact invited email.
 
 Removing a panel member removes their panel role/access. It does not delete the identity from Neon
 Auth; that identity can no longer access the panel unless invited again.
@@ -148,7 +151,7 @@ use Neon Auth or the database credentials. It sends a license key and a stable p
 identifier to the validation endpoint:
 
 ```http
-POST https://YOUR-APP-DOMAIN/api/v1/validate
+POST https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/validate
 content-type: application/json
 
 {"key":"ULTA-ABCDE-12345-67890-FGHIJ","hwid":"your-stable-device-id"}
@@ -171,6 +174,13 @@ Successful response:
 }
 ```
 
+Copy the exact endpoint shown in **Settings → Your validation endpoint** for your workspace. The
+`YOUR-PROJECT-ID` value is a public workspace identifier, not a secret or an authorization token.
+Validation queries are still scoped to the matching workspace. The legacy `/api/v1/validate`
+endpoint remains available only for data in the migrated default workspace.
+For a client app, store the full URL as `NEXT_PUBLIC_LICENSE_API` (or your app's equivalent) and
+send requests directly to it; do not append another `/api/v1/validate` path.
+
 Invalid, expired, disabled, revoked, product-disabled, missing-HWID, and HWID-mismatch responses
 have `valid: false` and a machine-readable `code`. Treat every response other than
 `{ "valid": true, "code": "valid" }` as a failed check. The endpoint is rate-limited to 60
@@ -182,7 +192,7 @@ requests/minute per IP and 20/minute per key.
 type Validation = { valid: boolean; code: string; message: string };
 
 export async function validateLicense(key: string, hwid: string): Promise<Validation> {
-  const response = await fetch(`${process.env.NEXT_PUBLIC_LICENSE_API}/api/v1/validate`, {
+  const response = await fetch(process.env.NEXT_PUBLIC_LICENSE_API!, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ key, hwid }),
@@ -200,7 +210,7 @@ using System.Net.Http.Json;
 
 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
 var response = await http.PostAsJsonAsync(
-    "https://YOUR-APP-DOMAIN/api/v1/validate",
+    "https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/validate",
     new { key = licenseKey, hwid = stableInstallId });
 response.EnsureSuccessStatusCode();
 var result = await response.Content.ReadFromJsonAsync<ValidationResult>();
@@ -216,7 +226,7 @@ public sealed record ValidationResult(bool valid, string code, string message);
 import requests
 
 response = requests.post(
-    "https://YOUR-APP-DOMAIN/api/v1/validate",
+    "https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/validate",
     json={"key": license_key, "hwid": stable_install_id},
     timeout=8,
 )
@@ -239,7 +249,7 @@ if (!curl) throw std::runtime_error("Could not initialize libcurl");
 
 struct curl_slist* headers = nullptr;
 headers = curl_slist_append(headers, "content-type: application/json");
-curl_easy_setopt(curl, CURLOPT_URL, "https://YOUR-APP-DOMAIN/api/v1/validate");
+curl_easy_setopt(curl, CURLOPT_URL, "https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/validate");
 curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
 curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.c_str());
 curl_easy_setopt(curl, CURLOPT_TIMEOUT, 8L);
@@ -274,7 +284,7 @@ from reverse engineering by itself.
 ### Test with curl
 
 ```bash
-curl -sS -X POST "https://YOUR-APP-DOMAIN/api/v1/validate" \
+curl -sS -X POST "https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/validate" \
   -H "content-type: application/json" \
   -d '{"key":"PASTE-A-KEY-HERE","hwid":"test-install-001"}'
 ```
@@ -308,10 +318,10 @@ validation still works.
 
 ## Troubleshooting
 
-- **Sign-in succeeds but panel access is denied:** the owner must add that email as an admin or
-  reseller; verify spelling and account type.
-- **Cannot claim owner:** inspect `admins` as described above; a stale test admin row can block the
-  first claim.
+- **Invited user cannot access the panel:** verify the invitation email exactly matches the account
+  email and that the reseller is active.
+- **Workspace migration error:** apply pending Drizzle migrations to the intended Neon branch, then
+  retry sign-in.
 - **Auth reports an invalid domain:** add the exact app origin, including `https://`, to Neon Auth
   trusted domains.
 - **Reseller cannot sign in:** verify an active reseller record exists for the exact email and the

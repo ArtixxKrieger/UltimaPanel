@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { after } from "next/server";
 import { logAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
@@ -15,6 +15,7 @@ export type IssuedKey = {
 };
 
 export type IssueInput = {
+  workspaceId: string;
   productId: string | null;
   quantity: number;
   /** 0 means lifetime */
@@ -51,6 +52,7 @@ export async function issueLicenses(input: IssueInput): Promise<IssuedKey[]> {
     .insert(licenses)
     .values(
       generated.map(({ key, keyHash }) => ({
+        workspaceId: input.workspaceId,
         productId: input.productId,
         keyHash,
         keyCipher: encryptSecret(key),
@@ -97,6 +99,7 @@ export type ValidationResponse = {
 };
 
 type ValidateArgs = {
+  workspaceId: string;
   key: string;
   hwid?: string | null;
   ip?: string | null;
@@ -120,6 +123,7 @@ async function reject(
   licenseId?: string,
 ): Promise<ValidationResponse> {
   await logAudit({
+    workspaceId: args.workspaceId,
     actorType: "api",
     actorLabel: "license-api",
     action: `license.validate.${code}`,
@@ -136,7 +140,7 @@ export async function validateLicense(args: ValidateArgs): Promise<ValidationRes
   if (!trimmedKey) return { valid: false, code: "invalid_key", message: "License key is required." };
 
   const license = await db.query.licenses.findFirst({
-    where: eq(licenses.keyHash, hashKey(trimmedKey)),
+    where: and(eq(licenses.keyHash, hashKey(trimmedKey)), eq(licenses.workspaceId, args.workspaceId)),
     with: { product: true },
   });
 
@@ -196,6 +200,7 @@ export async function validateLicense(args: ValidateArgs): Promise<ValidationRes
       });
 
       await logAudit({
+        workspaceId: args.workspaceId,
         actorType: "api",
         actorLabel: "license-api",
         action: "license.activated",
@@ -206,6 +211,7 @@ export async function validateLicense(args: ValidateArgs): Promise<ValidationRes
       });
       after(() =>
         notifyDiscord({
+          workspaceId: args.workspaceId,
           event: "license.activated",
           title: "License activated",
           description: `${license.keyPreview} bound to a new device.`,
@@ -232,9 +238,9 @@ export async function validateLicense(args: ValidateArgs): Promise<ValidationRes
   };
 }
 
-export async function findLicenseByKey(rawKey: string) {
+export async function findLicenseByKey(rawKey: string, workspaceId: string) {
   return db.query.licenses.findFirst({
-    where: eq(licenses.keyHash, hashKey(rawKey.trim())),
+    where: and(eq(licenses.keyHash, hashKey(rawKey.trim())), eq(licenses.workspaceId, workspaceId)),
     with: { product: true },
   });
 }

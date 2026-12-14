@@ -1,10 +1,11 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { appSettings, webhookDeliveries } from "@/lib/db/schema";
+import { appSettings, DEFAULT_WORKSPACE_ID, webhookDeliveries } from "@/lib/db/schema";
 
 export const WEBHOOK_SETTING_KEY = "discord_webhook_url";
 
 export type DiscordEmbed = {
+  workspaceId: string;
   event: string;
   title: string;
   description?: string;
@@ -12,10 +13,10 @@ export type DiscordEmbed = {
   fields?: { name: string; value: string; inline?: boolean }[];
 };
 
-export async function getWebhookUrl(): Promise<string | null> {
+export async function getWebhookUrl(workspaceId: string): Promise<string | null> {
   try {
     const row = await db.query.appSettings.findFirst({
-      where: eq(appSettings.key, WEBHOOK_SETTING_KEY),
+      where: and(eq(appSettings.workspaceId, workspaceId), eq(appSettings.key, WEBHOOK_SETTING_KEY)),
     });
     if (typeof row?.value === "string" && row.value.trim()) {
       return row.value.trim();
@@ -23,12 +24,12 @@ export async function getWebhookUrl(): Promise<string | null> {
   } catch (error) {
     console.error("[discord] failed to read webhook setting", error);
   }
-  return process.env.DISCORD_WEBHOOK_URL?.trim() || null;
+  return workspaceId === DEFAULT_WORKSPACE_ID ? process.env.DISCORD_WEBHOOK_URL?.trim() || null : null;
 }
 
 /** Fire a Discord webhook notification. Never throws; records delivery outcome. */
 export async function notifyDiscord(embed: DiscordEmbed): Promise<void> {
-  const url = await getWebhookUrl();
+  const url = await getWebhookUrl(embed.workspaceId);
   if (!url) return;
 
   let ok = false;
@@ -62,7 +63,13 @@ export async function notifyDiscord(embed: DiscordEmbed): Promise<void> {
   }
 
   try {
-    await db.insert(webhookDeliveries).values({ event: embed.event, ok, statusCode, error: message });
+    await db.insert(webhookDeliveries).values({
+      workspaceId: embed.workspaceId,
+      event: embed.event,
+      ok,
+      statusCode,
+      error: message,
+    });
   } catch (error) {
     console.error("[discord] failed to record delivery", error);
   }

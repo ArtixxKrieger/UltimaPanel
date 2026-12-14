@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { CheckCircle2, ShieldCheck, XCircle } from "lucide-react";
 import { WebhookForm } from "@/components/admin/webhook-form";
 import { PanelNameForm } from "@/components/admin/panel-name-form";
@@ -6,25 +6,30 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page";
 import { db } from "@/lib/db";
-import { appSettings, webhookDeliveries } from "@/lib/db/schema";
-import { requireAdminPage, requireOwnerPage } from "@/lib/admin";
+import { appSettings, webhookDeliveries, workspaces } from "@/lib/db/schema";
+import { requireOwnerPage } from "@/lib/admin";
 import { WEBHOOK_SETTING_KEY } from "@/lib/discord";
 import { formatDate } from "@/lib/utils";
 
 export const metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
-  await requireAdminPage();
-  await requireOwnerPage();
-  const [setting, nameSetting, deliveries] = await Promise.all([
-    db.query.appSettings.findFirst({ where: eq(appSettings.key, WEBHOOK_SETTING_KEY) }),
-    db.query.appSettings.findFirst({ where: eq(appSettings.key, "panel_name") }),
-    db.select().from(webhookDeliveries).orderBy(desc(webhookDeliveries.createdAt)).limit(8),
+  const { workspaceId } = await requireOwnerPage();
+  const [setting, nameSetting, deliveries, workspace] = await Promise.all([
+    db.query.appSettings.findFirst({ where: and(eq(appSettings.workspaceId, workspaceId), eq(appSettings.key, WEBHOOK_SETTING_KEY)) }),
+    db.query.appSettings.findFirst({ where: and(eq(appSettings.workspaceId, workspaceId), eq(appSettings.key, "panel_name")) }),
+    db.select().from(webhookDeliveries)
+      .where(eq(webhookDeliveries.workspaceId, workspaceId))
+      .orderBy(desc(webhookDeliveries.createdAt))
+      .limit(8),
+    db.query.workspaces.findFirst({ where: eq(workspaces.id, workspaceId) }),
   ]);
+  if (!workspace) throw new Error("Workspace not found.");
 
   const currentUrl = typeof setting?.value === "string" ? setting.value : "";
   const panelName = typeof nameSetting?.value === "string" ? nameSetting.value : "Ultima Panel";
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "https://your-app.vercel.app";
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL ?? "https://your-app.vercel.app").replace(/\/$/, "");
+  const validationEndpoint = `${appUrl}/api/v1/projects/${workspace.publicId}/validate`;
 
   return (
     <div className="space-y-5">
@@ -87,20 +92,16 @@ export default async function SettingsPage() {
         <Card>
           <CardHeader>
             <div>
-              <CardTitle>Deployment</CardTitle>
-              <CardDescription>Vercel + Neon connection details.</CardDescription>
+              <CardTitle>Your validation endpoint</CardTitle>
+              <CardDescription>Use this project-specific URL in the apps connected to this workspace.</CardDescription>
             </div>
           </CardHeader>
-          <CardContent className="space-y-3">
-            <EnvRow name="DATABASE_URL" hint="Neon pooled connection string" />
-            <EnvRow name="NEON_AUTH_BASE_URL" hint="Managed Better Auth branch URL" />
-            <EnvRow name="NEON_AUTH_COOKIE_SECRET" hint="32+ chars, openssl rand -base64 32" />
-            <EnvRow name="KEY_ENCRYPTION_SECRET" hint="AES-256-GCM secret for keys at rest" />
-            <EnvRow name="ADMIN_EMAILS" hint="Optional owner allowlist (comma-separated)" />
-            <p className="mono pt-1 text-[11px] text-muted">APP: {appUrl}</p>
+          <CardContent>
+            <code className="mono block break-all rounded-lg border border-line bg-ink-2 p-3 text-[11px] text-fg">
+              {validationEndpoint}
+            </code>
           </CardContent>
         </Card>
-
         <Card>
           <CardHeader>
             <div>
@@ -139,27 +140,18 @@ export default async function SettingsPage() {
         <CardHeader>
           <div>
             <CardTitle>API reference</CardTitle>
-            <CardDescription>Customer apps use the public license-validation endpoint.</CardDescription>
+            <CardDescription>Client apps use this workspace-specific license-validation endpoint.</CardDescription>
           </div>
         </CardHeader>
         <CardContent>
           <pre className="mono overflow-x-auto rounded-lg border border-line bg-ink-2 p-3 text-[11px] leading-relaxed text-fg/80">
 {`# Validate (public, rate limited)
-curl -X POST ${appUrl}/api/v1/validate \\
+curl -X POST ${validationEndpoint} \\
   -H 'content-type: application/json' \\
   -d '{"key":"ULTA-...","hwid":"abc123"}'`}
           </pre>
         </CardContent>
       </Card>
-    </div>
-  );
-}
-
-function EnvRow({ name, hint }: { name: string; hint: string }) {
-  return (
-    <div className="flex items-start justify-between gap-3 rounded-md border border-line-soft bg-ink-2 px-2.5 py-2">
-      <code className="mono text-[11px] text-fg">{name}</code>
-      <span className="text-right text-[10px] text-muted">{hint}</span>
     </div>
   );
 }

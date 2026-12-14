@@ -1,4 +1,4 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { ArrowUpRight, Boxes, KeyRound, Radar, Store, Wallet } from "lucide-react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
@@ -7,17 +7,17 @@ import { PageHeader, StatCard } from "@/components/ui/page";
 import { GenerateKeysDialog } from "@/components/admin/generate-keys-dialog";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { db } from "@/lib/db";
-import { auditLogs, licenses, products as productsTable, resellers } from "@/lib/db/schema";
-import { getPanelRole } from "@/lib/admin";
-import { getSessionUser } from "@/lib/auth/server";
+import { auditLogs, licenses, products as productsTable, resellers, workspaces } from "@/lib/db/schema";
+import { requirePanelAccess } from "@/lib/admin";
 import { formatNumber, statusTone, timeAgo } from "@/lib/utils";
 
 export const metadata = { title: "Overview" };
 
 export default async function AdminOverviewPage() {
-  const user = await getSessionUser();
-  const role = await getPanelRole(user);
-  if (role === "reseller" && user) return <ResellerOverview userId={user.id} email={user.email} />;
+  const { user, role, workspaceId } = await requirePanelAccess();
+  if (role === "reseller") return <ResellerOverview userId={user.id} email={user.email} workspaceId={workspaceId} />;
+  const workspace = await db.query.workspaces.findFirst({ where: eq(workspaces.id, workspaceId) });
+  if (!workspace) throw new Error("Workspace not found.");
 
   const now = new Date();
   const weekAhead = new Date(now.getTime() + 7 * 86_400_000);
@@ -33,22 +33,26 @@ export default async function AdminOverviewPage() {
         checkedToday: sql<number>`(count(*) filter (where ${licenses.lastValidatedAt} >= ${startOfDay}))::int`,
         createdToday: sql<number>`(count(*) filter (where ${licenses.createdAt} >= ${startOfDay}))::int`,
       })
-      .from(licenses),
+      .from(licenses)
+      .where(eq(licenses.workspaceId, workspaceId)),
     db
       .select({
         total: sql<number>`count(*)::int`,
         active: sql<number>`(count(*) filter (where ${resellers.active}))::int`,
       })
-      .from(resellers),
+      .from(resellers)
+      .where(eq(resellers.workspaceId, workspaceId)),
     db
       .select({
         total: sql<number>`count(*)::int`,
         active: sql<number>`(count(*) filter (where ${productsTable.active}))::int`,
       })
-      .from(productsTable),
+      .from(productsTable)
+      .where(eq(productsTable.workspaceId, workspaceId)),
   ]);
 
   const recentLicenses = await db.query.licenses.findMany({
+    where: eq(licenses.workspaceId, workspaceId),
     with: { product: { columns: { name: true } } },
     orderBy: [desc(licenses.createdAt)],
     limit: 6,
@@ -65,6 +69,7 @@ export default async function AdminOverviewPage() {
             createdAt: auditLogs.createdAt,
           })
           .from(auditLogs)
+          .where(eq(auditLogs.workspaceId, workspaceId))
           .orderBy(desc(auditLogs.createdAt))
           .limit(8)
       : [];
@@ -76,7 +81,11 @@ export default async function AdminOverviewPage() {
       count: sql<number>`count(${licenses.id})::int`,
     })
     .from(productsTable)
-    .leftJoin(licenses, eq(licenses.productId, productsTable.id))
+    .leftJoin(
+      licenses,
+      and(eq(licenses.productId, productsTable.id), eq(licenses.workspaceId, workspaceId)),
+    )
+    .where(eq(productsTable.workspaceId, workspaceId))
     .groupBy(productsTable.id, productsTable.name)
     .orderBy(desc(sql`count(${licenses.id})`))
     .limit(5);
@@ -146,7 +155,7 @@ export default async function AdminOverviewPage() {
                 </li>
                 <li className="flex gap-3">
                   <span className="mono grid size-5 shrink-0 place-items-center rounded bg-panel-2 text-[10px] text-fg">3</span>
-                  Call <code className="mono text-fg">POST /api/v1/validate</code> from your app with the key and HWID.
+                  Call your project&apos;s validation endpoint from the app with the key and HWID.
                 </li>
               </ol>
               <div className="mt-5 flex flex-wrap gap-2">
@@ -159,9 +168,9 @@ export default async function AdminOverviewPage() {
               </div>
             </div>
             <div className="rounded-xl border border-line-soft bg-ink-2 p-4">
-              <p className="text-[11px] uppercase tracking-wider text-muted">Validate endpoint</p>
+              <p className="text-[11px] uppercase tracking-wider text-muted">Your project endpoint</p>
               <pre className="mono mt-2 overflow-x-auto text-[11px] leading-relaxed text-fg/80">
-{`POST /api/v1/validate
+{`POST /api/v1/projects/${workspace.publicId}/validate
 content-type: application/json
 
 {
@@ -295,9 +304,9 @@ content-type: application/json
   );
 }
 
-async function ResellerOverview({ userId, email }: { userId: string; email: string }) {
+async function ResellerOverview({ userId, email, workspaceId }: { userId: string; email: string; workspaceId: string }) {
   const reseller = await db.query.resellers.findFirst({
-    where: eq(resellers.userId, userId),
+    where: and(eq(resellers.userId, userId), eq(resellers.workspaceId, workspaceId)),
     columns: { id: true, name: true, creditBalance: true },
   });
   if (!reseller) return null;
@@ -306,7 +315,7 @@ async function ResellerOverview({ userId, email }: { userId: string; email: stri
     db
       .select({ id: productsTable.id, name: productsTable.name, defaultDurationDays: productsTable.defaultDurationDays })
       .from(productsTable)
-      .where(eq(productsTable.active, true))
+      .where(and(eq(productsTable.active, true), eq(productsTable.workspaceId, workspaceId)))
       .orderBy(productsTable.name),
     db
       .select({
@@ -314,9 +323,9 @@ async function ResellerOverview({ userId, email }: { userId: string; email: stri
         active: sql<number>`(count(*) filter (where ${licenses.status} = 'active'))::int`,
       })
       .from(licenses)
-      .where(eq(licenses.resellerId, reseller.id)),
+      .where(and(eq(licenses.resellerId, reseller.id), eq(licenses.workspaceId, workspaceId))),
     db.query.licenses.findMany({
-      where: eq(licenses.resellerId, reseller.id),
+      where: and(eq(licenses.resellerId, reseller.id), eq(licenses.workspaceId, workspaceId)),
       with: { product: { columns: { name: true } } },
       orderBy: [desc(licenses.createdAt)],
       limit: 6,

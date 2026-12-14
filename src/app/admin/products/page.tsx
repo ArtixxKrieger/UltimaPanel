@@ -12,7 +12,7 @@ import { formatNumber } from "@/lib/utils";
 export const metadata = { title: "Products" };
 
 export default async function ProductsPage() {
-  await requireAdminPage();
+  const { workspaceId } = await requireAdminPage();
   const rows = await db
     .select({
       id: products.id,
@@ -27,7 +27,11 @@ export default async function ProductsPage() {
       activeLicenses: sql<number>`(count(${licenses.id}) filter (where ${licenses.status} = 'active'))::int`,
     })
     .from(products)
-    .leftJoin(licenses, sql`${licenses.productId} = ${products.id}`)
+    .leftJoin(
+      licenses,
+      sql`${licenses.productId} = ${products.id} and ${licenses.workspaceId} = ${workspaceId}`,
+    )
+    .where(sql`${products.workspaceId} = ${workspaceId}`)
     .groupBy(products.id)
     .orderBy(desc(products.createdAt));
 

@@ -11,8 +11,7 @@ import { Input, Select } from "@/components/ui/input";
 import { EmptyState, PageHeader } from "@/components/ui/page";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { db } from "@/lib/db";
-import { getPanelRole } from "@/lib/admin";
-import { getSessionUser } from "@/lib/auth/server";
+import { requirePanelAccess } from "@/lib/admin";
 import { licenses, products, resellers } from "@/lib/db/schema";
 import { hashKey } from "@/lib/keys";
 import { formatDay, formatNumber, statusTone, timeAgo } from "@/lib/utils";
@@ -25,19 +24,17 @@ type SearchParams = { q?: string; status?: string; product?: string; page?: stri
 
 export default async function LicensesPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
-  const user = await getSessionUser();
-  const role = await getPanelRole(user);
-  if (!user || !role) redirect("/auth/sign-in");
+  const { user, role, workspaceId } = await requirePanelAccess();
   const q = params.q?.trim() ?? "";
   const status = params.status ?? "all";
   const productId = params.product ?? "all";
   const page = Math.max(1, Number(params.page ?? 1) || 1);
   const now = new Date();
 
-  const conditions: SQL[] = [];
+  const conditions: SQL[] = [eq(licenses.workspaceId, workspaceId)];
   if (role === "reseller") {
     const reseller = await db.query.resellers.findFirst({
-      where: eq(resellers.userId, user.id),
+      where: and(eq(resellers.userId, user.id), eq(resellers.workspaceId, workspaceId)),
       columns: { id: true },
     });
     if (!reseller) redirect("/admin");
@@ -80,6 +77,7 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
     db
       .select({ id: products.id, name: products.name, defaultDurationDays: products.defaultDurationDays })
       .from(products)
+      .where(eq(products.workspaceId, workspaceId))
       .orderBy(products.name),
   ]);
 

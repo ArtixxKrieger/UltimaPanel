@@ -1,4 +1,4 @@
-import { and, desc, ilike, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
 import { Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -13,11 +13,11 @@ import { formatDate } from "@/lib/utils";
 export const metadata = { title: "Audit log" };
 
 export default async function AuditPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  await requireOwnerPage();
+  const { workspaceId } = await requireOwnerPage();
   const { q } = await searchParams;
   const search = q?.trim();
 
-  const conditions: SQL[] = [];
+  const conditions: SQL[] = [eq(auditLogs.workspaceId, workspaceId)];
   if (search) {
     const clause = or(
       ilike(auditLogs.action, `%${search}%`),
@@ -34,7 +34,8 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
     .orderBy(desc(auditLogs.createdAt))
     .limit(150);
 
-  const [countRow] = await db.select({ count: sql<number>`count(*)::int` }).from(auditLogs);
+  const [countRow] = await db.select({ count: sql<number>`count(*)::int` }).from(auditLogs)
+    .where(eq(auditLogs.workspaceId, workspaceId));
 
   return (
     <div className="space-y-5">

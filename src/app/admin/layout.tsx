@@ -1,15 +1,15 @@
-import { ShieldAlert, ShieldCheck } from "lucide-react";
+import { and, eq } from "drizzle-orm";
+import { ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AdminNav } from "@/components/admin-nav";
 import { ClaimAdmin } from "@/components/claim-admin";
 import { Logo } from "@/components/logo";
 import { SignOutButton } from "@/components/sign-out-button";
-import { adminExists, getPanelRole, requirePanelAccess } from "@/lib/admin";
+import { getPanelMembership, requirePanelAccess } from "@/lib/admin";
 import { getSessionUser } from "@/lib/auth/server";
 import { db } from "@/lib/db";
 import { appSettings } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
 
@@ -17,38 +17,21 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   const user = await getSessionUser();
   if (!user) redirect("/auth/sign-in");
 
-  const role = await getPanelRole(user);
-  if (!role) {
-    const hasOwner = (await adminExists()) || Boolean(process.env.ADMIN_EMAILS?.trim());
+  const membership = await getPanelMembership(user);
+  if (!membership) {
     return (
       <div className="grid min-h-dvh place-items-center px-6">
         <div className="w-full max-w-md rounded-xl border border-line bg-panel p-6 text-center">
-          {hasOwner ? (
-            <>
-              <span className="mx-auto grid size-11 place-items-center rounded-full border border-danger/25 bg-danger/10 text-danger">
-                <ShieldAlert className="size-5" />
-              </span>
-              <h1 className="mt-4 text-base font-semibold text-fg">Admin access required</h1>
-              <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
-                You are signed in as <span className="text-fg">{user.email}</span>, which is not an owner. Ask an
-                existing owner to add you, or set <code className="mono text-[11px] text-accent">ADMIN_EMAILS</code>.
-              </p>
-            </>
-          ) : (
-            <>
-              <span className="mx-auto grid size-11 place-items-center rounded-full border border-accent/25 bg-accent/10 text-accent">
-                <ShieldCheck className="size-5" />
-              </span>
-              <h1 className="mt-4 text-base font-semibold text-fg">Set up the owner account</h1>
-              <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
-                No owner exists yet. Claim access for <span className="text-fg">{user.email}</span> to open the admin
-                console. This can only be done once.
-              </p>
-              <div className="mt-5 flex justify-center">
-                <ClaimAdmin />
-              </div>
-            </>
-          )}
+          <span className="mx-auto grid size-11 place-items-center rounded-full border border-accent/25 bg-accent/10 text-accent">
+            <ShieldCheck className="size-5" />
+          </span>
+          <h1 className="mt-4 text-base font-semibold text-fg">Create your owner workspace</h1>
+          <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
+            This account has no panel access yet. Create a separate workspace, or sign out and use an invited team email.
+          </p>
+          <div className="mt-5 flex justify-center">
+            <ClaimAdmin />
+          </div>
           <div className="mt-6 flex items-center justify-center gap-3 border-t border-line-soft pt-4">
             <SignOutButton />
           </div>
@@ -57,8 +40,10 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
     );
   }
 
-  await requirePanelAccess();
-  const nameSetting = await db.query.appSettings.findFirst({ where: eq(appSettings.key, "panel_name") });
+  const { role, workspaceId } = await requirePanelAccess();
+  const nameSetting = await db.query.appSettings.findFirst({
+    where: and(eq(appSettings.workspaceId, workspaceId), eq(appSettings.key, "panel_name")),
+  });
   const panelName = typeof nameSetting?.value === "string" ? nameSetting.value : "Ultima";
 
   return (

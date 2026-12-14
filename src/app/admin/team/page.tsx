@@ -1,12 +1,11 @@
-import { desc } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { AdminInviteForm, RemovePanelUserButton } from "@/components/admin/team-actions";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState, PageHeader } from "@/components/ui/page";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { getPanelRole } from "@/lib/admin";
-import { getSessionUser } from "@/lib/auth/server";
+import { requirePanelAccess } from "@/lib/admin";
 import { db } from "@/lib/db";
 import { admins, resellers } from "@/lib/db/schema";
 import { formatDay } from "@/lib/utils";
@@ -14,13 +13,12 @@ import { formatDay } from "@/lib/utils";
 export const metadata = { title: "Team" };
 
 export default async function TeamPage() {
-  const user = await getSessionUser();
-  const role = await getPanelRole(user);
-  if (!user || !role || role === "reseller") redirect("/admin");
+  const { role, workspaceId } = await requirePanelAccess();
+  if (role === "reseller") redirect("/admin");
 
   const [adminRows, resellerRows] = await Promise.all([
-    db.select().from(admins).orderBy(desc(admins.createdAt)),
-    db.select().from(resellers).orderBy(desc(resellers.createdAt)),
+    db.select().from(admins).where(eq(admins.workspaceId, workspaceId)).orderBy(desc(admins.createdAt)),
+    db.select().from(resellers).where(eq(resellers.workspaceId, workspaceId)).orderBy(desc(resellers.createdAt)),
   ]);
   const ownerEmail = adminRows.find((row) => row.role === "owner")?.email;
   const adminEmails = new Set(adminRows.filter((row) => row.role === "admin").map((row) => row.email));

@@ -1,10 +1,13 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { auth, getSessionUser, type SessionUser } from "@/lib/auth/server";
 import { db } from "@/lib/db";
-import { admins, panelSessions, resellers } from "@/lib/db/schema";
+import { admins, panelSessions, resellers, workspaces, DEFAULT_WORKSPACE_ID } from "@/lib/db/schema";
 
 export type PanelRole = "owner" | "admin" | "reseller";
+export type PanelMembership = { role: PanelRole; workspaceId: string };
+export type PanelContext = PanelMembership & { user: SessionUser };
+export type WorkspaceSessionUser = SessionUser & { workspaceId: string };
 
 function envAdmins(): string[] {
   return (process.env.ADMIN_EMAILS ?? "")
@@ -18,62 +21,138 @@ export function isAdminEmail(email: string | null | undefined): boolean {
   return envAdmins().includes(email.toLowerCase());
 }
 
-export async function adminExists(): Promise<boolean> {
-  const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(admins);
-  return (row?.count ?? 0) > 0;
-}
-
-export async function isAdmin(user: SessionUser | null): Promise<boolean> {
-  if (!user) return false;
-  const role = await getPanelRole(user);
-  return role === "owner" || role === "admin";
-}
-
-export async function getPanelRole(user: SessionUser | null): Promise<PanelRole | null> {
+export async function getPanelMembership(user: SessionUser | null): Promise<PanelMembership | null> {
   if (!user) return null;
-  if (isAdminEmail(user.email)) return "owner";
+
+  if (isAdminEmail(user.email)) {
+    return { role: "owner", workspaceId: DEFAULT_WORKSPACE_ID };
+  }
 
   let admin = await db.query.admins.findFirst({
     where: eq(admins.userId, user.id),
-    columns: { role: true, email: true, userId: true },
+    columns: { role: true, email: true, userId: true, workspaceId: true },
   });
   if (!admin) {
     admin = await db.query.admins.findFirst({
       where: eq(admins.email, user.email.toLowerCase()),
-      columns: { role: true, email: true, userId: true },
+      columns: { role: true, email: true, userId: true, workspaceId: true },
     });
     if (admin && !admin.userId) {
-      await db.update(admins).set({ userId: user.id }).where(eq(admins.email, admin.email));
+      await db
+        .update(admins)
+        .set({ userId: user.id })
+        .where(and(eq(admins.email, admin.email), isNull(admins.userId)));
     } else if (admin?.userId && admin.userId !== user.id) {
       admin = undefined;
     }
   }
-  if (admin) return admin.role;
+  if (admin) return { role: admin.role, workspaceId: admin.workspaceId };
 
   let reseller = await db.query.resellers.findFirst({
     where: eq(resellers.userId, user.id),
-    columns: { id: true, email: true, active: true, userId: true },
+    columns: { id: true, email: true, active: true, userId: true, workspaceId: true },
   });
   if (!reseller) {
     reseller = await db.query.resellers.findFirst({
       where: eq(resellers.email, user.email.toLowerCase()),
-      columns: { id: true, email: true, active: true, userId: true },
+      columns: { id: true, email: true, active: true, userId: true, workspaceId: true },
     });
     if (reseller && !reseller.userId) {
-      await db.update(resellers).set({ userId: user.id }).where(eq(resellers.id, reseller.id));
+      await db
+        .update(resellers)
+        .set({ userId: user.id })
+        .where(and(eq(resellers.id, reseller.id), isNull(resellers.userId)));
     } else if (reseller?.userId && reseller.userId !== user.id) {
       reseller = undefined;
     }
   }
-  return reseller?.active ? "reseller" : null;
+  return reseller?.active ? { role: "reseller", workspaceId: reseller.workspaceId } : null;
 }
 
-export async function requirePanelAccess(): Promise<{ user: SessionUser; role: PanelRole }> {
+export async function createOwnerWorkspace(user: SessionUser): Promise<PanelMembership> {
+  const existing = await getPanelMembership(user);
+  if (existing) return existing;
+
+  const reservedAdmin = await db.query.admins.findFirst({
+    where: eq(admins.email, user.email.toLowerCase()),
+    columns: { id: true },
+  });
+  const reservedReseller = await db.query.resellers.findFirst({
+    where: eq(resellers.email, user.email.toLowerCase()),
+    columns: { id: true },
+  });
+  if (reservedAdmin || reservedReseller) {
+    throw new AuthError("This email is already assigned to another panel account.", 403);
+  }
+
+  const defaultWorkspace = await db.query.workspaces.findFirst({
+    where: eq(workspaces.id, DEFAULT_WORKSPACE_ID),
+    columns: { id: true },
+  });
+  if (!defaultWorkspace) throw new Error("Workspace migration has not been applied.");
+
+  const existingOwner = await db.query.admins.findFirst({
+    where: and(eq(admins.workspaceId, DEFAULT_WORKSPACE_ID), eq(admins.role, "owner")),
+    columns: { id: true },
+  });
+  if (!existingOwner && envAdmins().length === 0) {
+    const [claimed] = await db
+      .insert(admins)
+      .values({
+        userId: user.id,
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        email: user.email.toLowerCase(),
+        role: "owner",
+      })
+      .onConflictDoNothing()
+      .returning({ workspaceId: admins.workspaceId });
+    if (claimed) return { role: "owner", workspaceId: claimed.workspaceId };
+
+    const racedMembership = await getPanelMembership(user);
+    if (racedMembership) return racedMembership;
+  }
+
+  const [workspace] = await db
+    .insert(workspaces)
+    .values({ name: `${user.name?.trim() || "Owner"} Workspace` })
+    .returning({ id: workspaces.id });
+  if (!workspace) throw new Error("Could not create workspace.");
+
+  try {
+    const [owner] = await db
+      .insert(admins)
+      .values({
+        userId: user.id,
+        workspaceId: workspace.id,
+        email: user.email.toLowerCase(),
+        role: "owner",
+      })
+      .returning({ workspaceId: admins.workspaceId });
+    if (!owner) throw new Error("Could not create workspace owner.");
+    return { role: "owner", workspaceId: owner.workspaceId };
+  } catch (error) {
+    await db.delete(workspaces).where(eq(workspaces.id, workspace.id));
+    const racedMembership = await getPanelMembership(user);
+    if (racedMembership) return racedMembership;
+    throw error;
+  }
+}
+
+export async function getPanelRole(user: SessionUser | null): Promise<PanelRole | null> {
+  return (await getPanelMembership(user))?.role ?? null;
+}
+
+export async function isAdmin(user: SessionUser | null): Promise<boolean> {
+  const role = await getPanelRole(user);
+  return role === "owner" || role === "admin";
+}
+
+export async function requirePanelAccess(): Promise<PanelContext> {
   const user = await getSessionUser();
   if (!user) throw new AuthError("Sign in required", 401);
 
-  const role = await getPanelRole(user);
-  if (!role) throw new AuthError("Panel access required. Ask the owner for an invitation.", 403);
+  const membership = await getPanelMembership(user);
+  if (!membership) throw new AuthError("Panel access required. Create a workspace or ask for an invitation.", 403);
 
   const { data } = await auth.getSession();
   const sessionId = data?.session?.id;
@@ -89,7 +168,7 @@ export async function requirePanelAccess(): Promise<{ user: SessionUser; role: P
     throw new AuthError("You were signed out because this account is active on another device.", 401);
   }
 
-  return { user, role };
+  return { user, ...membership };
 }
 
 export class AuthError extends Error {
@@ -101,32 +180,26 @@ export class AuthError extends Error {
   }
 }
 
-export async function requireAdmin(): Promise<SessionUser> {
-  const { user, role } = await requirePanelAccess();
+export async function requireAdmin(): Promise<WorkspaceSessionUser> {
+  const { user, role, workspaceId } = await requirePanelAccess();
   if (role === "reseller") throw new AuthError("Admin access required", 403);
-  return user;
+  return { ...user, workspaceId };
 }
 
-export async function requireOwner(): Promise<SessionUser> {
-  const { user, role } = await requirePanelAccess();
+export async function requireOwner(): Promise<WorkspaceSessionUser> {
+  const { user, role, workspaceId } = await requirePanelAccess();
   if (role !== "owner") throw new AuthError("Owner access required", 403);
-  return user;
+  return { ...user, workspaceId };
 }
 
-export async function requireAdminPage(): Promise<SessionUser> {
-  const { user, role } = await requirePanelAccess();
+export async function requireAdminPage(): Promise<WorkspaceSessionUser> {
+  const { user, role, workspaceId } = await requirePanelAccess();
   if (role === "reseller") redirect("/admin");
-  return user;
+  return { ...user, workspaceId };
 }
 
-export async function requireOwnerPage(): Promise<SessionUser> {
-  const { user, role } = await requirePanelAccess();
+export async function requireOwnerPage(): Promise<WorkspaceSessionUser> {
+  const { user, role, workspaceId } = await requirePanelAccess();
   if (role !== "owner") redirect("/admin");
-  return user;
-}
-
-export async function requireUser(): Promise<SessionUser> {
-  const user = await getSessionUser();
-  if (!user) throw new AuthError("Sign in required", 401);
-  return user;
+  return { ...user, workspaceId };
 }

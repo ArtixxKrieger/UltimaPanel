@@ -7,6 +7,7 @@ no customer login or customer dashboard: customer apps validate license keys thr
 ## Features
 
 - Owner/admin/reseller access with email-based account invitations and one active panel session per account.
+- Separate owner workspaces with isolated products, licenses, settings, audit history, and project-specific validation URLs.
 - Product and reseller management, balances, and per-product reseller key pricing.
 - Random or custom key generation, bulk CSV export, reveal-on-demand, and encrypted key recovery.
 - Single-key and owner-only bulk reset, extend, edit-duration, delete, revoke, and enable/disable actions.
@@ -33,8 +34,11 @@ encryption secrets on the server; never bundle them into a client app.
 
 ## Validation API
 
+Each workspace has its own public project identifier. Copy the full URL from **Settings → Your
+validation endpoint**; do not use the legacy route for a newly created workspace.
+
 ```http
-POST /api/v1/validate
+POST /api/v1/projects/{projectId}/validate
 content-type: application/json
 
 { "key": "ULTA-7K3QM-2XZ9P-...", "hwid": "stable-install-id" }
@@ -42,6 +46,7 @@ content-type: application/json
 
 Successful checks return `valid: true` and `code: "valid"`. Failure codes include `invalid_key`,
 `expired`, `disabled`, `revoked`, `product_disabled`, `hwid_required`, and `hwid_mismatch`.
+The compatibility route `POST /api/v1/validate` is restricted to the migrated default workspace.
 
 ## Reseller credits
 

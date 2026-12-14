@@ -5,10 +5,9 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
 import {
-  adminExists,
   AuthError,
-  getPanelRole,
-  isAdmin,
+  createOwnerWorkspace,
+  getPanelMembership,
   requireAdmin,
   requireOwner,
   requirePanelAccess,
@@ -53,7 +52,7 @@ const generateSchema = z.object({
 
 export async function generateKeysAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   try {
-    const { user, role } = await requirePanelAccess();
+    const { user, role, workspaceId } = await requirePanelAccess();
     const parsed = generateSchema.safeParse({
       productId: formData.get("productId"),
       quantity: formData.get("quantity"),
@@ -78,7 +77,7 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
     let resellerId: string | null = null;
     if (productId) {
       const product = await db.query.products.findFirst({
-        where: eq(products.id, productId),
+        where: and(eq(products.id, productId), eq(products.workspaceId, workspaceId)),
         columns: { id: true, name: true, keyPriceCredits: true, active: true },
       });
       if (!product) return { ok: false, message: "Product not found." };
@@ -91,7 +90,7 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
     let debitedBalance: number | null = null;
     if (role === "reseller") {
       const reseller = await db.query.resellers.findFirst({
-        where: eq(resellers.userId, user.id),
+        where: and(eq(resellers.userId, user.id), eq(resellers.workspaceId, workspaceId)),
         columns: { id: true, creditBalance: true, name: true, active: true },
       });
       if (!reseller?.active) return { ok: false, message: "Reseller account is inactive." };
@@ -99,7 +98,14 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
       const [debited] = await db
         .update(resellers)
         .set({ creditBalance: sql`${resellers.creditBalance} - ${totalCost}`, updatedAt: new Date() })
-        .where(and(eq(resellers.id, reseller.id), gte(resellers.creditBalance, totalCost)))
+        .where(
+          and(
+            eq(resellers.id, reseller.id),
+            eq(resellers.workspaceId, workspaceId),
+            eq(resellers.active, true),
+            gte(resellers.creditBalance, totalCost),
+          ),
+        )
         .returning({ creditBalance: resellers.creditBalance });
       if (!debited) return { ok: false, message: "Insufficient credits for this batch." };
       debitedBalance = debited.creditBalance;
@@ -109,6 +115,7 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
     let resellerTransactionId: string | null = null;
     try {
       keys = await issueLicenses({
+        workspaceId,
         productId,
         quantity,
         customKeys,
@@ -123,6 +130,7 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
         const [transaction] = await db
           .insert(resellerTransactions)
           .values({
+            workspaceId,
             resellerId,
             type: "debit",
             amount: -totalCost,
@@ -136,6 +144,7 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
       }
 
       await logAudit({
+        workspaceId,
         actorType: role === "reseller" ? "reseller" : "admin",
         actorId: user.id,
         actorLabel: user.email,
@@ -150,24 +159,30 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
       });
     } catch (error) {
       if (keys.length) {
-        await db.delete(licenses).where(inArray(licenses.id, keys.map((key) => key.id)));
+        await db
+          .delete(licenses)
+          .where(and(inArray(licenses.id, keys.map((key) => key.id)), eq(licenses.workspaceId, workspaceId)));
       }
       if (resellerId && debitedBalance !== null) {
         if (resellerTransactionId) {
           await db
             .delete(resellerTransactions)
-            .where(eq(resellerTransactions.id, resellerTransactionId));
+            .where(and(
+              eq(resellerTransactions.id, resellerTransactionId),
+              eq(resellerTransactions.workspaceId, workspaceId),
+            ));
         }
         await db
           .update(resellers)
           .set({ creditBalance: sql`${resellers.creditBalance} + ${totalCost}`, updatedAt: new Date() })
-          .where(eq(resellers.id, resellerId));
+          .where(and(eq(resellers.id, resellerId), eq(resellers.workspaceId, workspaceId)));
       }
       throw error;
     }
 
     after(() =>
       notifyDiscord({
+        workspaceId,
         event: "licenses.generated",
         title: `${keys.length} license${keys.length === 1 ? "" : "s"} generated`,
         description: `${user.email} created keys (${parsed.data.durationDays === 0 ? "lifetime" : `${parsed.data.durationDays}d`}).`,
@@ -203,9 +218,9 @@ export async function licenseCommand(input: {
   days?: number;
 }): Promise<ActionResult> {
   try {
-    const { user, role } = await requirePanelAccess();
+    const { user, role, workspaceId } = await requirePanelAccess();
     const license = await db.query.licenses.findFirst({
-      where: eq(licenses.id, input.licenseId),
+      where: and(eq(licenses.id, input.licenseId), eq(licenses.workspaceId, workspaceId)),
       columns: {
         id: true,
         keyPreview: true,
@@ -222,7 +237,7 @@ export async function licenseCommand(input: {
     let resellerAccount: { id: string; active: boolean } | undefined;
     if (role === "reseller") {
       resellerAccount = await db.query.resellers.findFirst({
-        where: eq(resellers.userId, user.id),
+        where: and(eq(resellers.userId, user.id), eq(resellers.workspaceId, workspaceId)),
         columns: { id: true, active: true },
       });
       if (!resellerAccount?.active || resellerAccount.id !== license.resellerId) {
@@ -256,13 +271,16 @@ export async function licenseCommand(input: {
         WITH locked_license AS MATERIALIZED (
           SELECT id, duration_days
           FROM licenses
-          WHERE id = ${license.id} AND reseller_id = ${resellerAccount.id}
+          WHERE id = ${license.id}
+            AND workspace_id = ${workspaceId}
+            AND reseller_id = ${resellerAccount.id}
           FOR UPDATE
         ),
         debited AS (
           UPDATE resellers
           SET credit_balance = credit_balance - ${charge}, updated_at = ${now}
           WHERE id = ${resellerAccount.id}
+            AND workspace_id = ${workspaceId}
             AND active = true
             AND credit_balance >= ${charge}
             AND EXISTS (
@@ -286,14 +304,16 @@ export async function licenseCommand(input: {
             },
             updated_at = ${now}
           FROM debited, locked_license
-          WHERE licenses.id = locked_license.id AND licenses.reseller_id = debited.id
+          WHERE licenses.id = locked_license.id
+            AND licenses.workspace_id = ${workspaceId}
+            AND licenses.reseller_id = debited.id
           RETURNING licenses.id
         ),
         ledger AS (
           INSERT INTO reseller_transactions (
-            reseller_id, type, amount, balance_after, reason, license_id, created_by
+            workspace_id, reseller_id, type, amount, balance_after, reason, license_id, created_by
           )
-          SELECT debited.id, 'debit'::reseller_tx_type, -${charge}, debited.credit_balance, ${reason}, ${license.id}, ${user.email}
+          SELECT ${workspaceId}, debited.id, 'debit'::reseller_tx_type, -${charge}, debited.credit_balance, ${reason}, ${license.id}, ${user.email}
           FROM debited
           INNER JOIN changed ON true
           RETURNING id
@@ -315,16 +335,25 @@ export async function licenseCommand(input: {
     } else {
       switch (input.intent) {
         case "disable":
-          await db.update(licenses).set({ status: "disabled", updatedAt: now }).where(eq(licenses.id, license.id));
+          await db
+            .update(licenses)
+            .set({ status: "disabled", updatedAt: now })
+            .where(and(eq(licenses.id, license.id), eq(licenses.workspaceId, workspaceId)));
           message = "License disabled.";
           break;
         case "enable":
           if (license.status === "revoked") return { ok: false, message: "Revoked licenses cannot be enabled." };
-          await db.update(licenses).set({ status: "active", updatedAt: now }).where(eq(licenses.id, license.id));
+          await db
+            .update(licenses)
+            .set({ status: "active", updatedAt: now })
+            .where(and(eq(licenses.id, license.id), eq(licenses.workspaceId, workspaceId)));
           message = "License enabled.";
           break;
         case "revoke":
-          await db.update(licenses).set({ status: "revoked", updatedAt: now }).where(eq(licenses.id, license.id));
+          await db
+            .update(licenses)
+            .set({ status: "revoked", updatedAt: now })
+            .where(and(eq(licenses.id, license.id), eq(licenses.workspaceId, workspaceId)));
           message = "License revoked.";
           break;
         case "reset_hwid":
@@ -337,7 +366,7 @@ export async function licenseCommand(input: {
               lastHwidResetAt: now,
               updatedAt: now,
             })
-            .where(eq(licenses.id, license.id));
+            .where(and(eq(licenses.id, license.id), eq(licenses.workspaceId, workspaceId)));
           message = "HWID reset. The next validation binds a new device.";
           break;
         case "extend": {
@@ -349,12 +378,12 @@ export async function licenseCommand(input: {
             await db
               .update(licenses)
               .set({ expiresAt: addDays(license.expiresAt, days), updatedAt: now })
-              .where(eq(licenses.id, license.id));
+              .where(and(eq(licenses.id, license.id), eq(licenses.workspaceId, workspaceId)));
           } else {
             await db
               .update(licenses)
               .set({ durationDays: license.durationDays + days, updatedAt: now })
-              .where(eq(licenses.id, license.id));
+              .where(and(eq(licenses.id, license.id), eq(licenses.workspaceId, workspaceId)));
           }
           message = `Added ${days} day${days === 1 ? "" : "s"}.`;
           break;
@@ -368,12 +397,12 @@ export async function licenseCommand(input: {
               expiresAt: license.expiresAt && days > 0 ? addDays(new Date(), days) : null,
               updatedAt: now,
             })
-            .where(eq(licenses.id, license.id));
+            .where(and(eq(licenses.id, license.id), eq(licenses.workspaceId, workspaceId)));
           message = days === 0 ? "License changed to lifetime." : `License duration changed to ${days} days.`;
           break;
         }
         case "delete":
-          await db.delete(licenses).where(eq(licenses.id, license.id));
+          await db.delete(licenses).where(and(eq(licenses.id, license.id), eq(licenses.workspaceId, workspaceId)));
           message = "License deleted.";
           break;
         default:
@@ -382,6 +411,7 @@ export async function licenseCommand(input: {
     }
 
     await logAudit({
+      workspaceId,
       actorType: role === "reseller" ? "reseller" : "admin",
       actorId: user.id,
       actorLabel: user.email,
@@ -393,6 +423,7 @@ export async function licenseCommand(input: {
     if (input.intent === "revoke") {
       after(() =>
         notifyDiscord({
+          workspaceId,
           event: "license.revoked",
           title: "License revoked",
           description: `${license.keyPreview} was revoked by ${user.email}.`,
@@ -451,11 +482,15 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
           active: parsed.data.active,
           updatedAt: new Date(),
         })
-        .where(eq(products.id, parsed.data.id));
+        .where(and(eq(products.id, parsed.data.id), eq(products.workspaceId, admin.workspaceId)));
     } else {
-      const existing = await db.query.products.findFirst({ where: eq(products.slug, slug), columns: { id: true } });
+      const existing = await db.query.products.findFirst({
+        where: and(eq(products.workspaceId, admin.workspaceId), eq(products.slug, slug)),
+        columns: { id: true },
+      });
       if (existing) return { ok: false, message: "A product with that slug already exists." };
       await db.insert(products).values({
+        workspaceId: admin.workspaceId,
         name: parsed.data.name,
         slug,
         description: parsed.data.description ?? null,
@@ -467,6 +502,7 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
     }
 
     await logAudit({
+      workspaceId: admin.workspaceId,
       actorType: "admin",
       actorId: admin.id,
       actorLabel: admin.email,
@@ -487,8 +523,12 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
 export async function toggleProductAction(id: string, active: boolean): Promise<ActionResult> {
   try {
     const admin = await requireAdmin();
-    await db.update(products).set({ active, updatedAt: new Date() }).where(eq(products.id, id));
+    await db
+      .update(products)
+      .set({ active, updatedAt: new Date() })
+      .where(and(eq(products.id, id), eq(products.workspaceId, admin.workspaceId)));
     await logAudit({
+      workspaceId: admin.workspaceId,
       actorType: "admin",
       actorId: admin.id,
       actorLabel: admin.email,
@@ -528,6 +568,7 @@ export async function createResellerAction(_prev: ActionResult, formData: FormDa
     const [created] = await db
       .insert(resellers)
       .values({
+        workspaceId: admin.workspaceId,
         name: parsed.data.name,
         email,
         creditBalance: parsed.data.credits,
@@ -537,6 +578,7 @@ export async function createResellerAction(_prev: ActionResult, formData: FormDa
 
     if (parsed.data.credits > 0 && created) {
       await db.insert(resellerTransactions).values({
+        workspaceId: admin.workspaceId,
         resellerId: created.id,
         type: "topup",
         amount: parsed.data.credits,
@@ -547,6 +589,7 @@ export async function createResellerAction(_prev: ActionResult, formData: FormDa
     }
 
     await logAudit({
+      workspaceId: admin.workspaceId,
       actorType: "admin",
       actorId: admin.id,
       actorLabel: admin.email,
@@ -574,7 +617,7 @@ export async function topupResellerAction(_prev: ActionResult, formData: FormDat
     }
 
     const reseller = await db.query.resellers.findFirst({
-      where: eq(resellers.id, resellerId),
+      where: and(eq(resellers.id, resellerId), eq(resellers.workspaceId, admin.workspaceId)),
       columns: { id: true, creditBalance: true, name: true },
     });
     if (!reseller) return { ok: false, message: "Reseller not found." };
@@ -584,8 +627,9 @@ export async function topupResellerAction(_prev: ActionResult, formData: FormDat
     await db
       .update(resellers)
       .set({ creditBalance: balanceAfter, updatedAt: new Date() })
-      .where(eq(resellers.id, reseller.id));
+      .where(and(eq(resellers.id, reseller.id), eq(resellers.workspaceId, admin.workspaceId)));
     await db.insert(resellerTransactions).values({
+      workspaceId: admin.workspaceId,
       resellerId: reseller.id,
       type: amount > 0 ? "topup" : "adjustment",
       amount,
@@ -595,6 +639,7 @@ export async function topupResellerAction(_prev: ActionResult, formData: FormDat
     });
 
     await logAudit({
+      workspaceId: admin.workspaceId,
       actorType: "admin",
       actorId: admin.id,
       actorLabel: admin.email,
@@ -614,8 +659,12 @@ export async function topupResellerAction(_prev: ActionResult, formData: FormDat
 export async function toggleResellerAction(id: string, active: boolean): Promise<ActionResult> {
   try {
     const admin = await requireAdmin();
-    await db.update(resellers).set({ active, updatedAt: new Date() }).where(eq(resellers.id, id));
+    await db
+      .update(resellers)
+      .set({ active, updatedAt: new Date() })
+      .where(and(eq(resellers.id, id), eq(resellers.workspaceId, admin.workspaceId)));
     await logAudit({
+      workspaceId: admin.workspaceId,
       actorType: "admin",
       actorId: admin.id,
       actorLabel: admin.email,
@@ -640,13 +689,14 @@ export async function saveWebhookAction(_prev: ActionResult, formData: FormData)
 
     await db
       .insert(appSettings)
-      .values({ key: WEBHOOK_SETTING_KEY, value: url, updatedAt: new Date() })
+      .values({ workspaceId: admin.workspaceId, key: WEBHOOK_SETTING_KEY, value: url, updatedAt: new Date() })
       .onConflictDoUpdate({
-        target: appSettings.key,
+        target: [appSettings.workspaceId, appSettings.key],
         set: { value: url, updatedAt: new Date() },
       });
 
     await logAudit({
+      workspaceId: admin.workspaceId,
       actorType: "admin",
       actorId: admin.id,
       actorLabel: admin.email,
@@ -665,8 +715,9 @@ export async function saveWebhookAction(_prev: ActionResult, formData: FormData)
 
 export async function testWebhookAction(): Promise<ActionResult> {
   try {
-    await requireOwner();
+    const owner = await requireOwner();
     await notifyDiscord({
+      workspaceId: owner.workspaceId,
       event: "webhook.test",
       title: "Test notification",
       description: "Your Ultima Panel webhook is wired up correctly.",
@@ -688,11 +739,12 @@ export async function createAdminAction(_prev: ActionResult, formData: FormData)
     if (existingReseller) return { ok: false, message: "That email already belongs to a reseller." };
     const [created] = await db
       .insert(admins)
-      .values({ email, role: "admin", referrerEmail: owner.email })
+      .values({ email, role: "admin", workspaceId: owner.workspaceId, referrerEmail: owner.email })
       .returning({ id: admins.id });
     if (!created) return { ok: false, message: "Could not invite admin." };
 
     await logAudit({
+      workspaceId: owner.workspaceId,
       actorType: "admin",
       actorId: owner.id,
       actorLabel: owner.email,
@@ -714,24 +766,25 @@ export async function removePanelUserAction(input: { id: string; kind: "admin" |
     if (input.kind === "admin") {
       await requireOwner();
       const target = await db.query.admins.findFirst({
-        where: eq(admins.id, input.id),
+        where: and(eq(admins.id, input.id), eq(admins.workspaceId, actor.workspaceId)),
         columns: { role: true, userId: true, email: true },
       });
       if (!target) return { ok: false, message: "Admin not found." };
       if (target.role === "owner") return { ok: false, message: "The owner account cannot be removed here." };
-      await db.delete(admins).where(eq(admins.id, input.id));
+      await db.delete(admins).where(and(eq(admins.id, input.id), eq(admins.workspaceId, actor.workspaceId)));
       if (target.userId) await db.delete(panelSessions).where(eq(panelSessions.userId, target.userId));
     } else {
       const target = await db.query.resellers.findFirst({
-        where: eq(resellers.id, input.id),
+        where: and(eq(resellers.id, input.id), eq(resellers.workspaceId, actor.workspaceId)),
         columns: { userId: true, email: true },
       });
       if (!target) return { ok: false, message: "Reseller not found." };
-      await db.delete(resellers).where(eq(resellers.id, input.id));
+      await db.delete(resellers).where(and(eq(resellers.id, input.id), eq(resellers.workspaceId, actor.workspaceId)));
       if (target.userId) await db.delete(panelSessions).where(eq(panelSessions.userId, target.userId));
     }
 
     await logAudit({
+      workspaceId: actor.workspaceId,
       actorType: "admin",
       actorId: actor.id,
       actorLabel: actor.email,
@@ -753,6 +806,7 @@ export async function bulkLicenseCommand(input: {
 }): Promise<ActionResult> {
   try {
     const owner = await requireOwner();
+    const workspaceId = owner.workspaceId;
     let affected: { id: string }[] = [];
     if (input.intent === "reset_hwid") {
       affected = await db
@@ -764,7 +818,7 @@ export async function bulkLicenseCommand(input: {
           lastHwidResetAt: new Date(),
           updatedAt: new Date(),
         })
-        .where(sql`${licenses.hwid} is not null`)
+        .where(and(eq(licenses.workspaceId, workspaceId), sql`${licenses.hwid} is not null`))
         .returning({ id: licenses.id });
     } else if (input.intent === "extend") {
       const days = Math.max(1, Math.min(input.days ?? 30, 36_500));
@@ -775,13 +829,18 @@ export async function bulkLicenseCommand(input: {
           durationDays: sql`case when ${licenses.expiresAt} is null then ${licenses.durationDays} + ${days} else ${licenses.durationDays} end`,
           updatedAt: new Date(),
         })
-        .where(and(eq(licenses.status, "active"), gt(licenses.durationDays, 0)))
+        .where(and(
+          eq(licenses.workspaceId, workspaceId),
+          eq(licenses.status, "active"),
+          gt(licenses.durationDays, 0),
+        ))
         .returning({ id: licenses.id });
     } else {
-      affected = await db.delete(licenses).returning({ id: licenses.id });
+      affected = await db.delete(licenses).where(eq(licenses.workspaceId, workspaceId)).returning({ id: licenses.id });
     }
 
     await logAudit({
+      workspaceId,
       actorType: "admin",
       actorId: owner.id,
       actorLabel: owner.email,
@@ -804,9 +863,13 @@ export async function savePanelNameAction(_prev: ActionResult, formData: FormDat
     if (name.length < 2 || name.length > 60) return { ok: false, message: "Panel name must be 2–60 characters." };
     await db
       .insert(appSettings)
-      .values({ key: "panel_name", value: name, updatedAt: new Date() })
-      .onConflictDoUpdate({ target: appSettings.key, set: { value: name, updatedAt: new Date() } });
+      .values({ workspaceId: owner.workspaceId, key: "panel_name", value: name, updatedAt: new Date() })
+      .onConflictDoUpdate({
+        target: [appSettings.workspaceId, appSettings.key],
+        set: { value: name, updatedAt: new Date() },
+      });
     await logAudit({
+      workspaceId: owner.workspaceId,
       actorType: "admin",
       actorId: owner.id,
       actorLabel: owner.email,
@@ -826,10 +889,7 @@ export async function bindPanelSessionAction(): Promise<ActionResult> {
   try {
     const user = await getSessionUser();
     if (!user) return { ok: false, message: "Sign in first." };
-    const role = await getPanelRole(user);
-    if (!role && (await adminExists())) {
-      return { ok: false, message: "This account has not been invited to the panel." };
-    }
+    if (!(await getPanelMembership(user))) await createOwnerWorkspace(user);
     const { data } = await auth.getSession();
     const sessionId = data?.session?.id;
     if (!sessionId) return { ok: false, message: "Could not verify the login session. Try again." };
@@ -849,16 +909,12 @@ export async function bindPanelSessionAction(): Promise<ActionResult> {
 export async function claimAdminAction(): Promise<ActionResult> {
   const user = await getSessionUser();
   if (!user) return { ok: false, message: "Sign in first." };
-  if (await isAdmin(user)) return { ok: true, message: "You already have admin access." };
 
   try {
-    const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(admins);
-    if ((row?.count ?? 0) > 0) {
-      return { ok: false, message: "An owner already exists. Ask them to grant you access." };
-    }
-
-    await db.insert(admins).values({ userId: user.id, email: user.email.toLowerCase(), role: "owner" });
+    const membership = await createOwnerWorkspace(user);
+    if (membership.role !== "owner") return { ok: false, message: "This account already has panel access." };
     await logAudit({
+      workspaceId: membership.workspaceId,
       actorType: "admin",
       actorId: user.id,
       actorLabel: user.email,
@@ -871,22 +927,22 @@ export async function claimAdminAction(): Promise<ActionResult> {
   }
 
   revalidatePath("/admin");
-  return { ok: true, message: "Owner access claimed." };
+  return { ok: true, message: "Owner workspace created." };
 }
 
 export async function adminRevealKeyAction(
   licenseId: string,
 ): Promise<{ ok: boolean; key?: string; message?: string }> {
   try {
-    const { user, role } = await requirePanelAccess();
+    const { user, role, workspaceId } = await requirePanelAccess();
     const license = await db.query.licenses.findFirst({
-      where: eq(licenses.id, licenseId),
+      where: and(eq(licenses.id, licenseId), eq(licenses.workspaceId, workspaceId)),
       columns: { id: true, keyCipher: true, keyPreview: true, resellerId: true },
     });
     if (!license) return { ok: false, message: "License not found." };
     if (role === "reseller") {
       const reseller = await db.query.resellers.findFirst({
-        where: eq(resellers.userId, user.id),
+        where: and(eq(resellers.userId, user.id), eq(resellers.workspaceId, workspaceId)),
         columns: { id: true },
       });
       if (!reseller || reseller.id !== license.resellerId) {
@@ -895,6 +951,7 @@ export async function adminRevealKeyAction(
     }
 
     await logAudit({
+      workspaceId,
       actorType: role === "reseller" ? "reseller" : "admin",
       actorId: user.id,
       actorLabel: user.email,
