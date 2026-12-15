@@ -2,14 +2,14 @@ import { eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { TwoFactorChallenge } from "@/components/two-factor-challenge";
 import { getPanelMembership, isTwoFactorEnabled } from "@/lib/admin";
-import { getAuthSession, getSessionUser } from "@/lib/auth/server";
+import { getSessionContext } from "@/lib/auth/server";
 import { dbRead } from "@/lib/db";
 import { panelSessions } from "@/lib/db/schema";
 
 export const metadata = { title: "Two-factor authentication" };
 
 export default async function TwoFactorPage() {
-  const user = await getSessionUser();
+  const { user, sessionId } = await getSessionContext();
   if (!user) redirect("/auth/sign-in");
   if (!user.emailVerified) redirect("/auth/verify-email");
 
@@ -18,8 +18,6 @@ export default async function TwoFactorPage() {
 
   if (!(await isTwoFactorEnabled(user.id))) redirect("/admin");
 
-  const { data } = await getAuthSession();
-  const sessionId = data?.session?.id;
   if (!sessionId) redirect("/auth/sign-in");
 
   const current = await dbRead.query.panelSessions.findFirst({

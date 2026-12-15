@@ -43,7 +43,6 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
       if (!access.ok) {
         if (access.requiresEmailVerification) {
           router.replace("/auth/verify-email");
-          router.refresh();
           return;
         }
         await authClient.signOut();
@@ -51,11 +50,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
         return;
       }
       setTransitioning(true);
-      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        await new Promise((resolve) => setTimeout(resolve, 650));
-      }
       router.replace(access.requiresTwoFactor ? "/auth/two-factor" : "/admin");
-      router.refresh();
     } catch {
       setError("Unable to reach the auth service. Try again.");
     } finally {

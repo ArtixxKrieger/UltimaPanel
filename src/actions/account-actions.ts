@@ -4,7 +4,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { createOwnerWorkspace, getPanelMembership, isTwoFactorEnabled, requirePanelAccess } from "@/lib/admin";
 import { validOtpCode, errorMessage, type ActionResult } from "@/lib/action-shared";
-import { getAuthSession, getSessionUser } from "@/lib/auth/server";
+import { getSessionContext, getSessionUser } from "@/lib/auth/server";
 import { logAudit } from "@/lib/audit";
 import { db, dbRead } from "@/lib/db";
 import { panelSessions, panelTwoFactor } from "@/lib/db/schema";
@@ -53,7 +53,7 @@ async function consumeSecondFactor(
 }
 export async function bindPanelSessionAction(): Promise<ActionResult> {
   try {
-    const user = await getSessionUser();
+    const { user, sessionId } = await getSessionContext();
     if (!user) return { ok: false, message: "Sign in first." };
     if (!user.emailVerified) {
       return {
@@ -62,11 +62,12 @@ export async function bindPanelSessionAction(): Promise<ActionResult> {
         message: "Verify your email address before continuing.",
       };
     }
-    if (!(await getPanelMembership(user))) await createOwnerWorkspace(user);
-    const { data } = await getAuthSession();
-    const sessionId = data?.session?.id;
     if (!sessionId) return { ok: false, message: "Could not verify the login session. Try again." };
-    const requiresTwoFactor = await isTwoFactorEnabled(user.id);
+    const [membership, requiresTwoFactor] = await Promise.all([
+      getPanelMembership(user),
+      isTwoFactorEnabled(user.id),
+    ]);
+    if (!membership) await createOwnerWorkspace(user);
     const now = new Date();
     const verifiedAt = requiresTwoFactor ? null : now;
     await db
@@ -223,8 +224,7 @@ export async function verifyTwoFactorLoginAction(input: { code: string }): Promi
       return { ok: false, message: "Enter a verification code or recovery code." };
     }
 
-    const { data } = await getAuthSession();
-    const sessionId = data?.session?.id;
+    const { sessionId } = await getSessionContext();
     if (!sessionId) return { ok: false, message: "Your login session expired. Sign in again." };
     const panelSession = await dbRead.query.panelSessions.findFirst({
       where: eq(panelSessions.userId, user.id),

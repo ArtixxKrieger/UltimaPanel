@@ -25,15 +25,24 @@ export default async function AdminOverviewPage() {
       />
     );
   }
-  const workspace = await dbRead.query.workspaces.findFirst({ where: eq(workspaces.id, workspaceId) });
-  if (!workspace) throw new Error("Workspace not found.");
+  const workspacePromise = dbRead.query.workspaces.findFirst({ where: eq(workspaces.id, workspaceId) });
 
   const now = new Date();
   const weekAhead = new Date(now.getTime() + 7 * 86_400_000);
   const startOfDay = new Date(now);
   startOfDay.setHours(0, 0, 0, 0);
 
-  const [[licenseStats], [resellerStats], [productStats]] = await Promise.all([
+  const [
+    workspace,
+    [licenseStats],
+    [resellerStats],
+    [productStats],
+    recentLicenses,
+    adminWallet,
+    recentAudit,
+    topProducts,
+  ] = await Promise.all([
+    workspacePromise,
     dbRead
       .select({
         total: sql<number>`count(*)::int`,
@@ -58,25 +67,20 @@ export default async function AdminOverviewPage() {
       })
       .from(productsTable)
       .where(eq(productsTable.workspaceId, workspaceId)),
-  ]);
-
-  const recentLicenses = await dbRead.query.licenses.findMany({
-    where: eq(licenses.workspaceId, workspaceId),
-    with: { product: { columns: { name: true } } },
-    orderBy: [desc(licenses.createdAt)],
-    limit: 6,
-  });
-  const adminWallet =
+    dbRead.query.licenses.findMany({
+      where: eq(licenses.workspaceId, workspaceId),
+      with: { product: { columns: { name: true } } },
+      orderBy: [desc(licenses.createdAt)],
+      limit: 6,
+    }),
     role === "admin"
-      ? await dbRead.query.admins.findFirst({
+      ? dbRead.query.admins.findFirst({
           where: and(eq(admins.userId, user.id), eq(admins.workspaceId, workspaceId), eq(admins.role, "admin")),
           columns: { creditBalance: true },
         })
-      : null;
-
-  const recentAudit =
+      : Promise.resolve(null),
     role === "owner"
-      ? await dbRead
+      ? dbRead
           .select({
             id: auditLogs.id,
             action: auditLogs.action,
@@ -88,23 +92,25 @@ export default async function AdminOverviewPage() {
           .where(eq(auditLogs.workspaceId, workspaceId))
           .orderBy(desc(auditLogs.createdAt))
           .limit(8)
-      : [];
+      : Promise.resolve([]),
+    dbRead
+      .select({
+        id: productsTable.id,
+        name: productsTable.name,
+        count: sql<number>`count(${licenses.id})::int`,
+      })
+      .from(productsTable)
+      .leftJoin(
+        licenses,
+        and(eq(licenses.productId, productsTable.id), eq(licenses.workspaceId, workspaceId)),
+      )
+      .where(eq(productsTable.workspaceId, workspaceId))
+      .groupBy(productsTable.id, productsTable.name)
+      .orderBy(desc(sql`count(${licenses.id})`))
+      .limit(5),
+  ]);
 
-  const topProducts = await dbRead
-    .select({
-      id: productsTable.id,
-      name: productsTable.name,
-      count: sql<number>`count(${licenses.id})::int`,
-    })
-    .from(productsTable)
-    .leftJoin(
-      licenses,
-      and(eq(licenses.productId, productsTable.id), eq(licenses.workspaceId, workspaceId)),
-    )
-    .where(eq(productsTable.workspaceId, workspaceId))
-    .groupBy(productsTable.id, productsTable.name)
-    .orderBy(desc(sql`count(${licenses.id})`))
-    .limit(5);
+  if (!workspace) throw new Error("Workspace not found.");
 
   const totalLicenses = licenseStats?.total ?? 0;
   const hasData = totalLicenses > 0;

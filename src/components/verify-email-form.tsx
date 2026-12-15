@@ -62,7 +62,6 @@ export function VerifyEmailForm({ email }: { email: string }) {
         return;
       }
       router.replace(access.requiresTwoFactor ? "/auth/two-factor" : "/admin");
-      router.refresh();
     } catch {
       setError("Could not verify the email. Try again.");
     } finally {

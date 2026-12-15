@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { and, eq, isNull } from "drizzle-orm";
 import { redirect } from "next/navigation";
-import { getAuthSession, getSessionUser, type SessionUser } from "@/lib/auth/server";
+import { getSessionContext, type SessionUser } from "@/lib/auth/server";
 import { db, dbRead } from "@/lib/db";
 import { admins, panelSessions, panelTwoFactor, resellers, workspaces, DEFAULT_WORKSPACE_ID } from "@/lib/db/schema";
 
@@ -30,49 +30,52 @@ async function loadPanelMembership(user: SessionUser | null): Promise<PanelMembe
     return { role: "owner", workspaceId: DEFAULT_WORKSPACE_ID };
   }
 
-  let admin = await dbRead.query.admins.findFirst({
-    where: eq(admins.userId, user.id),
-    columns: { role: true, email: true, userId: true, workspaceId: true, active: true },
-  });
-  if (!admin) {
-    admin = await dbRead.query.admins.findFirst({
-      where: eq(admins.email, user.email.toLowerCase()),
-      columns: { role: true, email: true, userId: true, workspaceId: true, active: true },
-    });
-    if (admin && !admin.active) return null;
-    if (admin && !admin.userId) {
+  const email = user.email.toLowerCase();
+  const adminColumns = { role: true, email: true, userId: true, workspaceId: true, active: true } as const;
+  const resellerColumns = { id: true, email: true, active: true, userId: true, workspaceId: true } as const;
+  const [adminByUser, resellerByUser] = await Promise.all([
+    dbRead.query.admins.findFirst({ where: eq(admins.userId, user.id), columns: adminColumns }),
+    dbRead.query.resellers.findFirst({ where: eq(resellers.userId, user.id), columns: resellerColumns }),
+  ]);
+
+  if (adminByUser) {
+    return adminByUser.active ? { role: adminByUser.role, workspaceId: adminByUser.workspaceId } : null;
+  }
+  if (resellerByUser) {
+    return resellerByUser.active ? { role: "reseller", workspaceId: resellerByUser.workspaceId } : null;
+  }
+
+  const [adminByEmail, resellerByEmail] = await Promise.all([
+    dbRead.query.admins.findFirst({ where: eq(admins.email, email), columns: adminColumns }),
+    dbRead.query.resellers.findFirst({ where: eq(resellers.email, email), columns: resellerColumns }),
+  ]);
+
+  if (adminByEmail) {
+    if (!adminByEmail.active) return null;
+    if (!adminByEmail.userId) {
       await db
         .update(admins)
         .set({ userId: user.id })
-        .where(and(eq(admins.email, admin.email), isNull(admins.userId)));
-    } else if (admin?.userId && admin.userId !== user.id) {
-      admin = undefined;
+        .where(and(eq(admins.email, adminByEmail.email), isNull(admins.userId)));
+      return { role: adminByEmail.role, workspaceId: adminByEmail.workspaceId };
     }
+    return null;
   }
-  if (admin) return admin.active ? { role: admin.role, workspaceId: admin.workspaceId } : null;
 
-  let reseller = await dbRead.query.resellers.findFirst({
-    where: eq(resellers.userId, user.id),
-    columns: { id: true, email: true, active: true, userId: true, workspaceId: true },
-  });
-  if (!reseller) {
-    reseller = await dbRead.query.resellers.findFirst({
-      where: eq(resellers.email, user.email.toLowerCase()),
-      columns: { id: true, email: true, active: true, userId: true, workspaceId: true },
-    });
-    if (reseller && !reseller.active) return null;
-    if (reseller && !reseller.userId) {
+  if (resellerByEmail) {
+    if (!resellerByEmail.active) return null;
+    if (!resellerByEmail.userId) {
       await db
         .update(resellers)
         .set({ userId: user.id })
-        .where(and(eq(resellers.id, reseller.id), isNull(resellers.userId)));
-    } else if (reseller?.userId && reseller.userId !== user.id) {
-      reseller = undefined;
+        .where(and(eq(resellers.id, resellerByEmail.id), isNull(resellers.userId)));
+      return { role: "reseller", workspaceId: resellerByEmail.workspaceId };
     }
+    return null;
   }
-  return reseller?.active ? { role: "reseller", workspaceId: reseller.workspaceId } : null;
-}
 
+  return null;
+}
 export const getPanelMembership = cache(loadPanelMembership);
 
 export async function createOwnerWorkspace(user: SessionUser): Promise<PanelMembership> {
@@ -177,7 +180,7 @@ export async function requireTwoFactorEnabled(userId: string): Promise<void> {
 }
 
 async function loadPanelAccess(): Promise<PanelContext> {
-  const user = await getSessionUser();
+  const { user, sessionId, sessionCreatedAt } = await getSessionContext();
   if (!user) throw new AuthError("Sign in required", 401);
   if (!user.emailVerified) {
     throw new AuthError("Verify your email address to continue.", 401, "email_verification_required");
@@ -186,10 +189,7 @@ async function loadPanelAccess(): Promise<PanelContext> {
   const membership = await getPanelMembership(user);
   if (!membership) throw new AuthError("Panel access required. Create a workspace or ask for an invitation.", 403);
 
-  const { data } = await getAuthSession();
-  const session = data?.session;
-  if (!session?.id) throw new AuthError("Your login session could not be verified. Sign in again.", 401);
-  const sessionId = session.id;
+  if (!sessionId) throw new AuthError("Your login session could not be verified. Sign in again.", 401);
 
   const readSession = () =>
     dbRead.query.panelSessions.findFirst({
@@ -197,7 +197,11 @@ async function loadPanelAccess(): Promise<PanelContext> {
       columns: { sessionId: true, updatedAt: true, twoFactorVerifiedAt: true },
     });
 
-  let current = await readSession();
+  const [initialSession, twoFactorEnabled] = await Promise.all([
+    readSession(),
+    isTwoFactorEnabled(user.id),
+  ]);
+  let current = initialSession;
   if (!current) {
     await db
       .insert(panelSessions)
@@ -208,11 +212,11 @@ async function loadPanelAccess(): Promise<PanelContext> {
   }
 
   if (current.sessionId !== sessionId) {
-    const sessionCreatedAt = session.createdAt instanceof Date
-      ? session.createdAt
-      : new Date(session.createdAt);
-    const canRecover = Number.isFinite(sessionCreatedAt.getTime()) &&
-      sessionCreatedAt.getTime() > current.updatedAt.getTime();
+    const createdAt = sessionCreatedAt instanceof Date
+      ? sessionCreatedAt
+      : new Date(sessionCreatedAt ?? 0);
+    const canRecover = Number.isFinite(createdAt.getTime()) &&
+      createdAt.getTime() > current.updatedAt.getTime();
 
     if (!canRecover) {
       throw new AuthError("You were signed out because this account is active on another device.", 401, "session_replaced");
@@ -232,7 +236,7 @@ async function loadPanelAccess(): Promise<PanelContext> {
     current = (await readSession()) ?? current;
   }
 
-  if ((await isTwoFactorEnabled(user.id)) && !current.twoFactorVerifiedAt) {
+  if (twoFactorEnabled && !current.twoFactorVerifiedAt) {
     throw new AuthError("Two-factor authentication code required.", 401, "two_factor_required");
   }
 

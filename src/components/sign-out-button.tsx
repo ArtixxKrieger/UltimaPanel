@@ -19,8 +19,7 @@ export function SignOutButton({ className }: { className?: string }) {
         toast.error(result.error.message ?? "Could not sign out.");
         return;
       }
-      router.push("/");
-      router.refresh();
+      router.replace("/");
     } catch {
       toast.error("Could not sign out. Try again.");
     } finally {

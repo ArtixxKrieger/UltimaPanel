@@ -32,7 +32,6 @@ export function TwoFactorChallenge({ email }: { email: string }) {
       }
       toast.success(result.message ?? "Verification successful.");
       router.replace("/admin");
-      router.refresh();
     } catch {
       setError("Could not verify the code.");
     } finally {
