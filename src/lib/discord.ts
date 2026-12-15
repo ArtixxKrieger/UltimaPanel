@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { db } from "@/lib/db";
+import { db, dbRead } from "@/lib/db";
 import { appSettings, DEFAULT_WORKSPACE_ID, webhookDeliveries } from "@/lib/db/schema";
 
 export const WEBHOOK_SETTING_KEY = "discord_webhook_url";
@@ -15,7 +15,7 @@ export type DiscordEmbed = {
 
 export async function getWebhookUrl(workspaceId: string): Promise<string | null> {
   try {
-    const row = await db.query.appSettings.findFirst({
+    const row = await dbRead.query.appSettings.findFirst({
       where: and(eq(appSettings.workspaceId, workspaceId), eq(appSettings.key, WEBHOOK_SETTING_KEY)),
     });
     if (typeof row?.value === "string" && row.value.trim()) {

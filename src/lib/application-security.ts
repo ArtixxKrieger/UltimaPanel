@@ -7,8 +7,8 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { z } from "zod";
-import { db } from "@/lib/db";
-import { products, rateLimits } from "@/lib/db/schema";
+import { products } from "@/lib/db/schema";
+import { consumeOnce } from "@/lib/rate-limit";
 
 const envelopeSchema = z.object({
   v: z.literal(1),
@@ -18,9 +18,9 @@ const envelopeSchema = z.object({
 });
 
 export function deriveApplicationCredentials(workspaceId: string, productId: string) {
-  const masterSecret = process.env.KEY_ENCRYPTION_SECRET;
+  const masterSecret = process.env.APPLICATION_API_SECRET || process.env.KEY_ENCRYPTION_SECRET;
   if (!masterSecret) {
-    throw new Error("Application API protection requires KEY_ENCRYPTION_SECRET to be configured.");
+    throw new Error("Application API protection requires APPLICATION_API_SECRET (or KEY_ENCRYPTION_SECRET) to be configured.");
   }
   const derive = (purpose: string) =>
     createHmac("sha256", masterSecret)
@@ -149,15 +149,10 @@ export async function decodeApplicationRequest(
       };
     }
 
-    const [claimed] = await db
-      .insert(rateLimits)
-      .values({
-        bucket: `application-nonce:${product.id}:${nonce}`,
-        windowStart: new Date(timestampSeconds * 1000),
-        count: 1,
-      })
-      .onConflictDoNothing()
-      .returning({ bucket: rateLimits.bucket });
+    const claimed = await consumeOnce(
+      `application-nonce:${product.id}:${nonce}`,
+      new Date(timestampSeconds * 1000),
+    );
     if (!claimed) {
       return {
         ok: false,

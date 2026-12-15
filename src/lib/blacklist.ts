@@ -1,6 +1,6 @@
 import { and, eq, gt, isNull, or } from "drizzle-orm";
-import { isIP } from "node:net";
-import { db } from "@/lib/db";
+import { dbRead } from "@/lib/db";
+import { normalizeIpAddress } from "@/lib/ip";
 import { blacklistEntries, type BlacklistType } from "@/lib/db/schema";
 
 export function normalizeBlacklistTarget(type: BlacklistType, rawValue: string): string | null {
@@ -8,18 +8,7 @@ export function normalizeBlacklistTarget(type: BlacklistType, rawValue: string):
   if (!value || value.length > 200 || /[\u0000-\u001f\u007f]/.test(value)) return null;
 
   if (type === "hwid") return value;
-  const family = isIP(value);
-  if (family === 0) return null;
-  if (family === 4) return value;
-
-  const canonical = new URL(`http://[${value}]`).hostname.slice(1, -1).toLowerCase();
-  const mappedIpv4 = canonical.match(/^::ffff:([a-f0-9]{1,4}):([a-f0-9]{1,4})$/);
-  if (mappedIpv4) {
-    const high = Number.parseInt(mappedIpv4[1], 16);
-    const low = Number.parseInt(mappedIpv4[2], 16);
-    return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
-  }
-  return canonical;
+  return normalizeIpAddress(value);
 }
 
 export async function findActiveBlacklistEntry({
@@ -36,7 +25,7 @@ export async function findActiveBlacklistEntry({
   if (!normalizedIp && !normalizedHwid) return null;
 
   const now = new Date();
-  return db.query.blacklistEntries.findFirst({
+  return dbRead.query.blacklistEntries.findFirst({
     where: and(
       eq(blacklistEntries.workspaceId, workspaceId),
       or(

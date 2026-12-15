@@ -28,7 +28,7 @@ export function ChangePasswordForm() {
       const result = await authClient.changePassword({
         currentPassword,
         newPassword,
-        revokeOtherSessions: false,
+        revokeOtherSessions: true,
       });
       if (result.error) {
         toast.error(result.error.message ?? "Could not change your password.");

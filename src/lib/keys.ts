@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomInt } from "node:crypto";
+import { UserError } from "@/lib/user-error";
 
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const GROUPS = 4;
@@ -31,10 +32,10 @@ export function keyPreview(raw: string): string {
 }
 
 function encryptionKey(): Buffer {
-  const secret = process.env.KEY_ENCRYPTION_SECRET;
+  const secret = process.env.LICENSE_KEY_ENCRYPTION_SECRET || process.env.KEY_ENCRYPTION_SECRET;
   if (!secret) {
-    throw new Error(
-      "Key encryption is not configured on this server. Set KEY_ENCRYPTION_SECRET in the server environment and restart or redeploy.",
+    throw new UserError(
+      "Key encryption is not configured on this server. Set LICENSE_KEY_ENCRYPTION_SECRET (or KEY_ENCRYPTION_SECRET) in the server environment and restart or redeploy.",
     );
   }
   return createHash("sha256").update(secret).digest();
@@ -53,7 +54,7 @@ export function encryptSecret(plaintext: string): string {
 export function decryptSecret(payload: string): string {
   const [ivPart, tagPart, dataPart] = payload.split(".");
   if (!ivPart || !tagPart || !dataPart) {
-    throw new Error("Malformed encrypted payload");
+    throw new UserError("Stored key data could not be decrypted.");
   }
   const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), Buffer.from(ivPart, "base64url"));
   decipher.setAuthTag(Buffer.from(tagPart, "base64url"));

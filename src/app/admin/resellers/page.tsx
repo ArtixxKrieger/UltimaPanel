@@ -1,53 +1,84 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { Store, Wallet } from "lucide-react";
+import Link from "next/link";
 import { NewResellerDialog, ResellerRowActions } from "@/components/admin/reseller-actions";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { EmptyState, PageHeader, StatCard } from "@/components/ui/page";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { db } from "@/lib/db";
+import { dbRead } from "@/lib/db";
 import { licenses, resellers } from "@/lib/db/schema";
 import { requireAdminPage } from "@/lib/admin";
 import { formatNumber } from "@/lib/utils";
 
 export const metadata = { title: "Resellers" };
+const PAGE_SIZE = 50;
 
-export default async function ResellersPage() {
-  const { workspaceId } = await requireAdminPage();
-  const rows = await db
-    .select({
-      id: resellers.id,
-      name: resellers.name,
-      email: resellers.email,
-      creditBalance: resellers.creditBalance,
-      active: resellers.active,
-      createdAt: resellers.createdAt,
-      licenseCount: sql<number>`count(${licenses.id})::int`,
-    })
-    .from(resellers)
-    .leftJoin(
-      licenses,
-      and(eq(licenses.resellerId, resellers.id), eq(licenses.workspaceId, workspaceId)),
-    )
-    .where(eq(resellers.workspaceId, workspaceId))
-    .groupBy(resellers.id)
-    .orderBy(desc(resellers.createdAt));
+export default async function ResellersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string }>;
+}) {
+  const { workspaceId, role } = await requireAdminPage();
+  const canManageCredits = role === "owner";
+  const { page: pageParam } = await searchParams;
+  const requestedPage = Math.trunc(Number(pageParam ?? 1));
+  const page = Math.min(Math.max(1, Number.isFinite(requestedPage) ? requestedPage : 1), 10_000);
 
-  const totalCredits = rows.reduce((total, row) => total + row.creditBalance, 0);
-  const totalIssued = rows.reduce((total, row) => total + row.licenseCount, 0);
+  const [rows, [countRow], [resellerStats], [issuedRow]] = await Promise.all([
+    dbRead
+      .select({
+        id: resellers.id,
+        name: resellers.name,
+        email: resellers.email,
+        creditBalance: resellers.creditBalance,
+        active: resellers.active,
+        createdAt: resellers.createdAt,
+        licenseCount: sql<number>`count(${licenses.id})::int`,
+      })
+      .from(resellers)
+      .leftJoin(
+        licenses,
+        and(eq(licenses.resellerId, resellers.id), eq(licenses.workspaceId, workspaceId)),
+      )
+      .where(eq(resellers.workspaceId, workspaceId))
+      .groupBy(resellers.id)
+      .orderBy(desc(resellers.createdAt))
+      .limit(PAGE_SIZE)
+      .offset((page - 1) * PAGE_SIZE),
+    dbRead
+      .select({ count: sql<number>`count(*)::int` })
+      .from(resellers)
+      .where(eq(resellers.workspaceId, workspaceId)),
+    dbRead
+      .select({
+        total: sql<number>`count(*)::int`,
+        active: sql<number>`(count(*) filter (where ${resellers.active}))::int`,
+        credits: sql<number>`coalesce(sum(${resellers.creditBalance}), 0)::bigint`,
+      })
+      .from(resellers)
+      .where(eq(resellers.workspaceId, workspaceId)),
+    dbRead
+      .select({ count: sql<number>`count(*)::int` })
+      .from(licenses)
+      .where(and(eq(licenses.workspaceId, workspaceId), sql`${licenses.resellerId} is not null`)),
+  ]);
+
+  const total = countRow?.count ?? 0;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="Resellers"
         description="Invite partners to the panel, set their credit balance, and manage their access."
-        actions={<NewResellerDialog />}
+        actions={<NewResellerDialog canAssignCredits={canManageCredits} />}
       />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <StatCard label="Resellers" value={formatNumber(rows.length)} sub={`${rows.filter((r) => r.active).length} active`} icon={<Store className="size-4" />} accent />
-        <StatCard label="Credits held" value={formatNumber(totalCredits)} sub="Unspent across accounts" icon={<Wallet className="size-4" />} />
-        <StatCard label="Keys issued" value={formatNumber(totalIssued)} sub="By resellers" />
+        <StatCard label="Resellers" value={formatNumber(resellerStats?.total ?? 0)} sub={`${formatNumber(resellerStats?.active ?? 0)} active`} icon={<Store className="size-4" />} accent />
+        <StatCard label="Credits held" value={formatNumber(Number(resellerStats?.credits ?? 0))} sub="Unspent across accounts" icon={<Wallet className="size-4" />} />
+        <StatCard label="Keys issued" value={formatNumber(issuedRow?.count ?? 0)} sub="By resellers" />
       </div>
 
       <Card>
@@ -82,7 +113,13 @@ export default async function ResellersPage() {
                     </Badge>
                   </TD>
                   <TD className="text-right">
-                    <ResellerRowActions id={row.id} name={row.name} active={row.active} credits={row.creditBalance} />
+                    <ResellerRowActions
+                      id={row.id}
+                      name={row.name}
+                      active={row.active}
+                      credits={row.creditBalance}
+                      canManageCredits={canManageCredits}
+                    />
                   </TD>
                 </TR>
               ))}
@@ -91,6 +128,23 @@ export default async function ResellersPage() {
         )}
       </Card>
 
+      {pages > 1 ? (
+        <div className="flex items-center justify-between text-xs text-muted">
+          <span>Page {page} of {pages}</span>
+          <div className="flex gap-2">
+            {page > 1 ? (
+              <Link href={`/admin/resellers?page=${page - 1}`} className="rounded-md border border-line px-2.5 py-1 hover:bg-panel-2">
+                Previous
+              </Link>
+            ) : null}
+            {page < pages ? (
+              <Link href={`/admin/resellers?page=${page + 1}`} className="rounded-md border border-line px-2.5 py-1 hover:bg-panel-2">
+                Next
+              </Link>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

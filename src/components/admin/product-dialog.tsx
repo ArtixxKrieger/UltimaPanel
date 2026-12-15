@@ -89,6 +89,10 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
             </Field>
           </div>
 
+          <Field label="Description" hint="Optional note shown in the application list.">
+            <Textarea name="description" defaultValue={product?.description ?? ""} rows={2} maxLength={400} />
+          </Field>
+
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Service status">
               <Select name="serviceStatus" defaultValue={product?.serviceStatus ?? "online"}>

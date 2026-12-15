@@ -8,25 +8,34 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { PageHeader } from "@/components/ui/page";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { requireAdminPage } from "@/lib/admin";
-import { db } from "@/lib/db";
+import { dbRead } from "@/lib/db";
 import { admins, auditLogs, blacklistEntries } from "@/lib/db/schema";
 import { formatDate } from "@/lib/utils";
 
 export const metadata = { title: "Security" };
 
-export default async function SecurityPage() {
+const BLACKLIST_PAGE_SIZE = 50;
+
+export default async function SecurityPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string }>;
+}) {
   const { workspaceId, email } = await requireAdminPage();
+  const { page: pageParam } = await searchParams;
+  const requestedPage = Math.trunc(Number(pageParam ?? 1));
+  const page = Math.min(Math.max(1, Number.isFinite(requestedPage) ? requestedPage : 1), 10_000);
   const ownerEmail = process.env.ADMIN_EMAILS
     ?.split(",")
     .map((value) => value.trim().toLowerCase())
     .includes(email.toLowerCase());
-  const owner = ownerEmail || Boolean(await db.query.admins.findFirst({
+  const owner = ownerEmail || Boolean(await dbRead.query.admins.findFirst({
     where: and(eq(admins.workspaceId, workspaceId), eq(admins.email, email.toLowerCase()), eq(admins.role, "owner")),
     columns: { id: true },
   }));
 
-  const [entries, recentEvents] = await Promise.all([
-    db
+  const [entries, [entryCountRow], recentEvents] = await Promise.all([
+    dbRead
       .select({
         id: blacklistEntries.id,
         type: blacklistEntries.type,
@@ -39,8 +48,13 @@ export default async function SecurityPage() {
       .from(blacklistEntries)
       .where(eq(blacklistEntries.workspaceId, workspaceId))
       .orderBy(desc(blacklistEntries.createdAt))
-      .limit(100),
-    db
+      .limit(BLACKLIST_PAGE_SIZE)
+      .offset((page - 1) * BLACKLIST_PAGE_SIZE),
+    dbRead
+      .select({ count: sql<number>`count(*)::int` })
+      .from(blacklistEntries)
+      .where(eq(blacklistEntries.workspaceId, workspaceId)),
+    dbRead
       .select({
         id: auditLogs.id,
         action: auditLogs.action,
@@ -59,6 +73,8 @@ export default async function SecurityPage() {
       .orderBy(desc(auditLogs.createdAt))
       .limit(30),
   ]);
+  const entryTotal = entryCountRow?.count ?? 0;
+  const entryPages = Math.max(1, Math.ceil(entryTotal / BLACKLIST_PAGE_SIZE));
   const entryViews: BlacklistEntryView[] = entries.map((entry) => ({
     id: entry.id,
     type: entry.type,
@@ -89,6 +105,25 @@ export default async function SecurityPage() {
         </CardHeader>
         <CardContent>
           <BlacklistManager entries={entryViews} />
+          {entryPages > 1 ? (
+            <div className="mt-4 flex items-center justify-between text-xs text-muted">
+              <span>
+                Page {page} of {entryPages} · {entryTotal} entries
+              </span>
+              <div className="flex gap-2">
+                {page > 1 ? (
+                  <Link href={`/admin/security?page=${page - 1}`} className="rounded-md border border-line px-2.5 py-1 hover:bg-panel-2">
+                    Previous
+                  </Link>
+                ) : null}
+                {page < entryPages ? (
+                  <Link href={`/admin/security?page=${page + 1}`} className="rounded-md border border-line px-2.5 py-1 hover:bg-panel-2">
+                    Next
+                  </Link>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 

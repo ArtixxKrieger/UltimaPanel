@@ -1,21 +1,30 @@
 import { and, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
 import { Search } from "lucide-react";
+import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { EmptyState, PageHeader } from "@/components/ui/page";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { db } from "@/lib/db";
+import { dbRead } from "@/lib/db";
 import { auditLogs } from "@/lib/db/schema";
 import { requireOwnerPage } from "@/lib/admin";
 import { formatDate } from "@/lib/utils";
 
 export const metadata = { title: "Audit log" };
 
-export default async function AuditPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+const PAGE_SIZE = 100;
+
+export default async function AuditPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string; page?: string }>;
+}) {
   const { workspaceId } = await requireOwnerPage();
-  const { q } = await searchParams;
-  const search = q?.trim();
+  const { q, page: pageParam } = await searchParams;
+  const search = (q ?? "").trim().slice(0, 200);
+  const requestedPage = Math.trunc(Number(pageParam ?? 1));
+  const page = Math.min(Math.max(1, Number.isFinite(requestedPage) ? requestedPage : 1), 10_000);
 
   const conditions: SQL[] = [eq(auditLogs.workspaceId, workspaceId)];
   if (search) {
@@ -26,16 +35,20 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
     );
     if (clause) conditions.push(clause);
   }
+  const where = conditions.length ? and(...conditions) : undefined;
 
-  const rows = await db
-    .select()
-    .from(auditLogs)
-    .where(conditions.length ? and(...conditions) : undefined)
-    .orderBy(desc(auditLogs.createdAt))
-    .limit(150);
-
-  const [countRow] = await db.select({ count: sql<number>`count(*)::int` }).from(auditLogs)
-    .where(eq(auditLogs.workspaceId, workspaceId));
+  const [rows, [countRow]] = await Promise.all([
+    dbRead
+      .select()
+      .from(auditLogs)
+      .where(where)
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(PAGE_SIZE)
+      .offset((page - 1) * PAGE_SIZE),
+    dbRead.select({ count: sql<number>`count(*)::int` }).from(auditLogs).where(where),
+  ]);
+  const total = countRow?.count ?? 0;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
     <div className="space-y-5">
@@ -57,7 +70,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
             Search
           </button>
         </form>
-        <span className="text-[11px] text-muted">{sqlCount(countRow?.count ?? 0)} events recorded</span>
+        <span className="text-[11px] text-muted">{sqlCount(total)} events match</span>
       </Card>
 
       <Card>
@@ -101,6 +114,30 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
           </Table>
         )}
       </Card>
+
+      {pages > 1 ? (
+        <div className="flex items-center justify-between text-xs text-muted">
+          <span>Page {page} of {pages}</span>
+          <div className="flex gap-2">
+            {page > 1 ? (
+              <Link
+                href={`/admin/audit?${new URLSearchParams({ ...(search ? { q: search } : {}), page: String(page - 1) }).toString()}`}
+                className="rounded-md border border-line px-2.5 py-1 hover:bg-panel-2"
+              >
+                Previous
+              </Link>
+            ) : null}
+            {page < pages ? (
+              <Link
+                href={`/admin/audit?${new URLSearchParams({ ...(search ? { q: search } : {}), page: String(page + 1) }).toString()}`}
+                className="rounded-md border border-line px-2.5 py-1 hover:bg-panel-2"
+              >
+                Next
+              </Link>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

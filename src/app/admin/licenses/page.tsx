@@ -10,11 +10,12 @@ import { Card } from "@/components/ui/card";
 import { Input, Select } from "@/components/ui/input";
 import { EmptyState, PageHeader } from "@/components/ui/page";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { db } from "@/lib/db";
+import { dbRead } from "@/lib/db";
 import { isTwoFactorEnabled, requirePanelAccessPage } from "@/lib/admin";
 import { activations, admins, licenses, products, resellers } from "@/lib/db/schema";
 import { hashKey } from "@/lib/keys";
 import { formatDay, formatNumber, statusTone, timeAgo } from "@/lib/utils";
+import { isSafeUuid } from "@/lib/sanitize";
 
 export const metadata = { title: "Licenses" };
 
@@ -25,17 +26,19 @@ type SearchParams = { q?: string; status?: string; product?: string; page?: stri
 export default async function LicensesPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
   const { user, role, workspaceId } = await requirePanelAccessPage();
-  const q = params.q?.trim() ?? "";
+  const q = (params.q ?? "").trim().slice(0, 200);
   const status = params.status ?? "all";
-  const productId = params.product ?? "all";
-  const page = Math.max(1, Number(params.page ?? 1) || 1);
+  const rawProductId = params.product ?? "all";
+  const productId = rawProductId === "all" || isSafeUuid(rawProductId) ? rawProductId : "all";
+  const requestedPage = Math.trunc(Number(params.page ?? 1));
+  const page = Math.min(Math.max(1, Number.isFinite(requestedPage) ? requestedPage : 1), 10_000);
   const now = new Date();
   const twoFactorEnabled = await isTwoFactorEnabled(user.id);
 
   let availableCredits: number | null = null;
   const conditions: SQL[] = [eq(licenses.workspaceId, workspaceId)];
   if (role === "reseller") {
-    const reseller = await db.query.resellers.findFirst({
+    const reseller = await dbRead.query.resellers.findFirst({
       where: and(eq(resellers.userId, user.id), eq(resellers.workspaceId, workspaceId)),
       columns: { id: true, creditBalance: true },
     });
@@ -43,7 +46,7 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
     availableCredits = reseller.creditBalance;
     conditions.push(eq(licenses.resellerId, reseller.id));
   } else if (role === "admin") {
-    const admin = await db.query.admins.findFirst({
+    const admin = await dbRead.query.admins.findFirst({
       where: and(eq(admins.userId, user.id), eq(admins.workspaceId, workspaceId), eq(admins.role, "admin")),
       columns: { creditBalance: true },
     });
@@ -77,20 +80,21 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
   const where = conditions.length ? and(...conditions) : undefined;
 
   const [rows, [countRow], productOptions] = await Promise.all([
-    db.query.licenses.findMany({
+    dbRead.query.licenses.findMany({
       where,
       with: { product: { columns: { name: true } }, reseller: { columns: { name: true } } },
       orderBy: [desc(licenses.createdAt)],
       limit: PAGE_SIZE,
       offset: (page - 1) * PAGE_SIZE,
     }),
-    db.select({ count: sql<number>`count(*)::int` }).from(licenses).where(where),
-    db
+    dbRead.select({ count: sql<number>`count(*)::int` }).from(licenses).where(where),
+    dbRead
       .select({
         id: products.id,
         name: products.name,
         defaultDurationDays: products.defaultDurationDays,
         keyPriceCredits: products.keyPriceCredits,
+        active: products.active,
       })
       .from(products)
       .where(eq(products.workspaceId, workspaceId))
@@ -99,7 +103,7 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
 
   const activationStats = rows.length
     ? (
-        await db.execute<{ license_id: string; active_devices: number; total_devices: number }>(sql`
+        await dbRead.execute<{ license_id: string; active_devices: number; total_devices: number }>(sql`
           SELECT license_id,
             count(*) filter (where is_active)::int AS active_devices,
             count(*)::int AS total_devices
@@ -137,7 +141,8 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
           <div className="flex flex-wrap items-center justify-end gap-2">
             {role === "owner" ? <BulkLicenseActions twoFactorEnabled={twoFactorEnabled} /> : null}
             <GenerateKeysDialog
-              products={productOptions}
+              products={productOptions.filter((product) => product.active)}
+              hasApplications={productOptions.length > 0}
               role={role}
               availableCredits={availableCredits}
               twoFactorEnabled={twoFactorEnabled}
@@ -267,7 +272,6 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
                         preview={license.keyPreview}
                         status={license.status}
                         durationDays={license.durationDays}
-                        salePriceCredits={license.salePriceCredits}
                         role={role}
                         deviceLimit={license.deviceLimit}
                         activeDevices={activeDevices}

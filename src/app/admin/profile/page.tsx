@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { PageHeader } from "@/components/ui/page";
 import { isTwoFactorEnabled } from "@/lib/admin";
 import { getSessionUser } from "@/lib/auth/server";
+import { getPendingTwoFactorSetup } from "@/lib/two-factor-setup";
 
 export const metadata = { title: "Profile" };
 
@@ -13,6 +14,7 @@ export default async function ProfilePage() {
   const user = await getSessionUser();
   if (!user) redirect("/auth/sign-in");
   const twoFactorEnabled = await isTwoFactorEnabled(user.id);
+  const pendingTwoFactor = twoFactorEnabled ? null : await getPendingTwoFactorSetup(user.id, user.email);
 
   return (
     <div className="space-y-5">
@@ -41,7 +43,7 @@ export default async function ProfilePage() {
         </CardContent>
       </Card>
 
-      <TwoFactorSetup enabled={twoFactorEnabled} />
+      <TwoFactorSetup enabled={twoFactorEnabled} pending={pendingTwoFactor} />
     </div>
   );
 }

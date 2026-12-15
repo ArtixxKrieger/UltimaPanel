@@ -8,7 +8,7 @@ import { Logo } from "@/components/logo";
 import { SignOutButton } from "@/components/sign-out-button";
 import { getPanelMembership, requirePanelAccessPage } from "@/lib/admin";
 import { getSessionUser } from "@/lib/auth/server";
-import { db } from "@/lib/db";
+import { dbRead } from "@/lib/db";
 import { appSettings } from "@/lib/db/schema";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +16,7 @@ export const dynamic = "force-dynamic";
 export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   const user = await getSessionUser();
   if (!user) redirect("/auth/sign-in");
+  if (!user.emailVerified) redirect("/auth/verify-email");
 
   const membership = await getPanelMembership(user);
   if (!membership) {
@@ -41,7 +42,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   }
 
   const { role, workspaceId } = await requirePanelAccessPage();
-  const nameSetting = await db.query.appSettings.findFirst({
+  const nameSetting = await dbRead.query.appSettings.findFirst({
     where: and(eq(appSettings.workspaceId, workspaceId), eq(appSettings.key, "panel_name")),
   });
   const panelName = typeof nameSetting?.value === "string" ? nameSetting.value : "Ultima";

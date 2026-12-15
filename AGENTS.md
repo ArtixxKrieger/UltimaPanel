@@ -37,10 +37,13 @@ account area; client apps validate keys through the public HTTP API.
   - `account-actions.ts` — panel-session binding, passwordless account state, panel-level TOTP 2FA, owner claim.
   - Shared result type/helpers live in `src/lib/action-shared.ts` (safe to import types into client components).
 - `src/lib/
-  - `admin.ts` — panel membership, active-session enforcement, 2FA-verified session check, role guards.
-  - `license.ts` — key issuance and validation; delegates atomic device-slot claims to the `claim_license_device` SQL function.
+  - `admin.ts` — verified-email, panel membership, active-session enforcement, 2FA-verified session check, role guards; request-cached with React `cache()`.
+  - `license.ts` — atomic credit-charged key issuance (`issue_licenses_charged`) and validation; delegates device-slot claims, expiry start, and counters to `claim_license_device`.
+  - `auth/server.ts` — request-cached Neon Auth session; `emailVerified` is required for panel access.
+  - `rate-limit.ts` — Upstash Redis REST when configured, Postgres fallback for rate limits and one-time HMAC nonces.
+  - `read-body.ts`, `ip.ts`, `user-error.ts`, `sanitize.ts` — bounded body reads, IP normalization, safe user errors, input sanitization.
   - `application-api.ts`, `application-security.ts`, `license-api.ts`, `kuro-connect-api.ts` — public API handlers and HMAC/AES helpers.
-  - `totp.ts`, `two-factor-policy.ts` — RFC 6238 TOTP verification and which actions require 2FA.
+  - `totp.ts`, `two-factor-policy.ts` — RFC 6238 TOTP step verification (replay-protected), recovery codes, and which actions require 2FA.
   - `db/schema.ts` — single Drizzle schema file and inferred row types. Migrations are in `drizzle/`.
   - `sdk-templates.ts` — generated C++/cURL SDK templates (pure string builders); UI lives in `src/components/admin/sdk-generator.tsx`.
 - `src/components/admin/` — client-side admin UI. Server pages fetch data/auth props and pass them down.
@@ -53,7 +56,7 @@ account area; client apps validate keys through the public HTTP API.
 - `activations` stores one row per `(license_id, hwid)` with `is_active` (currently bound) and `deactivated_at` (reset history). Resets deactivate rows instead of deleting history.
 - Credit movements are append-only in `admin_transactions` and `reseller_transactions`; balances are stored on `admins`/`resellers`.
 - `panel_sessions` enforces one active session per user and tracks whether 2FA was verified for that session. `panel_two_factor` stores an AES-GCM-encrypted TOTP secret.
-- `audit_logs` are append-only and pruned after 30 days by the cron route.
+- `audit_logs` are append-only and pruned after 30 days by the hourly housekeeping cron, which also prunes stale rate limits, old webhook deliveries, and expired blacklist entries. Migrations `0010`–`0012` add indexes/checks, TOTP recovery columns, and the atomic SQL functions.
 
 ## Sensitive actions (require 2FA enabled)
 

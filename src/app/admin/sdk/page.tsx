@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page";
 import { requirePanelAccessPage } from "@/lib/admin";
-import { db } from "@/lib/db";
+import { dbRead } from "@/lib/db";
 import { products, workspaces } from "@/lib/db/schema";
 import { asc, eq } from "drizzle-orm";
 import { deriveLegacyKuroSecret } from "@/lib/kuro-legacy";
@@ -59,11 +59,11 @@ export default async function SdkPage() {
   if (role === "reseller") redirect("/admin");
 
   const [workspace, productsForSdk] = await Promise.all([
-    db.query.workspaces.findFirst({
+    dbRead.query.workspaces.findFirst({
       where: eq(workspaces.id, workspaceId),
       columns: { publicId: true },
     }),
-    db.query.products.findMany({
+    dbRead.query.products.findMany({
       where: eq(products.workspaceId, workspaceId),
       columns: {
         id: true,
@@ -83,11 +83,11 @@ export default async function SdkPage() {
 
   const requestHeaders = await headers();
   const baseUrl =
-    configuredOrigin(process.env.NEXT_PUBLIC_APP_URL) ??
-    requestOrigin(requestHeaders);
+    requestOrigin(requestHeaders) ??
+    configuredOrigin(process.env.NEXT_PUBLIC_APP_URL);
   if (!baseUrl) throw new Error("Could not determine the panel URL for the SDK endpoint.");
   const projectBase = `${baseUrl}/api/v1/projects/${workspace.publicId}`;
-  const legacyConfigured = Boolean(process.env.KEY_ENCRYPTION_SECRET);
+  const legacyConfigured = Boolean(process.env.APPLICATION_API_SECRET || process.env.KEY_ENCRYPTION_SECRET);
   const sdkProducts = productsForSdk.map((product) => {
     const credentials =
       legacyConfigured && (product.requireHmac || product.requireEncryption)
@@ -183,7 +183,7 @@ export default async function SdkPage() {
               The generator provides this legacy form protocol at an application-scoped{" "}
               <code className="mono text-fg">/api/v1/projects/&lt;id&gt;/applications/&lt;slug&gt;/connect</code> route. Its MD5 token and
               client-embedded compatibility secret are extractable; use the live JSON API for new integrations.
-              The compatibility secret is derived from <code className="mono text-fg">KEY_ENCRYPTION_SECRET</code>,
+              The compatibility secret is derived from <code className="mono text-fg">APPLICATION_API_SECRET</code> (or the legacy <code className="mono text-fg">KEY_ENCRYPTION_SECRET</code>),
               so rotating that server secret breaks existing generated Kuro clients.
             </p>
           </div>

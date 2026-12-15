@@ -14,7 +14,7 @@ export const panelFeatureGroups = [
     features: [
       {
         title: "Team sign-in and registration",
-        body: "Invited emails get panel access; sign-up alone does not grant a role.",
+        body: "Email verification is required first. Invited emails join the inviting workspace; uninvited signups create an isolated owner workspace.",
       },
       {
         title: "One active session",

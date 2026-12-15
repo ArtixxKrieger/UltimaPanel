@@ -11,14 +11,14 @@ a license key; your app validates that key through the public validation endpoin
 
 The panel is built with Next.js, React, TypeScript, Neon Postgres, and Neon Managed Auth. The app
 server talks to the database. Client apps must never connect to Neon Postgres directly or contain
-`DATABASE_URL`, `KEY_ENCRYPTION_SECRET`, or auth server secrets.
+`DATABASE_URL`, `LICENSE_KEY_ENCRYPTION_SECRET`/`APPLICATION_API_SECRET`, or auth server secrets.
 
 ## Roles
 
 | Role | Access |
 | --- | --- |
 | Owner | Full access, adds admins, manages team, applications, key batches, panel name, settings, and admin/reseller balances. Owner-only bulk key operations. |
-| Admin | Manages applications and their key prices, all licenses (including key reveal), reseller accounts, and reseller balances. Admins cannot manage admins, change panel settings, run bulk license operations, or view the audit log. |
+| Admin | Manages applications and their key prices, all licenses (including key reveal), and reseller accounts. Admins cannot mint reseller credits, manage admins, change panel settings, run bulk license operations, or view the audit log. |
 | Reseller | Works inside the inviting owner's workspace to generate, reveal, and manage only their own keys. Resellers have no API access and cannot see other resellers' data. |
 
 Each new, uninvited signup creates an isolated owner workspace. If an owner or admin has invited
@@ -38,10 +38,11 @@ Every panel member can open **Profile** to:
 - Update their display name.
 - View their account email. Email is immutable from the panel and cannot be changed through the profile form or auth proxy.
 - Change their password using the current password.
-- Set up TOTP two-factor authentication with Google Authenticator, Aegis, or another compatible authenticator app. Click **Set Up 2FA**, scan the QR code (or copy the generated secret), enter the 6-digit code, and click **Verify & Enable**. Once enabled, signing in requires a current 6-digit code. Disabling 2FA requires a current code.
+- Set up TOTP two-factor authentication with Google Authenticator, Aegis, or another compatible authenticator app. Click **Set Up 2FA**, scan the QR code (or copy the generated secret), click **I've scanned the QR code**, then enter the 6-digit code and click **Verify & Enable**. Scanning happens inside the authenticator app, so the panel cannot see the scan itself; it confirms setup as soon as you enter a valid code. Pending setup survives a page refresh and can be cancelled explicitly. Once enabled, signing in requires a current 6-digit code or a one-time recovery code; each TOTP step can only be used once. Save the recovery codes shown after enabling. Disabling 2FA requires a current code or recovery code.
+- Use **Forgot password?** on the sign-in page to request a 6-digit email code and choose a new password.
 
 The panel implements the TOTP challenge itself alongside Neon Managed Auth. The 2FA secret is encrypted with
-`KEY_ENCRYPTION_SECRET`, so keep that secret stable and keep a backup of your authenticator entry.
+`LICENSE_KEY_ENCRYPTION_SECRET` (or the legacy `KEY_ENCRYPTION_SECRET` fallback), so keep that secret stable and keep a backup of your authenticator entry and recovery codes.
 
 Major actions require 2FA to be enabled on the acting account. This includes deleting all keys, resetting all devices, extending all keys by more than 3 days, generating large batches (100+ keys), deleting an application, and removing a panel member. Enable 2FA in **Profile** first; otherwise these actions are rejected (and the bulk/key-generation controls show a warning).
 
@@ -70,8 +71,10 @@ Set these values in `.env.local`:
 | `DATABASE_URL_UNPOOLED` | Optional direct connection string for schema migrations; use the hostname without `-pooler`. |
 | `NEON_AUTH_BASE_URL` | Managed Auth URL for the same branch, including its database/auth path. |
 | `NEON_AUTH_COOKIE_SECRET` | Random secret of at least 32 characters. |
-| `KEY_ENCRYPTION_SECRET` | Independent random secret used to encrypt recoverable license keys. |
-| `CRON_SECRET` | Header-safe random secret used to authenticate Vercel's daily audit-log cleanup request. |
+| `LICENSE_KEY_ENCRYPTION_SECRET` | Independent random secret used to encrypt recoverable license keys and TOTP secrets. Legacy `KEY_ENCRYPTION_SECRET` is still accepted as a fallback. |
+| `APPLICATION_API_SECRET` | Optional separate secret used to derive application HMAC/AES-GCM and legacy Kuro credentials. Falls back to `KEY_ENCRYPTION_SECRET`. |
+| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Optional Upstash Redis REST credentials for distributed rate limits and nonce replay protection. |
+| `CRON_SECRET` | Header-safe random secret used to authenticate Vercel's hourly housekeeping cron request. |
 | `NEXT_PUBLIC_APP_URL` | Local or deployed app origin, without a trailing slash. |
 | `ADMIN_EMAILS` | Optional comma-separated owner email allowlist for recovery/bootstrap. |
 | `DISCORD_WEBHOOK_URL` | Optional fallback Discord webhook. |
@@ -79,14 +82,16 @@ Set these values in `.env.local`:
 Generate the secrets separately:
 
 ```bash
-openssl rand -base64 32
-openssl rand -base64 32
-openssl rand -hex 32
+openssl rand -base64 32  # LICENSE_KEY_ENCRYPTION_SECRET
+openssl rand -base64 32  # APPLICATION_API_SECRET (optional separate app secret)
+openssl rand -base64 32  # NEON_AUTH_COOKIE_SECRET
+openssl rand -hex 32     # CRON_SECRET
 ```
 
 Use the third value as `CRON_SECRET` in Vercel's Production environment variables. Redeploy after
-adding it so the daily `/api/cron/prune-audit-logs` job can authenticate. The job removes audit-log
-records older than 30 days; cleanup runs daily at 03:15 UTC. Do not commit `.env.local` or copy server
+adding it so the hourly `/api/cron/prune-audit-logs` housekeeping job can authenticate. The job removes
+audit-log records older than 30 days, stale rate-limit rows, old webhook deliveries, and expired
+blacklist entries in bounded batches. Do not commit `.env.local` or copy server
 secrets into a client app.
 
 ### 3. Apply the database schema
@@ -126,8 +131,9 @@ a database containing real accounts.
 
 - **Owner:** open **Team → Add an admin**, enter their email and starting credits, then tell them to
   sign up or sign in using that exact email. The owner can adjust an admin's balance later.
-- **Admin or owner:** open **Resellers → New reseller**, enter the reseller's name, email, and
-  starting credits.
+- **Owner:** open **Resellers → New reseller**, enter the reseller's name, email, and starting
+  credits. Admins can create a reseller with 0 credits; only the owner can assign or adjust reseller
+  credits.
 - **Reseller:** signs up or signs in with the email on the reseller record. They land in their
   inviting owner's workspace and can use their balance to issue and manage only their own keys.
   Reseller access is tied to the exact invited email.
@@ -151,15 +157,17 @@ Auth; that identity can no longer access the panel unless invited again.
 Each license has controls to reveal its key, enable/disable/revoke it, reset its device bindings,
 extend it, change its duration (including lifetime), or delete it. Revealing a key is audited.
 Resellers can use these controls only on keys they issued.
-The **License actions** dialog lists every activation record for that license. It shows each HWID,
-whether the device is active or inactive, first/last seen times, and (for owners/admins) the latest
-IP recorded for that device. HWID and IP values have copy buttons. Reset devices deactivates all
-current bindings for that key while preserving activation history. The latest IP is updated whenever
-that HWID validates; the panel does not keep a separate per-IP event history.
+The **License actions** dialog lists activation records for that license with server-side pagination
+(50 per page). It shows each HWID, whether the device is active or inactive, first/last seen times,
+and (for owners/admins) the latest IP recorded for that device. HWID and IP values have copy buttons.
+Reset devices deactivates all current bindings for that key while preserving activation history. The
+latest IP is updated whenever that HWID validates; the panel does not keep a separate per-IP event
+history. Single-key extension supports hours or days and extends expired keys from the current time;
+lifetime keys are unchanged.
 
 Owners can use the bulk controls on the Licenses page:
 
-- **Extend all** extends active, non-lifetime licenses by the selected number of hours or days.
+- **Extend all** extends active, non-lifetime licenses by the selected number of hours or days; expired keys continue from the current time.
   Extensions on unactivated keys are included when their expiry starts on first validation.
 - **Reset all devices** clears every active device binding so each key can bind up to its device
   limit again on future validations. Activation history is kept.
@@ -173,7 +181,9 @@ duration, device resets, enable/disable, revoke, and delete actions do not consu
 application exists, an unscoped key costs one credit for admins/resellers; once an application
 exists, key generation requires selecting one. Each license stores its original sale price.
 Reseller charges and balance adjustments are recorded in the reseller ledger; admin charges and
-owner balance adjustments are recorded in the admin ledger.
+owner balance adjustments are recorded in the admin ledger. Removing a panel member disables their
+access without deleting ledger history. Key generation, credit debit, and ledger insertion happen
+atomically in one database operation.
 
 ## Blocking IP addresses and devices
 
@@ -289,7 +299,7 @@ the selected workspace and application, applies the normal HWID/expiry checks, a
 
 This mode exists only for compatibility: MD5 is not a modern signature, and its generated shared
 secret is embedded in the client binary and can be extracted. Use the HTTPS/JSON API for new apps.
-The compatibility secret is derived from `KEY_ENCRYPTION_SECRET`; keep that server secret stable or
+The compatibility secret is derived from `APPLICATION_API_SECRET` (falling back to `KEY_ENCRYPTION_SECRET`); keep that server secret stable or
 previously generated Kuro clients will stop verifying responses. The legacy route is controlled by
 the application's **Allow legacy MD5 /connect** setting; it does not use HMAC, AES-GCM, or RSA.
 
@@ -382,6 +392,22 @@ panel. Every key requires an HWID. The first valid check activates the supplied 
 unique devices are accepted until the key's device limit is reached. A new HWID beyond the limit
 receives `device_limit_reached`.
 
+## Security hardening
+
+The panel applies several defense layers:
+
+- **Security headers:** CSP, frame denial, MIME sniffing protection, referrer policy, permissions policy, HSTS, and disabled X-Powered-By. Panel and API responses are marked noindex.
+- **Edge request throttling:** middleware limits requests per IP for pages, auth, API, admin, health, and cron routes, and blocks common scanner paths such as `.env`, `.git`, and PHP probes.
+- **Rate limits:** auth mutations, public validation/heartbeat endpoints, legacy `/connect`, and 2FA verification attempts are limited across serverless instances. Configure Upstash Redis (`UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`) for low-latency distributed limits; without it the app falls back to Postgres and the hourly cleanup cron.
+- **Payload limits:** public API routes reject wrong content types and oversized bodies before parsing.
+- **CSRF/origin checks:** cookie-authenticated mutation requests must match the panel host; public API endpoints remain CORS-enabled for client apps.
+- **XSS/input safety:** React escapes rendered values, no raw HTML sinks are used, free-text inputs are sanitized, output URLs are restricted to http(s), JSON config strings have control characters stripped, and IDs are UUID-validated.
+- **Account controls:** verified email required for panel access, one active panel session per account, encrypted TOTP secrets with replay protection and recovery codes, 2FA required for major actions, and email changes blocked at the auth proxy.
+- **Headers:** scripts use a per-request nonce CSP with `strict-dynamic`; style-src still permits inline styles required by the UI.
+- **Housekeeping:** an hourly cron removes audit logs older than 30 days, stale rate-limit rows, webhook delivery rows older than 30 days, and expired blacklist entries in bounded batches.
+
+For production on Vercel, also enable Vercel Firewall/WAF and rate limiting rules for `/api/` and `/auth/` as an outer layer, keep `LICENSE_KEY_ENCRYPTION_SECRET`, `APPLICATION_API_SECRET`, `NEON_AUTH_COOKIE_SECRET`, and `CRON_SECRET` long and secret, and never expose `DATABASE_URL` to the browser. Application-layer limits are not a substitute for a CDN/WAF DDoS provider.
+
 ## Deploy to Vercel
 
 1. Push the project to a Git provider and import it into Vercel as a Next.js project.
@@ -402,22 +428,26 @@ receives `device_limit_reached`.
 5. Deploy, create/sign into the owner account, add team members, create a product, generate a test
    key, and validate it from an app or with curl.
 
-Never run a migration against the wrong branch. Keep `KEY_ENCRYPTION_SECRET` stable: changing it
-without re-encrypting existing keys makes stored key copies impossible to reveal, although hash-based
-validation still works. Rotating it also prevents existing TOTP 2FA records from being decrypted.
+Never run a migration against the wrong branch. Keep `LICENSE_KEY_ENCRYPTION_SECRET` (or the legacy
+`KEY_ENCRYPTION_SECRET` fallback) stable: changing it without re-encrypting existing keys makes stored
+key copies impossible to reveal, although hash-based validation still works, and prevents existing
+TOTP 2FA records from being decrypted. Application HMAC/AES-GCM credentials are derived separately
+from `APPLICATION_API_SECRET` (falling back to `KEY_ENCRYPTION_SECRET`), so rotating application
+secrets does not require re-encrypting stored license keys or 2FA secrets when that variable is set.
 
 ## Troubleshooting
 
 - **Invited user cannot access the panel:** verify the invitation email exactly matches the account
-  email and that the reseller is active.
+  email, the account has completed email verification, and the reseller is active.
 - **Workspace migration error:** apply pending Drizzle migrations to the intended Neon branch, then
   retry sign-in.
 - **Auth reports an invalid domain:** add the exact app origin, including `https://`, to Neon Auth
   trusted domains.
 - **Reseller cannot sign in:** verify an active reseller record exists for the exact email and the
   user has completed sign-up.
-- **Reseller has insufficient credits:** an admin can adjust balance; the selected product's key
-  price is charged per key.
+- **Reseller has insufficient credits:** the owner can adjust the balance; the selected product's
+  key price is charged per key.
 - **Key cannot be revealed after rotating encryption secret:** restore the previous
-  `KEY_ENCRYPTION_SECRET`; do not rotate it casually.
+  `LICENSE_KEY_ENCRYPTION_SECRET` (or legacy `KEY_ENCRYPTION_SECRET`); do not rotate it casually.
+  Keep `APPLICATION_API_SECRET` separate so rotating app API credentials does not affect stored keys.
 - **2FA code is rejected:** make sure the device clock is correct and the same 30-second window is used; enter a fresh 6-digit code.

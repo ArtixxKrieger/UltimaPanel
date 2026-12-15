@@ -29,10 +29,15 @@ export function WebhookForm({ currentUrl }: { currentUrl: string }) {
 
   async function test() {
     setTesting(true);
-    const result = await testWebhookAction();
-    setTesting(false);
-    if (result.ok) toast.success(result.message);
-    else toast.error(result.message ?? "Test failed.");
+    try {
+      const result = await testWebhookAction();
+      if (result.ok) toast.success(result.message);
+      else toast.error(result.message ?? "Test failed.");
+    } catch {
+      toast.error("Could not reach the server. Try again.");
+    } finally {
+      setTesting(false);
+    }
   }
 
   return (

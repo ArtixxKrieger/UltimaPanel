@@ -1,9 +1,10 @@
 import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { dbRead } from "@/lib/db";
 import { products } from "@/lib/db/schema";
 import { applicationDocsResponse, handleApplicationRequest } from "@/lib/application-api";
 import {
+  enforcePublicApiRateLimit,
   findWorkspaceByPublicId,
   invalidProjectResponse,
   LICENSE_API_CORS,
@@ -17,11 +18,13 @@ export function OPTIONS() {
 }
 
 export async function GET(request: Request, { params }: RouteParams) {
+  const limited = await enforcePublicApiRateLimit(request, "product-validate-docs");
+  if (limited) return limited;
   const { projectId, productSlug } = await params;
   const workspace = await findWorkspaceByPublicId(projectId);
   if (!workspace) return invalidProjectResponse();
 
-  const product = await db.query.products.findFirst({
+  const product = await dbRead.query.products.findFirst({
     where: and(eq(products.workspaceId, workspace.id), eq(products.slug, productSlug)),
   });
   if (!product) {
@@ -40,6 +43,8 @@ export async function GET(request: Request, { params }: RouteParams) {
 }
 
 export async function POST(request: Request, { params }: RouteParams) {
+  const limited = await enforcePublicApiRateLimit(request, "product-validate");
+  if (limited) return limited;
   const { projectId, productSlug } = await params;
   const workspace = await findWorkspaceByPublicId(projectId);
   if (!workspace) return invalidProjectResponse();

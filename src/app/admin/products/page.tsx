@@ -12,7 +12,7 @@ import { Card } from "@/components/ui/card";
 import { EmptyState, PageHeader } from "@/components/ui/page";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { requirePanelAccessPage } from "@/lib/admin";
-import { db } from "@/lib/db";
+import { dbRead } from "@/lib/db";
 import { licenses, products } from "@/lib/db/schema";
 import { formatNumber } from "@/lib/utils";
 
@@ -22,7 +22,7 @@ export default async function ProductsPage() {
   const { role, workspaceId } = await requirePanelAccessPage();
   if (role === "reseller") redirect("/admin");
 
-  const rows = await db
+  const rows = await dbRead
     .select({
       id: products.id,
       name: products.name,
@@ -110,6 +110,9 @@ export default async function ProductsPage() {
                     <TD>
                       <p className="font-medium text-fg">{product.name}</p>
                       <code className="mono text-[10px] text-muted">{product.slug}</code>
+                      {product.description ? (
+                        <p className="mt-1 max-w-xs truncate text-[10px] text-muted">{product.description}</p>
+                      ) : null}
                     </TD>
                     <TD>
                       <Badge

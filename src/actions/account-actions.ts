@@ -1,24 +1,69 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { createOwnerWorkspace, getPanelMembership, isTwoFactorEnabled, requirePanelAccess } from "@/lib/admin";
 import { validOtpCode, errorMessage, type ActionResult } from "@/lib/action-shared";
-import { auth, getSessionUser } from "@/lib/auth/server";
-import QRCode from "qrcode";
+import { getAuthSession, getSessionUser } from "@/lib/auth/server";
 import { logAudit } from "@/lib/audit";
-import { db } from "@/lib/db";
+import { db, dbRead } from "@/lib/db";
 import { panelSessions, panelTwoFactor } from "@/lib/db/schema";
-import { decryptSecret, encryptSecret } from "@/lib/keys";
+import { decryptSecret } from "@/lib/keys";
 import { rateLimit } from "@/lib/rate-limit";
-import { buildTotpUri, generateTotpSecret, verifyTotp } from "@/lib/totp";
+import { createOrResumeTwoFactorSetup } from "@/lib/two-factor-setup";
+import { generateRecoveryCodes, hashRecoveryCode, normalizeRecoveryCode, verifyTotpStep } from "@/lib/totp";
 
+async function consumeSecondFactor(
+  userId: string,
+  secretCipher: string,
+  rawCode: string,
+): Promise<{ ok: boolean; usedRecovery: boolean }> {
+  const normalized = rawCode.trim();
+  if (/^\d{6}$/.test(normalized)) {
+    const step = verifyTotpStep(decryptSecret(secretCipher), normalized);
+    if (step === null) return { ok: false, usedRecovery: false };
+    const result = await db.execute<{ user_id: string }>(sql`
+      UPDATE panel_two_factor
+      SET last_used_step = ${step}, updated_at = now()
+      WHERE user_id = ${userId}
+        AND enabled_at IS NOT NULL
+        AND (last_used_step IS NULL OR last_used_step < ${step})
+      RETURNING user_id
+    `);
+    return { ok: result.rows.length > 0, usedRecovery: false };
+  }
+
+  const recovery = normalizeRecoveryCode(normalized);
+  if (recovery.length === 8) {
+    const hash = hashRecoveryCode(recovery);
+    const result = await db.execute<{ user_id: string }>(sql`
+      UPDATE panel_two_factor
+      SET recovery_code_hashes = array_remove(recovery_code_hashes, ${hash}::text),
+          updated_at = now()
+      WHERE user_id = ${userId}
+        AND enabled_at IS NOT NULL
+        AND recovery_code_hashes IS NOT NULL
+        AND ${hash}::text = ANY(recovery_code_hashes)
+      RETURNING user_id
+    `);
+    return { ok: result.rows.length > 0, usedRecovery: true };
+  }
+
+  return { ok: false, usedRecovery: false };
+}
 export async function bindPanelSessionAction(): Promise<ActionResult> {
   try {
     const user = await getSessionUser();
     if (!user) return { ok: false, message: "Sign in first." };
+    if (!user.emailVerified) {
+      return {
+        ok: false,
+        requiresEmailVerification: true,
+        message: "Verify your email address before continuing.",
+      };
+    }
     if (!(await getPanelMembership(user))) await createOwnerWorkspace(user);
-    const { data } = await auth.getSession();
+    const { data } = await getAuthSession();
     const sessionId = data?.session?.id;
     if (!sessionId) return { ok: false, message: "Could not verify the login session. Try again." };
     const requiresTwoFactor = await isTwoFactorEnabled(user.id);
@@ -42,41 +87,29 @@ export async function beginTwoFactorSetupAction(): Promise<ActionResult> {
     const context = await requirePanelAccess();
     const limit = await rateLimit(`two-factor:setup:${context.user.id}`, 10, 60);
     if (!limit.allowed) return { ok: false, message: "Too many setup attempts. Wait a minute and try again." };
-    const existing = await db.query.panelTwoFactor.findFirst({
-      where: eq(panelTwoFactor.userId, context.user.id),
-      columns: { enabledAt: true },
-    });
-    if (existing?.enabledAt) {
+    const result = await createOrResumeTwoFactorSetup(context.user.id, context.user.email);
+    if (result.alreadyEnabled) {
       return { ok: false, message: "Two-factor authentication is already enabled." };
     }
-    const secret = generateTotpSecret();
-    const now = new Date();
-    await db
-      .insert(panelTwoFactor)
-      .values({
-        userId: context.user.id,
-        secretCipher: encryptSecret(secret),
-        enabledAt: null,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: panelTwoFactor.userId,
-        set: { secretCipher: encryptSecret(secret), enabledAt: null, updatedAt: now },
-      });
-    const uri = buildTotpUri(secret, context.user.email);
-    const twoFactorQr = await QRCode.toDataURL(uri, {
-      width: 220,
-      margin: 1,
-      color: { dark: "#0b0d0f", light: "#ffffff" },
-    });
     return {
       ok: true,
-      message: "Secret generated. Scan the QR code or add the secret to your authenticator app, then enter the 6-digit code.",
-      twoFactorSecret: secret,
-      twoFactorUri: uri,
-      twoFactorQr,
+      message: "Scan the QR code in your authenticator app, then enter the 6-digit code to verify.",
+      twoFactorSecret: result.payload?.secret,
+      twoFactorUri: result.payload?.uri,
+      twoFactorQr: result.payload?.qr,
     };
+  } catch (error) {
+    return { ok: false, message: errorMessage(error) };
+  }
+}
+
+export async function cancelTwoFactorSetupAction(): Promise<ActionResult> {
+  try {
+    const context = await requirePanelAccess();
+    await db
+      .delete(panelTwoFactor)
+      .where(and(eq(panelTwoFactor.userId, context.user.id), isNull(panelTwoFactor.enabledAt)));
+    return { ok: true, message: "Two-factor setup cancelled." };
   } catch (error) {
     return { ok: false, message: errorMessage(error) };
   }
@@ -87,24 +120,29 @@ export async function enableTwoFactorAction(input: { code: string }): Promise<Ac
     const context = await requirePanelAccess();
     const limit = await rateLimit(`two-factor:enable:${context.user.id}`, 8, 60);
     if (!limit.allowed) return { ok: false, message: "Too many verification attempts. Wait a minute and try again." };
-    const code = validOtpCode(input.code);
+    const code = validOtpCode(input?.code);
     if (!code) return { ok: false, message: "Enter the 6-digit code from your authenticator app." };
 
-    const record = await db.query.panelTwoFactor.findFirst({
+    const record = await dbRead.query.panelTwoFactor.findFirst({
       where: eq(panelTwoFactor.userId, context.user.id),
       columns: { secretCipher: true, enabledAt: true },
     });
     if (!record) return { ok: false, message: "Start 2FA setup first." };
     if (record.enabledAt) return { ok: false, message: "Two-factor authentication is already enabled." };
-    if (!verifyTotp(decryptSecret(record.secretCipher), code)) {
+    const step = verifyTotpStep(decryptSecret(record.secretCipher), code);
+    if (step === null) {
       return { ok: false, message: "Invalid verification code. Check your authenticator app and try again." };
     }
 
     const now = new Date();
-    await db
+    const recoveryCodes = generateRecoveryCodes();
+    const recoveryCodeHashes = recoveryCodes.map(hashRecoveryCode);
+    const [enabled] = await db
       .update(panelTwoFactor)
-      .set({ enabledAt: now, updatedAt: now })
-      .where(eq(panelTwoFactor.userId, context.user.id));
+      .set({ enabledAt: now, lastUsedStep: step, recoveryCodeHashes, updatedAt: now })
+      .where(and(eq(panelTwoFactor.userId, context.user.id), isNull(panelTwoFactor.enabledAt)))
+      .returning({ userId: panelTwoFactor.userId });
+    if (!enabled) return { ok: false, message: "Two-factor authentication is already enabled." };
     await db
       .update(panelSessions)
       .set({ twoFactorVerifiedAt: now, updatedAt: now })
@@ -118,7 +156,11 @@ export async function enableTwoFactorAction(input: { code: string }): Promise<Ac
       targetType: "user",
       targetId: context.user.id,
     });
-    return { ok: true, message: "Two-factor authentication enabled." };
+    return {
+      ok: true,
+      message: "Two-factor authentication enabled. Save these recovery codes somewhere safe.",
+      recoveryCodes,
+    };
   } catch (error) {
     return { ok: false, message: errorMessage(error) };
   }
@@ -129,16 +171,19 @@ export async function disableTwoFactorAction(input: { code: string }): Promise<A
     const context = await requirePanelAccess();
     const limit = await rateLimit(`two-factor:disable:${context.user.id}`, 8, 60);
     if (!limit.allowed) return { ok: false, message: "Too many verification attempts. Wait a minute and try again." };
-    const code = validOtpCode(input.code);
-    if (!code) return { ok: false, message: "Enter the 6-digit code from your authenticator app." };
+    const code = String(input?.code ?? "").trim();
+    if (!code || code.length > 20) {
+      return { ok: false, message: "Enter a verification code or recovery code." };
+    }
 
-    const record = await db.query.panelTwoFactor.findFirst({
+    const record = await dbRead.query.panelTwoFactor.findFirst({
       where: eq(panelTwoFactor.userId, context.user.id),
       columns: { secretCipher: true, enabledAt: true },
     });
     if (!record?.enabledAt) return { ok: false, message: "Two-factor authentication is not enabled." };
-    if (!verifyTotp(decryptSecret(record.secretCipher), code)) {
-      return { ok: false, message: "Invalid verification code." };
+    const verified = await consumeSecondFactor(context.user.id, record.secretCipher, code);
+    if (!verified.ok) {
+      return { ok: false, message: "Invalid or already-used verification/recovery code." };
     }
 
     await db.delete(panelTwoFactor).where(eq(panelTwoFactor.userId, context.user.id));
@@ -154,6 +199,7 @@ export async function disableTwoFactorAction(input: { code: string }): Promise<A
       action: "two_factor.disabled",
       targetType: "user",
       targetId: context.user.id,
+      metadata: { usedRecoveryCode: verified.usedRecovery },
     });
     return { ok: true, message: "Two-factor authentication disabled." };
   } catch (error) {
@@ -165,17 +211,22 @@ export async function verifyTwoFactorLoginAction(input: { code: string }): Promi
   try {
     const user = await getSessionUser();
     if (!user) return { ok: false, message: "Sign in required." };
+    if (!user.emailVerified) {
+      return { ok: false, message: "Verify your email address before continuing." };
+    }
     const membership = await getPanelMembership(user);
     if (!membership) return { ok: false, message: "Panel access required." };
     const limit = await rateLimit(`two-factor:login:${user.id}`, 8, 60);
     if (!limit.allowed) return { ok: false, message: "Too many verification attempts. Wait a minute and try again." };
-    const code = validOtpCode(input.code);
-    if (!code) return { ok: false, message: "Enter the 6-digit code from your authenticator app." };
+    const code = String(input?.code ?? "").trim();
+    if (!code || code.length > 20) {
+      return { ok: false, message: "Enter a verification code or recovery code." };
+    }
 
-    const { data } = await auth.getSession();
+    const { data } = await getAuthSession();
     const sessionId = data?.session?.id;
     if (!sessionId) return { ok: false, message: "Your login session expired. Sign in again." };
-    const panelSession = await db.query.panelSessions.findFirst({
+    const panelSession = await dbRead.query.panelSessions.findFirst({
       where: eq(panelSessions.userId, user.id),
       columns: { sessionId: true },
     });
@@ -183,7 +234,7 @@ export async function verifyTwoFactorLoginAction(input: { code: string }): Promi
       return { ok: false, message: "Your login session changed. Sign in again." };
     }
 
-    const record = await db.query.panelTwoFactor.findFirst({
+    const record = await dbRead.query.panelTwoFactor.findFirst({
       where: eq(panelTwoFactor.userId, user.id),
       columns: { secretCipher: true, enabledAt: true },
     });
@@ -195,8 +246,9 @@ export async function verifyTwoFactorLoginAction(input: { code: string }): Promi
         .where(and(eq(panelSessions.userId, user.id), eq(panelSessions.sessionId, sessionId)));
       return { ok: true, message: "Two-factor authentication is not enabled." };
     }
-    if (!verifyTotp(decryptSecret(record.secretCipher), code)) {
-      return { ok: false, message: "Invalid verification code." };
+    const verified = await consumeSecondFactor(user.id, record.secretCipher, code);
+    if (!verified.ok) {
+      return { ok: false, message: "Invalid or already-used verification/recovery code." };
     }
 
     const now = new Date();
@@ -214,6 +266,7 @@ export async function verifyTwoFactorLoginAction(input: { code: string }): Promi
       action: "two_factor.login_verified",
       targetType: "user",
       targetId: user.id,
+      metadata: { usedRecoveryCode: verified.usedRecovery },
     });
     return { ok: true, message: "Verification successful." };
   } catch (error) {
@@ -224,6 +277,13 @@ export async function verifyTwoFactorLoginAction(input: { code: string }): Promi
 export async function claimAdminAction(): Promise<ActionResult> {
   const user = await getSessionUser();
   if (!user) return { ok: false, message: "Sign in first." };
+  if (!user.emailVerified) {
+    return {
+      ok: false,
+      requiresEmailVerification: true,
+      message: "Verify your email address before creating a workspace.",
+    };
+  }
 
   try {
     const membership = await createOwnerWorkspace(user);

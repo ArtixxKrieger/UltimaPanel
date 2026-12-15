@@ -22,9 +22,13 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
     setError(null);
     setPending(true);
     const form = new FormData(event.currentTarget);
-    const email = String(form.get("email") ?? "").trim();
+    const email = String(form.get("email") ?? "").trim().slice(0, 320);
     const password = String(form.get("password") ?? "");
-    const name = String(form.get("name") ?? "").trim();
+    const name = String(form.get("name") ?? "")
+      .replace(/[\u0000-\u001F\u007F]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 80);
 
     try {
       const result = isSignUp
@@ -37,6 +41,11 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
       }
       const access = await bindPanelSessionAction();
       if (!access.ok) {
+        if (access.requiresEmailVerification) {
+          router.replace("/auth/verify-email");
+          router.refresh();
+          return;
+        }
         await authClient.signOut();
         setError(access.message ?? "This account does not have panel access.");
         return;
@@ -104,6 +113,13 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
           </Button>
         </form>
 
+        {!isSignUp ? (
+          <p className="mt-4 text-center text-xs">
+            <Link href="/auth/forgot-password" className="text-muted hover:text-fg hover:underline">
+              Forgot password?
+            </Link>
+          </p>
+        ) : null}
         <p className="mt-5 text-center text-xs text-muted">
           {isSignUp ? "Already have an account? " : "New here? "}
           <Link

@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { PageHeader, StatCard } from "@/components/ui/page";
 import { GenerateKeysDialog } from "@/components/admin/generate-keys-dialog";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { db } from "@/lib/db";
+import { dbRead } from "@/lib/db";
 import { admins, auditLogs, licenses, products as productsTable, resellers, workspaces } from "@/lib/db/schema";
 import { isTwoFactorEnabled, requirePanelAccessPage } from "@/lib/admin";
 import { formatNumber, statusTone, timeAgo } from "@/lib/utils";
@@ -25,7 +25,7 @@ export default async function AdminOverviewPage() {
       />
     );
   }
-  const workspace = await db.query.workspaces.findFirst({ where: eq(workspaces.id, workspaceId) });
+  const workspace = await dbRead.query.workspaces.findFirst({ where: eq(workspaces.id, workspaceId) });
   if (!workspace) throw new Error("Workspace not found.");
 
   const now = new Date();
@@ -34,7 +34,7 @@ export default async function AdminOverviewPage() {
   startOfDay.setHours(0, 0, 0, 0);
 
   const [[licenseStats], [resellerStats], [productStats]] = await Promise.all([
-    db
+    dbRead
       .select({
         total: sql<number>`count(*)::int`,
         active: sql<number>`(count(*) filter (where ${licenses.status} = 'active'))::int`,
@@ -44,14 +44,14 @@ export default async function AdminOverviewPage() {
       })
       .from(licenses)
       .where(eq(licenses.workspaceId, workspaceId)),
-    db
+    dbRead
       .select({
         total: sql<number>`count(*)::int`,
         active: sql<number>`(count(*) filter (where ${resellers.active}))::int`,
       })
       .from(resellers)
       .where(eq(resellers.workspaceId, workspaceId)),
-    db
+    dbRead
       .select({
         total: sql<number>`count(*)::int`,
         active: sql<number>`(count(*) filter (where ${productsTable.active}))::int`,
@@ -60,7 +60,7 @@ export default async function AdminOverviewPage() {
       .where(eq(productsTable.workspaceId, workspaceId)),
   ]);
 
-  const recentLicenses = await db.query.licenses.findMany({
+  const recentLicenses = await dbRead.query.licenses.findMany({
     where: eq(licenses.workspaceId, workspaceId),
     with: { product: { columns: { name: true } } },
     orderBy: [desc(licenses.createdAt)],
@@ -68,7 +68,7 @@ export default async function AdminOverviewPage() {
   });
   const adminWallet =
     role === "admin"
-      ? await db.query.admins.findFirst({
+      ? await dbRead.query.admins.findFirst({
           where: and(eq(admins.userId, user.id), eq(admins.workspaceId, workspaceId), eq(admins.role, "admin")),
           columns: { creditBalance: true },
         })
@@ -76,7 +76,7 @@ export default async function AdminOverviewPage() {
 
   const recentAudit =
     role === "owner"
-      ? await db
+      ? await dbRead
           .select({
             id: auditLogs.id,
             action: auditLogs.action,
@@ -90,7 +90,7 @@ export default async function AdminOverviewPage() {
           .limit(8)
       : [];
 
-  const topProducts = await db
+  const topProducts = await dbRead
     .select({
       id: productsTable.id,
       name: productsTable.name,
@@ -341,31 +341,32 @@ async function ResellerOverview({
   workspaceId: string;
   twoFactorEnabled: boolean;
 }) {
-  const reseller = await db.query.resellers.findFirst({
+  const reseller = await dbRead.query.resellers.findFirst({
     where: and(eq(resellers.userId, userId), eq(resellers.workspaceId, workspaceId)),
     columns: { id: true, name: true, creditBalance: true },
   });
   if (!reseller) return null;
 
   const [products, [stats], recent] = await Promise.all([
-    db
+    dbRead
       .select({
         id: productsTable.id,
         name: productsTable.name,
         defaultDurationDays: productsTable.defaultDurationDays,
         keyPriceCredits: productsTable.keyPriceCredits,
+        active: productsTable.active,
       })
       .from(productsTable)
-      .where(and(eq(productsTable.active, true), eq(productsTable.workspaceId, workspaceId)))
+      .where(eq(productsTable.workspaceId, workspaceId))
       .orderBy(productsTable.name),
-    db
+    dbRead
       .select({
         total: sql<number>`count(*)::int`,
         active: sql<number>`(count(*) filter (where ${licenses.status} = 'active'))::int`,
       })
       .from(licenses)
       .where(and(eq(licenses.resellerId, reseller.id), eq(licenses.workspaceId, workspaceId))),
-    db.query.licenses.findMany({
+    dbRead.query.licenses.findMany({
       where: and(eq(licenses.resellerId, reseller.id), eq(licenses.workspaceId, workspaceId)),
       with: { product: { columns: { name: true } } },
       orderBy: [desc(licenses.createdAt)],
@@ -379,7 +380,8 @@ async function ResellerOverview({
         description={`Reseller workspace · ${email}`}
         actions={
           <GenerateKeysDialog
-            products={products}
+            products={products.filter((product) => product.active)}
+            hasApplications={products.length > 0}
             role="reseller"
             availableCredits={reseller.creditBalance}
             twoFactorEnabled={twoFactorEnabled}
@@ -387,9 +389,9 @@ async function ResellerOverview({
         }
       />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-        <StatCard label="Credits" value={formatNumber(reseller.creditBalance)} sub="For key generation and duration changes" icon={<Wallet className="size-4" />} accent />
+        <StatCard label="Credits" value={formatNumber(reseller.creditBalance)} sub="For generating keys" icon={<Wallet className="size-4" />} accent />
         <StatCard label="Active keys" value={formatNumber(stats?.active ?? 0)} sub={`${formatNumber(stats?.total ?? 0)} total`} icon={<KeyRound className="size-4" />} />
-        <StatCard label="Applications" value={formatNumber(products.length)} sub="Available to your account" icon={<Boxes className="size-4" />} />
+        <StatCard label="Applications" value={formatNumber(products.filter((product) => product.active).length)} sub="Available to your account" icon={<Boxes className="size-4" />} />
       </div>
       <Card>
         <CardHeader>

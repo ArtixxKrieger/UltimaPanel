@@ -17,8 +17,9 @@ export function TwoFactorChallenge({ email }: { email: string }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (code.length !== 6) {
-      setError("Enter the 6-digit code from your authenticator app.");
+    const normalized = code.replace(/[^A-Z0-9]/g, "");
+    if (!/^\d{6}$/.test(code) && normalized.length !== 8) {
+      setError("Enter a 6-digit authenticator code or an 8-character recovery code.");
       return;
     }
     setPending(true);
@@ -49,16 +50,17 @@ export function TwoFactorChallenge({ email }: { email: string }) {
         Enter the 6-digit code from your authenticator app for <span className="text-fg">{email}</span>.
       </p>
       <form onSubmit={submit} className="mt-6 space-y-4">
-        <Field label="6-digit Verification Code">
+        <Field label="Verification or recovery code" hint="Enter the 6-digit authenticator code, or an 8-character recovery code if you lost your device.">
           <Input
             value={code}
-            onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
-            inputMode="numeric"
+            onChange={(event) =>
+              setCode(event.target.value.replace(/[^A-Za-z0-9-]/g, "").toUpperCase().slice(0, 10))
+            }
             autoComplete="one-time-code"
             autoFocus
-            maxLength={6}
-            placeholder="123456"
-            className="mono text-center text-lg tracking-[0.35em]"
+            maxLength={10}
+            placeholder="123456 or ABCD-EFGH"
+            className="mono text-center text-lg tracking-[0.2em]"
           />
         </Field>
         {error ? (
@@ -66,7 +68,12 @@ export function TwoFactorChallenge({ email }: { email: string }) {
             {error}
           </p>
         ) : null}
-        <Button type="submit" disabled={pending || code.length !== 6} className="w-full" size="lg">
+        <Button
+          type="submit"
+          disabled={pending || !(/^\d{6}$/.test(code) || code.replace(/[^A-Z0-9]/g, "").length === 8)}
+          className="w-full"
+          size="lg"
+        >
           {pending ? <Loader2 className="size-4 animate-spin" /> : null}
           {pending ? "Verifying…" : "Verify & continue"}
         </Button>

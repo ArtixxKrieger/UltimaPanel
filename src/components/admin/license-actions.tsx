@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { formatDate } from "@/lib/utils";
+import { maxDurationValue } from "@/lib/duration";
 
 const DEVICES_PER_PAGE = 50;
 
@@ -25,7 +26,6 @@ type Props = {
   preview: string;
   status: "active" | "disabled" | "revoked";
   durationDays: number;
-  salePriceCredits: number;
   role: "owner" | "admin" | "reseller";
   deviceLimit: number;
   activeDevices: number;
@@ -38,7 +38,6 @@ export function LicenseActions({
   preview,
   status,
   durationDays,
-  salePriceCredits,
   role,
   deviceLimit,
   activeDevices,
@@ -48,26 +47,35 @@ export function LicenseActions({
   const [revealed, setRevealed] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [busy, setBusy] = useState<string | null>(null);
-  const [confirmation, setConfirmation] = useState<{ intent: ConfirmableIntent; days?: number } | null>(null);
+  const [confirmation, setConfirmation] = useState<{
+    intent: ConfirmableIntent;
+    days?: number;
+    amount?: number;
+    unit?: "hours" | "days";
+  } | null>(null);
   const [durationEditorOpen, setDurationEditorOpen] = useState(false);
+  const [extendEditorOpen, setExtendEditorOpen] = useState(false);
   const [days, setDays] = useState(String(durationDays));
+  const [extendAmount, setExtendAmount] = useState("30");
+  const [extendUnit, setExtendUnit] = useState<"hours" | "days">("days");
   const [devices, setDevices] = useState<LicenseDeviceRecord[] | null>(null);
   const [devicesLoading, setDevicesLoading] = useState(false);
   const [devicesError, setDevicesError] = useState<string | null>(null);
   const [activeDeviceCount, setActiveDeviceCount] = useState(activeDevices);
+  const [totalDevices, setTotalDevices] = useState(0);
   const [devicePage, setDevicePage] = useState(0);
 
-  async function openActions() {
-    setOpen(true);
-    setDevices(null);
+  async function loadDevices(targetPage: number) {
     setDevicesError(null);
     setDevicesLoading(true);
-    setDevicePage(0);
+    setDevicePage(targetPage);
     try {
-      const result = await licenseDevicesAction(licenseId);
+      const result = await licenseDevicesAction(licenseId, targetPage);
       if (result.ok) {
         setDevices(result.devices ?? []);
         setActiveDeviceCount(result.activeDevices ?? activeDevices);
+        setTotalDevices(result.totalDevices ?? 0);
+        setDevicePage(result.page ?? targetPage);
       } else {
         setDevicesError(result.message ?? "Could not load devices.");
       }
@@ -78,16 +86,38 @@ export function LicenseActions({
     }
   }
 
-  function run(intent: LicenseIntent, actionDays?: number) {
+  async function openActions() {
+    setOpen(true);
+    setRevealed(null);
+    setConfirmation(null);
+    setDurationEditorOpen(false);
+    setExtendEditorOpen(false);
+    setDevices(null);
+    setDevicesError(null);
+    void loadDevices(0);
+  }
+
+  function run(
+    intent: LicenseIntent,
+    actionDays?: number,
+    extend?: { amount: number; unit: "hours" | "days" },
+  ) {
     setBusy(intent);
     startTransition(async () => {
-      const result = await licenseCommand({ licenseId, intent, days: actionDays });
+      const result = await licenseCommand({
+        licenseId,
+        intent,
+        days: actionDays,
+        amount: extend?.amount,
+        unit: extend?.unit,
+      });
       setBusy(null);
       if (result.ok) {
         toast.success(result.message);
         router.refresh();
         setConfirmation(null);
         setDurationEditorOpen(false);
+        setExtendEditorOpen(false);
         if (intent !== "extend") setOpen(false);
       } else {
         toast.error(result.message ?? "Action failed.");
@@ -116,15 +146,26 @@ export function LicenseActions({
     setConfirmation({ intent: "change_duration", days: parsedDays });
   }
 
+  function requestExtend(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const parsed = Number(extendAmount);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > maxDurationValue(extendUnit)) {
+      toast.error(`Enter a whole number between 1 and ${maxDurationValue(extendUnit)}.`);
+      return;
+    }
+    setExtendEditorOpen(false);
+    setConfirmation({ intent: "extend", amount: parsed, unit: extendUnit });
+  }
+
   const isDisabled = status === "disabled";
-  const devicePageCount = devices ? Math.max(1, Math.ceil(devices.length / DEVICES_PER_PAGE)) : 1;
-  const visibleDevices = devices
-    ? devices.slice(devicePage * DEVICES_PER_PAGE, (devicePage + 1) * DEVICES_PER_PAGE)
-    : [];
+  const devicePageCount = Math.max(1, Math.ceil(totalDevices / DEVICES_PER_PAGE));
+  const visibleDevices = devices ?? [];
   const isRevoked = status === "revoked";
-  const durationChangeDescription = confirmation?.intent === "extend"
-    ? "Add 30 days to this license."
-    : confirmation?.intent === "change_duration"
+  const extendDescription = confirmation?.intent === "extend"
+    ? `Add ${confirmation.amount} ${confirmation.unit === "days" ? "day" : "hour"}${confirmation.amount === 1 ? "" : "s"} to this license.`
+    : "";
+  const durationChangeDescription =
+    confirmation?.intent === "change_duration"
       ? `Change this license to ${confirmation.days === 0 ? "lifetime" : `${confirmation.days} days`}.`
       : "";
   const confirmationDescription =
@@ -132,13 +173,9 @@ export function LicenseActions({
       ? "Revoke this license permanently? Existing clients will fail validation."
       : confirmation?.intent === "delete"
         ? "Delete this license and its activation history? This cannot be undone."
-        : confirmation
-          ? role === "reseller"
-            ? salePriceCredits > 0
-              ? `${durationChangeDescription} This action deducts ${salePriceCredits} credits from your balance.`
-              : `${durationChangeDescription} This key's recorded price is 0 credits, so this action is free.`
-            : durationChangeDescription
-          : "";
+        : confirmation?.intent === "extend"
+          ? extendDescription
+          : durationChangeDescription;
 
   return (
     <>
@@ -156,7 +193,15 @@ export function LicenseActions({
               </Button>
               <Button
                 variant={confirmation.intent === "revoke" || confirmation.intent === "delete" ? "danger" : "primary"}
-                onClick={() => run(confirmation.intent, confirmation.days)}
+                onClick={() =>
+                  run(
+                    confirmation.intent,
+                    confirmation.days,
+                    confirmation.intent === "extend" && confirmation.unit
+                      ? { amount: confirmation.amount ?? 30, unit: confirmation.unit }
+                      : undefined,
+                  )
+                }
                 disabled={pending}
               >
                 {pending ? <Loader2 className="size-4 animate-spin" /> : null}
@@ -165,11 +210,43 @@ export function LicenseActions({
                   : confirmation.intent === "revoke"
                     ? "Revoke license"
                     : confirmation.intent === "extend"
-                      ? "Extend 30 days"
+                      ? "Extend license"
                       : "Change duration"}
               </Button>
             </div>
           </div>
+        ) : extendEditorOpen ? (
+          <form className="space-y-4" onSubmit={requestExtend}>
+            <Field label="Extension amount" hint="Lifetime licenses are unchanged.">
+              <div className="flex gap-2">
+                <Input
+                  type="number"
+                  min={1}
+                  max={maxDurationValue(extendUnit)}
+                  value={extendAmount}
+                  onChange={(event) => setExtendAmount(event.target.value)}
+                  required
+                />
+                <select
+                  aria-label="Extension unit"
+                  className="h-9 rounded-lg border border-line bg-ink-2 px-2 text-xs text-fg"
+                  value={extendUnit}
+                  onChange={(event) => setExtendUnit(event.target.value as "hours" | "days")}
+                >
+                  <option value="hours">Hours</option>
+                  <option value="days">Days</option>
+                </select>
+              </div>
+            </Field>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setExtendEditorOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={pending}>
+                Continue
+              </Button>
+            </div>
+          </form>
         ) : durationEditorOpen ? (
           <form className="space-y-4" onSubmit={requestDurationChange}>
             <Field label="New duration" hint="Enter days, or 0 for a lifetime license.">
@@ -280,26 +357,26 @@ export function LicenseActions({
                       </p>
                     </div>
                   ))}
-                  {devices.length > DEVICES_PER_PAGE ? (
+                  {totalDevices > DEVICES_PER_PAGE ? (
                     <div className="flex items-center justify-between gap-2 border-t border-line-soft pt-2 text-[10px] text-muted">
                       <span>
                         {devicePage * DEVICES_PER_PAGE + 1}–
-                        {Math.min((devicePage + 1) * DEVICES_PER_PAGE, devices.length)} of {devices.length}
+                        {Math.min((devicePage + 1) * DEVICES_PER_PAGE, totalDevices)} of {totalDevices}
                       </span>
                       <div className="flex gap-1">
                         <button
                           type="button"
                           className="rounded border border-line px-2 py-1 hover:bg-panel-2 disabled:opacity-40"
-                          onClick={() => setDevicePage((page) => Math.max(0, page - 1))}
-                          disabled={devicePage === 0}
+                          onClick={() => void loadDevices(Math.max(0, devicePage - 1))}
+                          disabled={devicesLoading || devicePage === 0}
                         >
                           Previous
                         </button>
                         <button
                           type="button"
                           className="rounded border border-line px-2 py-1 hover:bg-panel-2 disabled:opacity-40"
-                          onClick={() => setDevicePage((page) => Math.min(devicePageCount - 1, page + 1))}
-                          disabled={devicePage >= devicePageCount - 1}
+                          onClick={() => void loadDevices(Math.min(devicePageCount - 1, devicePage + 1))}
+                          disabled={devicesLoading || devicePage >= devicePageCount - 1}
                         >
                           Next
                         </button>
@@ -333,11 +410,15 @@ export function LicenseActions({
               </Button>
               <Button
                 variant="secondary"
-                onClick={() => setConfirmation({ intent: "extend", days: 30 })}
+                onClick={() => {
+                  setExtendAmount("30");
+                  setExtendUnit("days");
+                  setExtendEditorOpen(true);
+                }}
                 disabled={pending}
               >
                 <CalendarPlus className="size-4" />
-                Extend 30 days
+                Extend
               </Button>
               <Button
                 variant="secondary"

@@ -3,6 +3,7 @@
 import { LogOut } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { toast } from "sonner";
 import { authClient } from "@/lib/auth/client";
 import { cn } from "@/lib/utils";
 
@@ -13,9 +14,15 @@ export function SignOutButton({ className }: { className?: string }) {
   async function signOut() {
     setPending(true);
     try {
-      await authClient.signOut();
+      const result = await authClient.signOut();
+      if (result.error) {
+        toast.error(result.error.message ?? "Could not sign out.");
+        return;
+      }
       router.push("/");
       router.refresh();
+    } catch {
+      toast.error("Could not sign out. Try again.");
     } finally {
       setPending(false);
     }

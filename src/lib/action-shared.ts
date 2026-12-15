@@ -1,10 +1,13 @@
 import { AuthError } from "@/lib/admin";
+import { UserError } from "@/lib/user-error";
 
 export type ActionResult = {
   ok: boolean;
   message?: string;
   keys?: { key: string; preview: string }[];
   requiresTwoFactor?: boolean;
+  requiresEmailVerification?: boolean;
+  recoveryCodes?: string[];
   twoFactorSecret?: string;
   twoFactorUri?: string;
   twoFactorQr?: string;
@@ -16,7 +19,7 @@ export function validOtpCode(value: unknown): string | null {
 }
 
 export function errorMessage(error: unknown): string {
-  if (error instanceof AuthError) return error.message;
-  if (error instanceof Error) return error.message;
-  return "Something went wrong.";
+  if (error instanceof AuthError || error instanceof UserError) return error.message;
+  console.error("[action] unexpected error", error);
+  return "Something went wrong. Please try again.";
 }

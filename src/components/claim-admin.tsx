@@ -11,13 +11,18 @@ export function ClaimAdmin() {
 
   async function claim() {
     setPending(true);
-    const result = await claimAdminAction();
-    setPending(false);
-    if (result.ok) {
-      toast.success(result.message ?? "Owner access claimed.");
-      window.location.reload();
-    } else {
-      toast.error(result.message ?? "Could not claim access.");
+    try {
+      const result = await claimAdminAction();
+      if (result.ok) {
+        toast.success(result.message ?? "Owner access claimed.");
+        window.location.reload();
+      } else {
+        toast.error(result.message ?? "Could not claim access.");
+      }
+    } catch {
+      toast.error("Could not reach the server. Try again.");
+    } finally {
+      setPending(false);
     }
   }
 

@@ -61,7 +61,11 @@ export const products = pgTable("products", {
   keyPriceCredits: integer("key_price_credits").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [uniqueIndex("products_workspace_slug_idx").on(t.workspaceId, t.slug)]);
+}, (t) => [
+  uniqueIndex("products_workspace_slug_idx").on(t.workspaceId, t.slug),
+  check("products_key_price_credits_check", sql`${t.keyPriceCredits} >= 0`),
+  check("products_default_duration_days_check", sql`${t.defaultDurationDays} >= 0`),
+]);
 
 export const admins = pgTable(
   "admins",
@@ -73,12 +77,15 @@ export const admins = pgTable(
     role: adminRole("role").notNull().default("admin"),
     creditBalance: integer("credit_balance").notNull().default(0),
     referrerEmail: text("referrer_email"),
+    active: boolean("active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("admins_single_owner_idx")
       .on(t.workspaceId, t.role)
       .where(sql`${t.role} = 'owner'`),
+    index("admins_workspace_created_idx").on(t.workspaceId, t.createdAt),
+    check("admins_credit_balance_check", sql`${t.creditBalance} >= 0`),
   ],
 );
 
@@ -105,7 +112,10 @@ export const resellers = pgTable("resellers", {
   active: boolean("active").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (t) => [
+  index("resellers_workspace_created_idx").on(t.workspaceId, t.createdAt),
+  check("resellers_credit_balance_check", sql`${t.creditBalance} >= 0`),
+]);
 
 // Licenses and per-key activation history
 
@@ -141,10 +151,15 @@ export const licenses = pgTable(
   },
   (t) => [
     check("licenses_device_limit_check", sql`${t.deviceLimit} between 1 and 10000`),
+    check("licenses_duration_days_check", sql`${t.durationDays} >= 0`),
     index("licenses_status_idx").on(t.status),
     index("licenses_expires_idx").on(t.expiresAt),
     index("licenses_owner_idx").on(t.ownerUserId),
     index("licenses_product_idx").on(t.productId),
+    index("licenses_workspace_created_idx").on(t.workspaceId, t.createdAt),
+    index("licenses_workspace_status_expires_idx").on(t.workspaceId, t.status, t.expiresAt),
+    index("licenses_workspace_product_idx").on(t.workspaceId, t.productId, t.createdAt),
+    index("licenses_workspace_reseller_idx").on(t.workspaceId, t.resellerId, t.createdAt),
   ],
 );
 
@@ -166,6 +181,7 @@ export const activations = pgTable(
   (t) => [
     uniqueIndex("activations_license_hwid_idx").on(t.licenseId, t.hwid),
     index("activations_license_active_idx").on(t.licenseId, t.isActive),
+    index("activations_license_seen_idx").on(t.licenseId, t.isActive, t.lastSeenAt),
     index("activations_hwid_idx").on(t.hwid),
   ],
 );
@@ -188,7 +204,10 @@ export const adminTransactions = pgTable(
     createdBy: text("created_by").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("admin_tx_admin_idx").on(t.adminId)],
+  (t) => [
+    index("admin_tx_admin_idx").on(t.adminId),
+    index("admin_tx_workspace_created_idx").on(t.workspaceId, t.createdAt),
+  ],
 );
 
 export const resellerTransactions = pgTable(
@@ -207,7 +226,10 @@ export const resellerTransactions = pgTable(
     createdBy: text("created_by").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("reseller_tx_reseller_idx").on(t.resellerId)],
+  (t) => [
+    index("reseller_tx_reseller_idx").on(t.resellerId),
+    index("reseller_tx_workspace_created_idx").on(t.workspaceId, t.createdAt),
+  ],
 );
 
 // Audit, settings, rate limits, and panel auth state
@@ -227,7 +249,12 @@ export const auditLogs = pgTable(
     ip: text("ip"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("audit_created_idx").on(t.createdAt), index("audit_action_idx").on(t.action)],
+  (t) => [
+    index("audit_created_idx").on(t.createdAt),
+    index("audit_action_idx").on(t.action),
+    index("audit_workspace_created_idx").on(t.workspaceId, t.createdAt),
+    index("audit_workspace_action_created_idx").on(t.workspaceId, t.action, t.createdAt),
+  ],
 );
 
 export const appSettings = pgTable(
@@ -266,6 +293,8 @@ export const panelTwoFactor = pgTable("panel_two_factor", {
   userId: text("user_id").primaryKey(),
   secretCipher: text("secret_cipher").notNull(),
   enabledAt: timestamp("enabled_at", { withTimezone: true }),
+  lastUsedStep: bigint("last_used_step", { mode: "number" }),
+  recoveryCodeHashes: text("recovery_code_hashes").array(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -281,7 +310,10 @@ export const webhookDeliveries = pgTable(
     error: text("error"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("webhook_created_idx").on(t.createdAt)],
+  (t) => [
+    index("webhook_created_idx").on(t.createdAt),
+    index("webhook_workspace_created_idx").on(t.workspaceId, t.createdAt),
+  ],
 );
 
 export const blacklistEntries = pgTable(

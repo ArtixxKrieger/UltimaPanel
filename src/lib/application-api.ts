@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { db } from "@/lib/db";
+import { dbRead } from "@/lib/db";
 import { products } from "@/lib/db/schema";
 import { decodeApplicationRequest, applicationResponse } from "@/lib/application-security";
 import { hashKey } from "@/lib/keys";
@@ -9,6 +9,8 @@ import { validateLicense } from "@/lib/license";
 import { rateLimit } from "@/lib/rate-limit";
 import { findWorkspaceByPublicId, LICENSE_API_CORS } from "@/lib/license-api";
 import { ipFromHeaders } from "@/lib/utils";
+import { normalizeIpAddress } from "@/lib/ip";
+import { readTextLimited } from "@/lib/read-body";
 
 const payloadSchema = z.object({
   key: z.string().min(4).max(200),
@@ -77,7 +79,7 @@ export async function applicationDocsResponse(
       },
       response: {
         valid: "boolean",
-        code: "valid | invalid_key | expired | disabled | revoked | hwid_required | device_limit_reached | update_required | application_offline | application_maintenance",
+        code: "valid | invalid_key | expired | disabled | revoked | application_offline | application_maintenance | app_version_required | update_required | hwid_required | device_limit_reached",
         application: "{ status, currentVersion, minimumVersion, heartbeatIntervalSeconds, remoteConfig }",
       },
     },
@@ -98,7 +100,13 @@ export async function handleApplicationRequest(
   applicationSlug: string,
   kind: "validate" | "heartbeat",
 ) {
-  const product = await db.query.products.findFirst({
+  const ip = normalizeIpAddress(ipFromHeaders(request.headers)) ?? "unknown";
+  const ipLimit = await rateLimit(`application:ip:${workspaceId}:${ip}`, 60, 60);
+  if (!ipLimit.allowed) {
+    return plainError("Too many requests. Slow down.", "rate_limited", 429);
+  }
+
+  const product = await dbRead.query.products.findFirst({
     where: and(eq(products.workspaceId, workspaceId), eq(products.slug, applicationSlug)),
   });
   if (!product) {
@@ -118,16 +126,7 @@ export async function handleApplicationRequest(
     }
   };
 
-  const ip = ipFromHeaders(request.headers) ?? "unknown";
-  const ipLimit = await rateLimit(`application:ip:${product.id}:${ip}`, 60, 60);
-  if (!ipLimit.allowed) {
-    return respond(
-      { valid: false, code: "rate_limited", message: "Too many requests. Slow down." },
-      429,
-    );
-  }
-
-  const contentType = request.headers.get("content-type")?.split(";")[0].trim();
+  const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
   if (contentType !== "application/json") {
     return respond({ valid: false, code: "unsupported_media_type", message: "Expected application/json." }, 415);
   }
@@ -136,15 +135,11 @@ export async function handleApplicationRequest(
     return respond({ valid: false, code: "request_too_large", message: "Request body cannot exceed 48 KB." }, 413);
   }
 
-  let rawBody: string;
-  try {
-    rawBody = await request.text();
-  } catch {
-    return respond({ valid: false, code: "bad_request", message: "Could not read the request body." }, 400);
-  }
-  if (rawBody.length > 49_152) {
+  const rawBodyResult = await readTextLimited(request, 49_152);
+  if (!rawBodyResult.ok) {
     return respond({ valid: false, code: "request_too_large", message: "Request body cannot exceed 48 KB." }, 413);
   }
+  const rawBody = rawBodyResult.text;
 
   const secured = await decodeApplicationRequest(request, product, rawBody);
   if (!secured.ok) {
@@ -224,6 +219,7 @@ export async function handleApplicationRequest(
     key: parsed.data.key,
     hwid: parsed.data.hwid,
     productSlug: product.slug,
+    appVersion: parsed.data.appVersion,
     ip,
     userAgent: request.headers.get("user-agent"),
   });
@@ -244,7 +240,7 @@ export async function getApplicationApiDocs(
 ) {
   const workspace = await findWorkspaceByPublicId(projectId);
   if (!workspace) return plainError("This application endpoint was not found.", "invalid_project", 404);
-  const product = await db.query.products.findFirst({
+  const product = await dbRead.query.products.findFirst({
     where: and(eq(products.workspaceId, workspace.id), eq(products.slug, applicationSlug)),
   });
   if (!product) return plainError("This application endpoint was not found.", "invalid_application", 404);

@@ -1,12 +1,14 @@
 import { and, eq, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 import { after } from "next/server";
 import { logAudit } from "@/lib/audit";
 import { findActiveBlacklistEntry } from "@/lib/blacklist";
-import { db } from "@/lib/db";
+import { databaseErrorText, db, dbRead } from "@/lib/db";
 import { licenses, type Product } from "@/lib/db/schema";
 import { notifyDiscord } from "@/lib/discord";
+import { normalizeIpAddress } from "@/lib/ip";
 import { encryptSecret, generateLicenseKey, hashKey, keyPreview } from "@/lib/keys";
-import { addDays } from "@/lib/utils";
+import { UserError } from "@/lib/user-error";
 
 export type IssuedKey = {
   id: string;
@@ -29,13 +31,21 @@ export type IssueInput = {
   salePriceCredits?: number;
   deviceLimit?: number;
   ownerUserId?: string | null;
+  wallet?: { type: "admin" | "reseller"; id: string; cost: number } | null;
+};
+
+export type IssueResult = {
+  keys: IssuedKey[];
+  balanceAfter: number | null;
 };
 
 /**
  * Creates keys and returns their plaintext exactly once. Only a hash and an
- * AES-GCM ciphertext are persisted.
+ * AES-GCM ciphertext are persisted. Wallet debit, ledger row, and license
+ * inserts happen in one PostgreSQL function call so a partial failure cannot
+ * charge a customer without issuing keys.
  */
-export async function issueLicenses(input: IssueInput): Promise<IssuedKey[]> {
+export async function issueLicenses(input: IssueInput): Promise<IssueResult> {
   const quantity = Math.max(1, Math.min(input.quantity, 500));
   const durationDays = Math.max(0, Math.min(input.durationDays, 36_500));
   const deviceLimit = Math.max(1, Math.min(input.deviceLimit ?? 1, 10_000));
@@ -43,43 +53,84 @@ export async function issueLicenses(input: IssueInput): Promise<IssuedKey[]> {
   const keys = input.customKeys?.length
     ? input.customKeys.map((key) => key.trim().toUpperCase())
     : Array.from({ length: quantity }, () => generateLicenseKey(input.prefix));
+  if (keys.length > 500) {
+    throw new UserError("A key batch is limited to 500 keys.");
+  }
   if (keys.some((key) => key.length < 12 || key.length > 72 || !/^[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(key))) {
-    throw new Error("Custom keys must be 12–72 letters, numbers, or hyphens.");
+    throw new UserError("Custom keys must be 12–72 letters, numbers, or hyphens.");
   }
-  const generated = keys.map((key) => ({ key, keyHash: hashKey(key) }));
+  const generated = keys.map((key) => ({ id: randomUUID(), key, keyHash: hashKey(key) }));
   if (new Set(generated.map((entry) => entry.keyHash)).size !== generated.length) {
-    throw new Error("Custom keys must be unique.");
+    throw new UserError("Custom keys must be unique.");
   }
-  const plaintextByHash = new Map(generated.map((entry) => [entry.keyHash, entry.key]));
 
-  const inserted = await db
-    .insert(licenses)
-    .values(
-      generated.map(({ key, keyHash }) => ({
-        workspaceId: input.workspaceId,
-        productId: input.productId,
-        keyHash,
-        keyCipher: encryptSecret(key),
-        keyPreview: keyPreview(key),
-        durationDays,
-        deviceLimit,
-        salePriceCredits: input.salePriceCredits ?? 0,
-        expiresAt: null,
-        ownerUserId: input.ownerUserId ?? null,
-        ownerEmail: input.createdBy,
-        resellerId: input.resellerId ?? null,
-        note: input.note?.trim() || null,
-        createdBy: input.createdBy,
-      })),
-    )
-    .returning({ id: licenses.id, keyHash: licenses.keyHash, keyPreview: licenses.keyPreview });
-
-  return inserted.map((row) => ({
-    id: row.id,
-    key: plaintextByHash.get(row.keyHash) ?? "",
-    preview: row.keyPreview,
-    durationDays,
+  const rows = generated.map(({ id, key, keyHash }) => ({
+    id,
+    product_id: input.productId,
+    key_hash: keyHash,
+    key_cipher: encryptSecret(key),
+    key_preview: keyPreview(key),
+    duration_days: durationDays,
+    device_limit: deviceLimit,
+    sale_price_credits: input.salePriceCredits ?? 0,
+    owner_user_id: input.ownerUserId ?? null,
+    owner_email: input.createdBy,
+    reseller_id: input.resellerId ?? null,
+    note: input.note?.trim() || null,
   }));
+
+  const walletType = input.wallet?.type ?? "owner";
+  const walletId = input.wallet?.id ?? null;
+  const cost = input.wallet?.cost ?? 0;
+
+  let resultRow: { outcome: string; balance_after: number | string | null; inserted_count: number | string } | undefined;
+  try {
+    const result = await db.execute<{
+      outcome: string;
+      balance_after: number | string | null;
+      inserted_count: number | string;
+    }>(sql`
+      SELECT outcome, balance_after, inserted_count
+      FROM public.issue_licenses_charged(
+        ${input.workspaceId}::uuid,
+        ${walletType}::text,
+        ${walletId}::uuid,
+        ${cost}::integer,
+        ${input.createdBy}::text,
+        ${JSON.stringify(rows)}::jsonb
+      )
+    `);
+    resultRow = result.rows[0];
+  } catch (error) {
+    if (/duplicate key|license_insert_count_mismatch/i.test(databaseErrorText(error))) {
+      throw new UserError("One or more keys already exist. Retry with different custom keys.");
+    }
+    throw error;
+  }
+
+  if (!resultRow) throw new Error("Key issuance returned no result.");
+  if (resultRow.outcome === "insufficient_credits") {
+    throw new UserError("Insufficient credits for this batch.");
+  }
+  if (resultRow.outcome === "duplicate_key") {
+    throw new UserError("One or more keys already exist. Retry with different custom keys.");
+  }
+  if (resultRow.outcome === "invalid_wallet") {
+    throw new UserError("Your panel account could not be charged for this batch.");
+  }
+  if (resultRow.outcome !== "ok") {
+    throw new Error(`Key issuance failed: ${resultRow.outcome}`);
+  }
+
+  return {
+    keys: generated.map((entry) => ({
+      id: entry.id,
+      key: entry.key,
+      preview: keyPreview(entry.key),
+      durationDays,
+    })),
+    balanceAfter: resultRow.balance_after === null ? null : Number(resultRow.balance_after),
+  };
 }
 
 export type ValidationCode =
@@ -91,6 +142,10 @@ export type ValidationCode =
   | "product_disabled"
   | "product_mismatch"
   | "application_required"
+  | "application_offline"
+  | "application_maintenance"
+  | "app_version_required"
+  | "update_required"
   | "hwid_required"
   | "device_limit_reached"
   | "blocked_ip"
@@ -115,8 +170,10 @@ type ValidateArgs = {
   key: string;
   hwid?: string | null;
   productSlug?: string;
+  appVersion?: string | null;
   ip?: string | null;
   userAgent?: string | null;
+  allowLegacyVersionBypass?: boolean;
 };
 
 const MESSAGES: Record<ValidationCode, string> = {
@@ -128,42 +185,75 @@ const MESSAGES: Record<ValidationCode, string> = {
   product_disabled: "This product is no longer available.",
   product_mismatch: "This key does not belong to the selected product.",
   application_required: "This license must be validated through its application endpoint.",
+  application_offline: "This application is currently offline.",
+  application_maintenance: "This application is under maintenance.",
+  app_version_required: "Send appVersion to use this application endpoint.",
+  update_required: "Update the application before validating this license.",
   hwid_required: "This license requires a hardware ID.",
   device_limit_reached: "This license has reached its device limit.",
   blocked_ip: "This IP address is blocked.",
   blocked_hwid: "This device is blocked.",
 };
 
+function compareVersions(left: string, right: string) {
+  const leftParts = left.split(".").map(Number);
+  const rightParts = right.split(".").map(Number);
+  for (let index = 0; index < 3; index += 1) {
+    const difference = (leftParts[index] ?? 0) - (rightParts[index] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return 0;
+}
+
+function normalizeHwid(raw: string | null | undefined): string | null {
+  return raw ? raw.replace(/[\u0000-\u001F\u007F]/g, "").trim().slice(0, 200) || null : null;
+}
+
 async function reject(
   code: ValidationCode,
   args: ValidateArgs,
   targetId?: string,
   targetType = "license",
+  message?: string,
 ): Promise<ValidationResponse> {
-  await logAudit({
-    workspaceId: args.workspaceId,
-    actorType: "api",
-    actorLabel: "license-api",
-    action: `license.validate.${code}`,
-    targetType,
-    targetId: targetId ?? null,
-    metadata: { hwid: args.hwid ?? null },
-    ip: args.ip ?? null,
-  });
-  return { valid: false, code, message: MESSAGES[code] };
+  after(() =>
+    logAudit({
+      workspaceId: args.workspaceId,
+      actorType: "api",
+      actorLabel: "license-api",
+      action: `license.validate.${code}`,
+      targetType,
+      targetId: targetId ?? null,
+      metadata: { hwid: normalizeHwid(args.hwid) },
+      ip: normalizeIpAddress(args.ip),
+    }),
+  );
+  return { valid: false, code, message: message ?? MESSAGES[code] };
 }
 
 export async function validateLicense(args: ValidateArgs): Promise<ValidationResponse> {
   const trimmedKey = args.key?.trim();
-  if (!trimmedKey) return { valid: false, code: "invalid_key", message: "License key is required." };
+  if (!trimmedKey || /[\u0000-\u001F\u007F]/.test(trimmedKey)) {
+    return { valid: false, code: "invalid_key", message: "License key is required." };
+  }
 
-  const blockedEntry = await findActiveBlacklistEntry(args);
+  const normalizedIp = normalizeIpAddress(args.ip);
+  const hwid = normalizeHwid(args.hwid);
+  const userAgent = args.userAgent
+    ? args.userAgent.replace(/[\u0000-\u001F\u007F]/g, " ").trim().slice(0, 400) || null
+    : null;
+
+  const blockedEntry = await findActiveBlacklistEntry({
+    workspaceId: args.workspaceId,
+    ip: normalizedIp,
+    hwid,
+  });
   if (blockedEntry) {
     const code = blockedEntry.type === "ip" ? "blocked_ip" : "blocked_hwid";
     return await reject(code, args, blockedEntry.id, "blacklist_entry");
   }
 
-  const license = await db.query.licenses.findFirst({
+  const license = await dbRead.query.licenses.findFirst({
     where: and(eq(licenses.keyHash, hashKey(trimmedKey)), eq(licenses.workspaceId, args.workspaceId)),
     with: { product: true },
   });
@@ -179,32 +269,48 @@ export async function validateLicense(args: ValidateArgs): Promise<ValidationRes
   if (license.status === "disabled") return await reject("disabled", args, license.id);
 
   const product: Product | null = license.product;
-  if (product && !product.active) return await reject("product_disabled", args, license.id);
+  if (product) {
+    if (!product.active) return await reject("product_disabled", args, license.id);
+    if (product.serviceStatus === "offline") {
+      return await reject("application_offline", args, license.id);
+    }
+    if (product.serviceStatus === "maintenance") {
+      return await reject(
+        "application_maintenance",
+        args,
+        license.id,
+        "license",
+        product.maintenanceMessage || MESSAGES.application_maintenance,
+      );
+    }
+    if (!args.allowLegacyVersionBypass) {
+      if (product.minimumVersion !== "0.0.0" && !args.appVersion) {
+        return await reject("app_version_required", args, license.id);
+      }
+      if (args.appVersion && compareVersions(args.appVersion, product.minimumVersion) < 0) {
+        return await reject("update_required", args, license.id);
+      }
+    }
+  }
 
   if (license.expiresAt && license.expiresAt.getTime() <= Date.now()) {
     return await reject("expired", args, license.id);
   }
 
-  const hwid = args.hwid?.trim() || null;
   if (!hwid) return await reject("hwid_required", args, license.id);
 
-  const now = new Date();
-  const startsNow = license.expiresAt === null && license.durationDays > 0;
-  const expiresAt = startsNow
-    ? new Date(addDays(now, license.durationDays).getTime() + license.pendingExtensionMinutes * 60_000)
-    : license.expiresAt;
-  const normalizedIp = args.ip && args.ip !== "unknown" ? args.ip : null;
   const claimResult = await db.execute<{
     outcome: string;
     is_new: boolean | string;
     active_devices: number | string;
+    expires_at: Date | string | null;
   }>(sql`
-    SELECT outcome, is_new, active_devices
+    SELECT outcome, is_new, active_devices, expires_at
     FROM public.claim_license_device(
       ${license.id}::uuid,
       ${hwid}::text,
       ${normalizedIp}::text,
-      ${args.userAgent?.slice(0, 400) ?? null}::text
+      ${userAgent}::text
     )
   `);
   const claim = claimResult.rows[0];
@@ -213,19 +319,11 @@ export async function validateLicense(args: ValidateArgs): Promise<ValidationRes
     return await reject("device_limit_reached", args, license.id);
   }
 
-  await db
-    .update(licenses)
-    .set({
-      expiresAt: startsNow ? sql`coalesce(${licenses.expiresAt}, ${expiresAt})` : license.expiresAt,
-      pendingExtensionMinutes: startsNow
-        ? sql`case when ${licenses.expiresAt} is null then 0 else ${licenses.pendingExtensionMinutes} end`
-        : license.pendingExtensionMinutes,
-      lastValidatedAt: now,
-      ...(normalizedIp ? { lastValidatedIp: normalizedIp } : {}),
-      validationCount: sql`${licenses.validationCount} + 1`,
-      updatedAt: now,
-    })
-    .where(eq(licenses.id, license.id));
+  const claimsExpiresAt = claim.expires_at ? new Date(claim.expires_at) : null;
+  const expiresAt = claimsExpiresAt && !Number.isNaN(claimsExpiresAt.getTime()) ? claimsExpiresAt : license.expiresAt;
+  if (expiresAt && expiresAt.getTime() <= Date.now()) {
+    return await reject("expired", args, license.id);
+  }
 
   const isNewDevice = claim.is_new === true || claim.is_new === "t";
   if (isNewDevice) {
@@ -237,7 +335,7 @@ export async function validateLicense(args: ValidateArgs): Promise<ValidationRes
       targetType: "license",
       targetId: license.id,
       metadata: { preview: license.keyPreview, hwid },
-      ip: args.ip ?? null,
+      ip: normalizedIp,
     });
     after(() =>
       notifyDiscord({
@@ -269,7 +367,7 @@ export async function validateLicense(args: ValidateArgs): Promise<ValidationRes
 }
 
 export async function findLicenseByKey(rawKey: string, workspaceId: string) {
-  return db.query.licenses.findFirst({
+  return dbRead.query.licenses.findFirst({
     where: and(eq(licenses.keyHash, hashKey(rawKey.trim())), eq(licenses.workspaceId, workspaceId)),
     with: { product: true },
   });

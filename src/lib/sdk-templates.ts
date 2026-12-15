@@ -93,7 +93,7 @@ inline std::string toHex(const unsigned char* data, std::size_t size) {
 
 inline std::string base64UrlEncode(const unsigned char* data, std::size_t size) {
     if (size > static_cast<std::size_t>(INT_MAX)) return {};
-    std::string output(4 * ((size + 2) / 3), '\\0');
+    std::string output(4 * ((size + 2) / 3) + 1, '\\0');
     const int written = EVP_EncodeBlock(
         reinterpret_cast<unsigned char*>(output.data()), data, static_cast<int>(size)
     );
@@ -318,26 +318,31 @@ inline ValidationResult requestLicense(
     }
 
     try {
-        if (kRequireEncryption) {
+        nlohmann::json json = nlohmann::json::parse(responseBody);
+        if (kRequireEncryption && json.is_object() && json.value("v", 0) == 1
+            && json.contains("iv") && json.contains("ciphertext") && json.contains("tag")) {
             std::string decrypted;
             if (!decryptBody(responseBody, path, decrypted)) {
                 result.code = "bad_response";
                 result.message = "Could not decrypt the server response.";
                 return result;
             }
-            responseBody = std::move(decrypted);
+            json = nlohmann::json::parse(decrypted);
         }
-        const auto json = nlohmann::json::parse(responseBody);
         result.code = json.value("code", std::string("unknown"));
         result.message = json.value("message", std::string("No response message."));
         result.valid = httpStatus >= 200 && httpStatus < 300 && json.value("valid", false);
         if (json.contains("application") && json["application"].is_object()) {
             const auto& application = json["application"];
-            result.currentVersion = application.value("currentVersion", std::string{});
-            result.forceUpdateUrl = application.value("forceUpdateUrl", std::string{});
-            result.heartbeatIntervalSeconds = application.value(
-                "heartbeatIntervalSeconds", kHeartbeatIntervalSeconds
-            );
+            if (application.contains("currentVersion") && application["currentVersion"].is_string()) {
+                result.currentVersion = application["currentVersion"].get<std::string>();
+            }
+            if (application.contains("forceUpdateUrl") && application["forceUpdateUrl"].is_string()) {
+                result.forceUpdateUrl = application["forceUpdateUrl"].get<std::string>();
+            }
+            if (application.contains("heartbeatIntervalSeconds") && application["heartbeatIntervalSeconds"].is_number_integer()) {
+                result.heartbeatIntervalSeconds = application["heartbeatIntervalSeconds"].get<int>();
+            }
             if (application.contains("remoteConfig") && application["remoteConfig"].is_object()) {
                 result.remoteConfig = application["remoteConfig"];
             }

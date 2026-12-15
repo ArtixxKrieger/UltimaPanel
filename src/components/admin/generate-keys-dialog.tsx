@@ -24,11 +24,13 @@ type ProductOption = {
 
 export function GenerateKeysDialog({
   products,
+  hasApplications = false,
   role,
   availableCredits,
   twoFactorEnabled,
 }: {
   products: ProductOption[];
+  hasApplications?: boolean;
   role: "owner" | "admin" | "reseller";
   availableCredits: number | null;
   twoFactorEnabled: boolean;
@@ -52,6 +54,7 @@ export function GenerateKeysDialog({
         open={open}
         onClose={() => setOpen(false)}
         products={products}
+        hasApplications={hasApplications}
         role={role}
         availableCredits={availableCredits}
         twoFactorEnabled={twoFactorEnabled}
@@ -64,6 +67,7 @@ function GenerateKeysSession({
   open,
   onClose,
   products,
+  hasApplications,
   role,
   availableCredits,
   twoFactorEnabled,
@@ -71,6 +75,7 @@ function GenerateKeysSession({
   open: boolean;
   onClose: () => void;
   products: ProductOption[];
+  hasApplications: boolean;
   role: "owner" | "admin" | "reseller";
   availableCredits: number | null;
   twoFactorEnabled: boolean;
@@ -86,7 +91,8 @@ function GenerateKeysSession({
   const durationDefault = selected?.defaultDurationDays ?? 30;
   const customKeyCount = customKeysText.split(/\r?\n/).map((value) => value.trim()).filter(Boolean).length;
   const chargeCount = customKeyCount || quantity;
-  const pricePerKey = selected?.keyPriceCredits ?? (products.length === 0 ? 1 : 0);
+  const noAvailableApplication = products.length === 0 && hasApplications;
+  const pricePerKey = selected?.keyPriceCredits ?? (products.length === 0 && !hasApplications ? 1 : 0);
   const estimatedCost = pricePerKey * chargeCount;
   const needsCredits = role !== "owner";
   const needsTwoFactor = requiresTwoFactorForKeyBatch(chargeCount);
@@ -172,14 +178,20 @@ function GenerateKeysSession({
       ) : (
         <form action={formAction} className="space-y-4">
           <Field label="Application" hint="Keys are bound to this application's validation endpoint and license defaults.">
-            <Select name="productId" value={productId} onChange={(event) => setProductId(event.target.value)}>
-              {products.length === 0 ? <option value="none">No application</option> : null}
-              {products.map((product) => (
-                <option key={product.id} value={product.id}>
-                  {product.name}
-                </option>
-              ))}
-            </Select>
+            {noAvailableApplication ? (
+              <p className="rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-xs text-warning">
+                All applications are disabled. Enable one in Applications before generating keys.
+              </p>
+            ) : (
+              <Select name="productId" value={productId} onChange={(event) => setProductId(event.target.value)}>
+                {products.length === 0 ? <option value="none">No application</option> : null}
+                {products.map((product) => (
+                  <option key={product.id} value={product.id}>
+                    {product.name}
+                  </option>
+                ))}
+              </Select>
+            )}
           </Field>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -277,7 +289,7 @@ function GenerateKeysSession({
             <Button variant="secondary" onClick={onClose}>
               Cancel
             </Button>
-            <SubmitButton pendingText="Generating…" disabled={twoFactorBlocked}>
+            <SubmitButton pendingText="Generating…" disabled={twoFactorBlocked || noAvailableApplication}>
               <Sparkles className="size-4" />
               Generate
             </SubmitButton>

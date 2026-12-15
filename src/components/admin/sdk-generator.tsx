@@ -34,6 +34,10 @@ export function SdkConsole({
   );
   const [sdkType, setSdkType] = useState<SdkType>("json");
   const product = products.find((item) => item.id === productId);
+  const effectiveSdkType: SdkType =
+    sdkType === "kuro" && (!product || !product.allowLegacyConnect || !product.legacySecret)
+      ? "json"
+      : sdkType;
 
   if (!product) {
     return (
@@ -61,7 +65,7 @@ export function SdkConsole({
         <p className="text-sm font-medium text-fg">API protection is not configured</p>
         <p className="mt-1 text-xs leading-relaxed text-muted">
           This application requires HMAC or AES-GCM, but the server cannot derive its SDK keys. Configure
-          <code className="mono mx-1 text-fg">KEY_ENCRYPTION_SECRET</code>
+          <code className="mono mx-1 text-fg">APPLICATION_API_SECRET</code> (or the legacy <code className="mono text-fg">KEY_ENCRYPTION_SECRET</code>)
           and reload the panel before generating code.
         </p>
       </Card>
@@ -69,16 +73,16 @@ export function SdkConsole({
   }
 
   const productBase = `${projectBase}/applications/${encodeURIComponent(product.slug)}`;
-  const endpoint = sdkType === "kuro" ? `${productBase}/connect` : `${productBase}/validate`;
+  const endpoint = effectiveSdkType === "kuro" ? `${productBase}/connect` : `${productBase}/validate`;
   const heartbeatEndpoint = `${productBase}/heartbeat`;
-  const curlAllowed = sdkType === "kuro" || (!product.requireHmac && !product.requireEncryption);
+  const curlAllowed = effectiveSdkType === "kuro" || (!product.requireHmac && !product.requireEncryption);
   const code = (format: CodeFormat) =>
     format === "cpp"
-      ? sdkType === "kuro"
+      ? effectiveSdkType === "kuro"
         ? kuroCppSdk(endpoint, product)
         : jsonCppSdk(endpoint, heartbeatEndpoint, product)
       : curlAllowed
-        ? curlExample(endpoint, product, sdkType)
+        ? curlExample(endpoint, product, effectiveSdkType)
         : "cURL is unavailable because this application requires HMAC signatures or AES-256-GCM encryption. Use the generated C++ SDK.";
 
   return (
@@ -113,7 +117,7 @@ export function SdkConsole({
           SDK type
           <Select
             id="sdk-type"
-            value={sdkType}
+            value={effectiveSdkType}
             onChange={(event) => setSdkType(event.target.value as SdkType)}
             className="mt-1.5"
           >
@@ -134,13 +138,13 @@ export function SdkConsole({
             </p>
           </div>
           <span className="shrink-0 rounded-md border border-line-soft bg-panel-2 px-2.5 py-1.5 text-[10px] font-medium uppercase tracking-wide text-muted">
-            {sdkType === "kuro" ? "Legacy compatibility" : "Recommended"}
+            {effectiveSdkType === "kuro" ? "Legacy compatibility" : "Recommended"}
           </span>
         </div>
-        <CodePanel sdkType={sdkType} code={code} curlAllowed={curlAllowed} />
+        <CodePanel sdkType={effectiveSdkType} code={code} curlAllowed={curlAllowed} />
       </Card>
 
-      <ApiTester endpoint={endpoint} sdkType={sdkType} product={product} />
+      <ApiTester endpoint={endpoint} sdkType={effectiveSdkType} product={product} />
     </div>
   );
 }
@@ -346,10 +350,12 @@ async function prepareProtectedRequest(
 
 async function parseProtectedResponse(response: Response, product: ProductOption, pathname: string) {
   const rawBody = await response.text();
-  if (!product.requireEncryption) return JSON.parse(rawBody) as unknown;
-  const envelope = JSON.parse(rawBody) as { v?: number; iv?: string; ciphertext?: string; tag?: string };
+  const parsed = JSON.parse(rawBody) as unknown;
+  if (!product.requireEncryption) return parsed;
+  const envelope = parsed as { v?: number; iv?: string; ciphertext?: string; tag?: string };
   if (envelope.v !== 1 || !envelope.iv || !envelope.ciphertext || !envelope.tag) {
-    throw new Error("The server returned an invalid encryption envelope.");
+    // Early errors (rate limit, invalid route) are plaintext; surface them instead of a decrypt error.
+    return parsed;
   }
   const key = await crypto.subtle.importKey("raw", hexToBytes(product.encryptionKey), "AES-GCM", false, ["decrypt"]);
   const ciphertext = base64UrlToBytes(envelope.ciphertext);

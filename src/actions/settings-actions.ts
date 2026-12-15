@@ -7,16 +7,17 @@ import { requireAdmin, requireOwner } from "@/lib/admin";
 import { errorMessage, type ActionResult } from "@/lib/action-shared";
 import { logAudit } from "@/lib/audit";
 import { normalizeBlacklistTarget } from "@/lib/blacklist";
-import { db } from "@/lib/db";
+import { db, dbRead } from "@/lib/db";
 import { appSettings, blacklistEntries } from "@/lib/db/schema";
 import { notifyDiscord, WEBHOOK_SETTING_KEY } from "@/lib/discord";
 import { durationToMinutes, MAX_DURATION_MINUTES } from "@/lib/duration";
+import { cleanText, isSafeHttpUrl } from "@/lib/sanitize";
 
 export async function saveWebhookAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   try {
     const admin = await requireOwner();
-    const url = String(formData.get("webhookUrl") ?? "").trim();
-    if (url && !/^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\//.test(url)) {
+    const url = cleanText(formData.get("webhookUrl"), 2048);
+    if (url && (!isSafeHttpUrl(url) || !/^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\//.test(url))) {
       return { ok: false, message: "Enter a valid Discord webhook URL." };
     }
 
@@ -82,8 +83,8 @@ export async function addBlacklistEntryAction(_prev: ActionResult, formData: For
     const durationValue = String(formData.get("durationValue") ?? "").trim();
     const parsed = blacklistSchema.safeParse({
       type: formData.get("type"),
-      targetValue: formData.get("targetValue"),
-      reason: formData.get("reason"),
+      targetValue: cleanText(formData.get("targetValue"), 200),
+      reason: cleanText(formData.get("reason"), 200),
       durationValue: durationValue || null,
       durationUnit: formData.get("durationUnit"),
     });
@@ -152,7 +153,7 @@ export async function removeBlacklistEntryAction(id: string): Promise<ActionResu
     const admin = await requireAdmin();
     if (!z.string().uuid().safeParse(id).success) return { ok: false, message: "Invalid blacklist entry." };
 
-    const entry = await db.query.blacklistEntries.findFirst({
+    const entry = await dbRead.query.blacklistEntries.findFirst({
       where: and(eq(blacklistEntries.id, id), eq(blacklistEntries.workspaceId, admin.workspaceId)),
       columns: { type: true, targetValue: true, reason: true },
     });
@@ -184,8 +185,8 @@ export async function removeBlacklistEntryAction(id: string): Promise<ActionResu
 export async function savePanelNameAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   try {
     const owner = await requireOwner();
-    const name = String(formData.get("panelName") ?? "").trim();
-    if (name.length < 2 || name.length > 60) return { ok: false, message: "Panel name must be 2–60 characters." };
+    const name = cleanText(formData.get("panelName"), 60);
+    if (name.length < 2) return { ok: false, message: "Panel name must be 2–60 characters." };
     await db
       .insert(appSettings)
       .values({ workspaceId: owner.workspaceId, key: "panel_name", value: name, updatedAt: new Date() })

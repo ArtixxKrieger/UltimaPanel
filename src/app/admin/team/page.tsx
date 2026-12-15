@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { EmptyState, PageHeader } from "@/components/ui/page";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { requirePanelAccessPage } from "@/lib/admin";
-import { db } from "@/lib/db";
+import { dbRead } from "@/lib/db";
 import { admins, resellers } from "@/lib/db/schema";
 import { formatDay } from "@/lib/utils";
 
@@ -17,14 +17,28 @@ export default async function TeamPage() {
   if (role === "reseller") redirect("/admin");
 
   const [adminRows, resellerRows] = await Promise.all([
-    db.select().from(admins).where(eq(admins.workspaceId, workspaceId)).orderBy(desc(admins.createdAt)),
-    db.select().from(resellers).where(eq(resellers.workspaceId, workspaceId)).orderBy(desc(resellers.createdAt)),
+    dbRead.select().from(admins).where(eq(admins.workspaceId, workspaceId)).orderBy(desc(admins.createdAt)),
+    dbRead.select().from(resellers).where(eq(resellers.workspaceId, workspaceId)).orderBy(desc(resellers.createdAt)),
   ]);
-  const ownerEmail = adminRows.find((row) => row.role === "owner")?.email;
-  const adminEmails = new Set(adminRows.filter((row) => row.role === "admin").map((row) => row.email));
+  const envOwnerEmails = (process.env.ADMIN_EMAILS ?? "")
+    .split(",")
+    .map((email) => email.trim().toLowerCase())
+    .filter(Boolean);
+  const ownerEmails = new Set([
+    ...envOwnerEmails,
+    ...adminRows.filter((row) => row.role === "owner").map((row) => row.email.toLowerCase()),
+  ]);
+  const adminEmails = new Set(
+    adminRows.filter((row) => row.role === "admin" && row.active).map((row) => row.email.toLowerCase()),
+  );
   const referrals = [...adminRows, ...resellerRows];
-  const ownerReferrals = referrals.filter((row) => row.referrerEmail === ownerEmail).length;
-  const adminReferrals = referrals.filter((row) => row.referrerEmail && adminEmails.has(row.referrerEmail)).length;
+  const ownerReferrals = referrals.filter(
+    (row) => row.referrerEmail && ownerEmails.has(row.referrerEmail.toLowerCase()),
+  ).length;
+  const adminReferrals = referrals.filter(
+    (row) => row.referrerEmail && adminEmails.has(row.referrerEmail.toLowerCase()),
+  ).length;
+  const visibleAdminRows = adminRows.filter((row) => row.active);
 
   return (
     <div className="space-y-5">
@@ -51,10 +65,10 @@ export default async function TeamPage() {
         <CardHeader>
           <div>
             <CardTitle>Admins</CardTitle>
-            <CardDescription>Admins manage applications, keys, and reseller accounts. Credits are charged at key generation; only the owner manages admin accounts and balances.</CardDescription>
+            <CardDescription>Admins manage applications, keys, and reseller accounts. Credits are charged at key generation; only the owner manages admin accounts, balances, and reseller credit adjustments.</CardDescription>
           </div>
         </CardHeader>
-        {adminRows.length === 0 ? (
+        {visibleAdminRows.length === 0 ? (
           <EmptyState title="No team members" description="Claim owner access to start managing the panel." />
         ) : (
           <Table>
@@ -69,7 +83,7 @@ export default async function TeamPage() {
               </TR>
             </THead>
             <TBody>
-              {adminRows.map((row) => (
+              {visibleAdminRows.map((row) => (
                 <TR key={row.id}>
                   <TD className="text-xs text-fg">{row.email}</TD>
                   <TD>
@@ -128,7 +142,9 @@ export default async function TeamPage() {
                   <TD className="text-xs text-muted">{row.referrerEmail ?? "—"}</TD>
                   <TD className="mono text-xs">{row.creditBalance}</TD>
                   <TD className="text-xs text-muted">{formatDay(row.createdAt)}</TD>
-                  <TD className="text-right"><RemovePanelUserButton id={row.id} kind="reseller" label={row.name} /></TD>
+                  <TD className="text-right">
+                    {row.active ? <RemovePanelUserButton id={row.id} kind="reseller" label={row.name} /> : "—"}
+                  </TD>
                 </TR>
               ))}
             </TBody>

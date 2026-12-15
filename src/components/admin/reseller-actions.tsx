@@ -17,7 +17,7 @@ import { SubmitButton } from "@/components/ui/submit-button";
 
 const initial: ActionResult = { ok: false };
 
-export function NewResellerDialog() {
+export function NewResellerDialog({ canAssignCredits }: { canAssignCredits: boolean }) {
   const [open, setOpen] = useState(false);
   const [session, setSession] = useState(0);
 
@@ -32,12 +32,25 @@ export function NewResellerDialog() {
         <Plus className="size-4" />
         New reseller
       </Button>
-      <NewResellerSession key={session} open={open} onClose={() => setOpen(false)} />
+      <NewResellerSession
+        key={session}
+        open={open}
+        onClose={() => setOpen(false)}
+        canAssignCredits={canAssignCredits}
+      />
     </>
   );
 }
 
-function NewResellerSession({ open, onClose }: { open: boolean; onClose: () => void }) {
+function NewResellerSession({
+  open,
+  onClose,
+  canAssignCredits,
+}: {
+  open: boolean;
+  onClose: () => void;
+  canAssignCredits: boolean;
+}) {
   const router = useRouter();
   const [state, formAction] = useActionState(createResellerAction, initial);
 
@@ -75,9 +88,15 @@ function NewResellerSession({ open, onClose }: { open: boolean; onClose: () => v
           <Field label="Contact email">
             <Input name="email" type="email" placeholder="sales@acme.test" required />
           </Field>
-          <Field label="Starting credits" hint="Credits are charged when this reseller generates keys.">
-            <Input name="credits" type="number" min={0} max={1000000} defaultValue={0} />
-          </Field>
+          {canAssignCredits ? (
+            <Field label="Starting credits" hint="Credits are charged when this reseller generates keys.">
+              <Input name="credits" type="number" min={0} max={1000000} defaultValue={0} />
+            </Field>
+          ) : (
+            <p className="rounded-lg border border-line-soft bg-ink-2 px-3 py-2 text-xs text-muted">
+              The reseller starts with 0 credits. Only the owner can assign or adjust reseller credits.
+            </p>
+          )}
           <div className="flex justify-end gap-2 border-t border-line-soft pt-4">
             <Button variant="secondary" onClick={onClose}>
               Cancel
@@ -98,11 +117,13 @@ export function ResellerRowActions({
   name,
   active,
   credits,
+  canManageCredits,
 }: {
   id: string;
   name: string;
   active: boolean;
   credits: number;
+  canManageCredits: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -138,21 +159,27 @@ export function ResellerRowActions({
       </Button>
       <Modal open={open} onClose={() => setOpen(false)} title={name} description={`Balance: ${credits} credits`}>
         <div className="space-y-5">
-          <form action={formAction} className="space-y-3">
-            <input type="hidden" name="resellerId" value={id} />
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Adjust credits" hint="Negative removes credits.">
-                <Input name="amount" type="number" defaultValue={50} required />
-              </Field>
-              <Field label="Reason">
-                <Input name="reason" placeholder="Bank transfer" />
-              </Field>
-            </div>
-            <SubmitButton variant="secondary" pendingText="Updating…">
-              <Wallet className="size-4" />
-              Apply adjustment
-            </SubmitButton>
-          </form>
+          {canManageCredits ? (
+            <form action={formAction} className="space-y-3">
+              <input type="hidden" name="resellerId" value={id} />
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Adjust credits" hint="Negative removes credits.">
+                  <Input name="amount" type="number" defaultValue={50} required />
+                </Field>
+                <Field label="Reason">
+                  <Input name="reason" placeholder="Bank transfer" />
+                </Field>
+              </div>
+              <SubmitButton variant="secondary" pendingText="Updating…">
+                <Wallet className="size-4" />
+                Apply adjustment
+              </SubmitButton>
+            </form>
+          ) : (
+            <p className="rounded-lg border border-line-soft bg-ink-2 px-3 py-2 text-xs text-muted">
+              Only the owner can adjust reseller credits.
+            </p>
+          )}
 
           <div className="border-t border-line-soft pt-4">
             <Button variant="secondary" size="sm" onClick={toggle} disabled={busy}>

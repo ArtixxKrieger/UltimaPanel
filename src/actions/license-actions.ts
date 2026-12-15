@@ -1,6 +1,6 @@
 "use server";
 
-import { and, desc, eq, gt, gte, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
@@ -11,16 +11,14 @@ import {
 } from "@/lib/admin";
 import { errorMessage, type ActionResult } from "@/lib/action-shared";
 import { logAudit } from "@/lib/audit";
-import { db } from "@/lib/db";
-import { durationToMinutes, MAX_DURATION_MINUTES } from "@/lib/duration";
+import { db, dbRead } from "@/lib/db";
+import { durationToMinutes, MAX_DURATION_MINUTES, maxDurationValue } from "@/lib/duration";
 import {
   admins,
-  adminTransactions,
   activations,
   licenses,
   products,
   resellers,
-  resellerTransactions,
 } from "@/lib/db/schema";
 import { notifyDiscord } from "@/lib/discord";
 import { decryptSecret } from "@/lib/keys";
@@ -30,6 +28,7 @@ import {
   requiresTwoFactorForBulkAction,
   requiresTwoFactorForKeyBatch,
 } from "@/lib/two-factor-policy";
+import { cleanMultiline, cleanText, isSafeUuid } from "@/lib/sanitize";
 
 const generateSchema = z.object({
   productId: z.string().min(1),
@@ -49,9 +48,9 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
       quantity: formData.get("quantity"),
       durationDays: formData.get("durationDays"),
       deviceLimit: formData.get("deviceLimit") ?? 1,
-      note: formData.get("note") || undefined,
-      prefix: formData.get("prefix") || undefined,
-      customKeys: String(formData.get("customKeys") ?? "").trim() || undefined,
+      note: cleanText(formData.get("note"), 200) || undefined,
+      prefix: cleanText(formData.get("prefix"), 8) || undefined,
+      customKeys: cleanMultiline(formData.get("customKeys"), 50_000) || undefined,
     });
     if (!parsed.success) {
       return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid input" };
@@ -65,7 +64,7 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
     }
 
     if (parsed.data.productId === "none") {
-      const existingProduct = await db.query.products.findFirst({
+      const existingProduct = await dbRead.query.products.findFirst({
         where: eq(products.workspaceId, workspaceId),
         columns: { id: true },
       });
@@ -75,10 +74,13 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
     }
 
     const productId = parsed.data.productId === "none" ? null : parsed.data.productId;
+    if (productId !== null && !isSafeUuid(productId)) {
+      return { ok: false, message: "Application not found." };
+    }
     let salePriceCredits = productId ? 0 : 1;
     let resellerId: string | null = null;
     if (productId) {
-      const product = await db.query.products.findFirst({
+      const product = await dbRead.query.products.findFirst({
         where: and(eq(products.id, productId), eq(products.workspaceId, workspaceId)),
         columns: { id: true, name: true, keyPriceCredits: true, active: true },
       });
@@ -92,150 +94,63 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
       await requireTwoFactorEnabled(user.id);
     }
     const totalCost = salePriceCredits * quantity;
-    let debitedBalance: number | null = null;
-    let walletId: string | null = null;
-    let walletType: "admin" | "reseller" | null = null;
+    let wallet: { type: "admin" | "reseller"; id: string; cost: number } | null = null;
+
     if (role === "reseller") {
-      const reseller = await db.query.resellers.findFirst({
+      const reseller = await dbRead.query.resellers.findFirst({
         where: and(eq(resellers.userId, user.id), eq(resellers.workspaceId, workspaceId)),
-        columns: { id: true, creditBalance: true, name: true, active: true },
+        columns: { id: true, active: true },
       });
       if (!reseller?.active) return { ok: false, message: "Reseller account is inactive." };
       resellerId = reseller.id;
-      walletId = reseller.id;
-      walletType = "reseller";
-      const [debited] = await db
-        .update(resellers)
-        .set({ creditBalance: sql`${resellers.creditBalance} - ${totalCost}`, updatedAt: new Date() })
-        .where(
-          and(
-            eq(resellers.id, reseller.id),
-            eq(resellers.workspaceId, workspaceId),
-            eq(resellers.active, true),
-            gte(resellers.creditBalance, totalCost),
-          ),
-        )
-        .returning({ creditBalance: resellers.creditBalance });
-      if (!debited) return { ok: false, message: "Insufficient credits for this batch." };
-      debitedBalance = debited.creditBalance;
+      wallet = { type: "reseller", id: reseller.id, cost: totalCost };
     } else if (role === "admin") {
-      const adminAccount = await db.query.admins.findFirst({
-        where: and(eq(admins.userId, user.id), eq(admins.workspaceId, workspaceId), eq(admins.role, "admin")),
+      const adminAccount = await dbRead.query.admins.findFirst({
+        where: and(
+          eq(admins.userId, user.id),
+          eq(admins.workspaceId, workspaceId),
+          eq(admins.role, "admin"),
+          eq(admins.active, true),
+        ),
         columns: { id: true },
       });
       if (!adminAccount) return { ok: false, message: "Admin account is not available in this workspace." };
-      walletId = adminAccount.id;
-      walletType = "admin";
-      const [debited] = await db
-        .update(admins)
-        .set({ creditBalance: sql`${admins.creditBalance} - ${totalCost}` })
-        .where(
-          and(
-            eq(admins.id, adminAccount.id),
-            eq(admins.workspaceId, workspaceId),
-            gte(admins.creditBalance, totalCost),
-          ),
-        )
-        .returning({ creditBalance: admins.creditBalance });
-      if (!debited) return { ok: false, message: "Insufficient credits for this batch." };
-      debitedBalance = debited.creditBalance;
+      wallet = { type: "admin", id: adminAccount.id, cost: totalCost };
     }
 
-    let keys: IssuedKey[] = [];
-    let transactionId: string | null = null;
-    try {
-      keys = await issueLicenses({
-        workspaceId,
-        productId,
-        quantity,
-        customKeys,
+    const issued = await issueLicenses({
+      workspaceId,
+      productId,
+      quantity,
+      customKeys,
+      durationDays: parsed.data.durationDays,
+      deviceLimit: parsed.data.deviceLimit,
+      salePriceCredits,
+      resellerId,
+      note: parsed.data.note,
+      createdBy: user.email,
+      ownerUserId: user.id,
+      prefix: parsed.data.prefix,
+      wallet,
+    });
+    const keys: IssuedKey[] = issued.keys;
+    const debitedBalance = issued.balanceAfter;
+
+    await logAudit({
+      workspaceId,
+      actorType: role === "reseller" ? "reseller" : "admin",
+      actorId: user.id,
+      actorLabel: user.email,
+      action: "licenses.generated",
+      targetType: "license_batch",
+      metadata: {
+        count: keys.length,
         durationDays: parsed.data.durationDays,
         deviceLimit: parsed.data.deviceLimit,
-        salePriceCredits,
+        productId,
         resellerId,
-        note: parsed.data.note,
-        createdBy: user.email,
-        ownerUserId: user.id,
-        prefix: parsed.data.prefix,
-      });
-      if (walletId && debitedBalance !== null) {
-        if (walletType === "reseller") {
-          const [transaction] = await db.insert(resellerTransactions).values({
-            workspaceId,
-            resellerId: walletId,
-            type: "debit",
-            amount: -totalCost,
-            balanceAfter: debitedBalance,
-            reason: `${quantity} key(s)`,
-            createdBy: user.email,
-          })
-          .returning({ id: resellerTransactions.id });
-          transactionId = transaction?.id ?? null;
-          if (!transaction) throw new Error("Could not record reseller credit usage.");
-        } else {
-          const [transaction] = await db.insert(adminTransactions).values({
-            workspaceId,
-            adminId: walletId,
-            type: "debit",
-            amount: -totalCost,
-            balanceAfter: debitedBalance,
-            reason: `${quantity} key(s)`,
-            createdBy: user.email,
-          }).returning({ id: adminTransactions.id });
-          transactionId = transaction?.id ?? null;
-          if (!transaction) throw new Error("Could not record admin credit usage.");
-        }
-      }
-
-      await logAudit({
-        workspaceId,
-        actorType: role === "reseller" ? "reseller" : "admin",
-        actorId: user.id,
-        actorLabel: user.email,
-        action: "licenses.generated",
-        targetType: "license_batch",
-        metadata: {
-          count: keys.length,
-          durationDays: parsed.data.durationDays,
-          deviceLimit: parsed.data.deviceLimit,
-          productId,
-          resellerId,
-        },
-      });
-    } catch (error) {
-      if (keys.length) {
-        await db
-          .delete(licenses)
-          .where(and(inArray(licenses.id, keys.map((key) => key.id)), eq(licenses.workspaceId, workspaceId)));
-      }
-      if (walletId && walletType && debitedBalance !== null) {
-        if (transactionId) {
-          if (walletType === "reseller") {
-            await db.delete(resellerTransactions).where(and(
-              eq(resellerTransactions.id, transactionId),
-              eq(resellerTransactions.workspaceId, workspaceId),
-            ));
-          } else {
-            await db.delete(adminTransactions).where(and(
-              eq(adminTransactions.id, transactionId),
-              eq(adminTransactions.workspaceId, workspaceId),
-            ));
-          }
-        }
-        if (walletType === "reseller") {
-          await db
-            .update(resellers)
-            .set({ creditBalance: sql`${resellers.creditBalance} + ${totalCost}`, updatedAt: new Date() })
-            .where(and(eq(resellers.id, walletId), eq(resellers.workspaceId, workspaceId)));
-        } else {
-          await db
-            .update(admins)
-            .set({ creditBalance: sql`${admins.creditBalance} + ${totalCost}` })
-            .where(and(eq(admins.id, walletId), eq(admins.workspaceId, workspaceId)));
-        }
-      }
-      throw error;
-    }
+      },
+    });
 
     after(() =>
       notifyDiscord({
@@ -250,7 +165,7 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
     return {
       ok: true,
       message:
-        walletId && debitedBalance !== null
+        totalCost > 0 && debitedBalance !== null
           ? `${keys.length} key${keys.length === 1 ? "" : "s"} generated. ${totalCost} credits deducted; ${debitedBalance} remaining.`
           : `${keys.length} key${keys.length === 1 ? "" : "s"} generated. Copy them now — they are shown once.`,
       keys: keys.map((key) => ({ key: key.key, preview: key.preview })),
@@ -273,10 +188,31 @@ export async function licenseCommand(input: {
   licenseId: string;
   intent: LicenseIntent;
   days?: number;
+  amount?: number;
+  unit?: "hours" | "days";
 }): Promise<ActionResult> {
   try {
     const { user, role, workspaceId } = await requirePanelAccess();
-    const license = await db.query.licenses.findFirst({
+    const validUnit = input.unit === undefined || input.unit === "hours" || input.unit === "days";
+    const extendUnit = input.unit === "hours" ? "hours" : "days";
+    const extendAmount = input.amount ?? input.days;
+    const extendMinutes = extendAmount !== undefined ? durationToMinutes(extendAmount, extendUnit) : 0;
+    if (
+      !isSafeUuid(input?.licenseId) ||
+      !validUnit ||
+      !["disable", "enable", "revoke", "reset_hwid", "extend", "change_duration", "delete"].includes(input.intent) ||
+      (input.days !== undefined && (!Number.isInteger(input.days) || input.days < 0 || input.days > 36_500)) ||
+      (input.intent === "extend" && (
+        extendAmount === undefined ||
+        !Number.isInteger(extendAmount) ||
+        extendAmount < 1 ||
+        extendAmount > maxDurationValue(extendUnit) ||
+        extendMinutes > MAX_DURATION_MINUTES
+      ))
+    ) {
+      return { ok: false, message: "Invalid license command." };
+    }
+    const license = await dbRead.query.licenses.findFirst({
       where: and(eq(licenses.id, input.licenseId), eq(licenses.workspaceId, workspaceId)),
       columns: {
         id: true,
@@ -284,6 +220,7 @@ export async function licenseCommand(input: {
         status: true,
         expiresAt: true,
         durationDays: true,
+        pendingExtensionMinutes: true,
         salePriceCredits: true,
         hwid: true,
         hwidResets: true,
@@ -293,7 +230,7 @@ export async function licenseCommand(input: {
     if (!license) return { ok: false, message: "License not found." };
     let resellerAccount: { id: string; active: boolean } | undefined;
     if (role === "reseller") {
-      resellerAccount = await db.query.resellers.findFirst({
+      resellerAccount = await dbRead.query.resellers.findFirst({
         where: and(eq(resellers.userId, user.id), eq(resellers.workspaceId, workspaceId)),
         columns: { id: true, active: true },
       });
@@ -335,22 +272,33 @@ export async function licenseCommand(input: {
           message = "Device bindings cleared. This key can bind devices again up to its limit.";
           break;
         case "extend": {
-          const days = Math.max(1, Math.min(input.days ?? 30, 36_500));
+          const amount = extendAmount ?? 30;
           if (license.durationDays === 0) {
             return { ok: false, message: "Lifetime licenses do not expire." };
           }
           if (license.expiresAt) {
             await db
               .update(licenses)
-              .set({ expiresAt: addDays(license.expiresAt, days), updatedAt: now })
+              .set({
+                expiresAt: sql`greatest(${licenses.expiresAt}, now()) + (${extendMinutes} * interval '1 minute')`,
+                updatedAt: now,
+              })
+              .where(and(eq(licenses.id, license.id), eq(licenses.workspaceId, workspaceId)));
+          } else if (extendUnit === "days") {
+            await db
+              .update(licenses)
+              .set({ durationDays: license.durationDays + amount, updatedAt: now })
               .where(and(eq(licenses.id, license.id), eq(licenses.workspaceId, workspaceId)));
           } else {
             await db
               .update(licenses)
-              .set({ durationDays: license.durationDays + days, updatedAt: now })
+              .set({
+                pendingExtensionMinutes: license.pendingExtensionMinutes + extendMinutes,
+                updatedAt: now,
+              })
               .where(and(eq(licenses.id, license.id), eq(licenses.workspaceId, workspaceId)));
           }
-          message = `Added ${days} day${days === 1 ? "" : "s"}.`;
+          message = `Added ${amount} ${extendUnit === "days" ? "day" : "hour"}${amount === 1 ? "" : "s"}.`;
           break;
         }
         case "change_duration": {
@@ -383,7 +331,13 @@ export async function licenseCommand(input: {
       action: `license.${input.intent}`,
       targetType: "license",
       targetId: license.id,
-      metadata: { preview: license.keyPreview, days: input.days ?? null, creditsCharged: charge },
+      metadata: {
+        preview: license.keyPreview,
+        days: input.days ?? null,
+        amount: input.intent === "extend" ? extendAmount ?? null : null,
+        unit: input.intent === "extend" ? extendUnit : null,
+        creditsCharged: charge,
+      },
     });
     if (input.intent === "revoke") {
       after(() =>
@@ -420,16 +374,22 @@ export async function bulkLicenseCommand(input:
 ): Promise<ActionResult> {
   try {
     const owner = await requireOwner();
+    if (!["reset_hwid", "delete", "extend"].includes(input?.intent)) {
+      return { ok: false, message: "Invalid bulk action." };
+    }
     const workspaceId = owner.workspaceId;
-    let affected: { id: string }[] = [];
-    let resetCount: number | null = null;
+    let affectedCount = 0;
     let extension: z.infer<typeof bulkExtensionSchema> | null = null;
     if (input.intent === "reset_hwid") {
       await requireTwoFactorEnabled(owner.id);
-      const result = await db.execute<{ count: number | string }>(sql`
-        SELECT public.reset_license_devices(${workspaceId}::uuid, NULL::uuid) AS count
-      `);
-      resetCount = Number(result.rows[0]?.count) || 0;
+      for (let batch = 0; batch < 20; batch += 1) {
+        const result = await db.execute<{ count: number | string }>(sql`
+          SELECT public.reset_license_devices_batch(${workspaceId}::uuid, 5000) AS count
+        `);
+        const count = Number(result.rows[0]?.count) || 0;
+        affectedCount += count;
+        if (count === 0) break;
+      }
     } else if (input.intent === "extend") {
       const parsed = bulkExtensionSchema.safeParse({ amount: input.amount, unit: input.unit });
       if (!parsed.success) {
@@ -440,32 +400,36 @@ export async function bulkLicenseCommand(input:
       if (requiresTwoFactorForBulkAction("extend", extensionMinutes)) {
         await requireTwoFactorEnabled(owner.id);
       }
-      const durationUpdate = extension.unit === "days"
-        ? {
-            durationDays: sql`case when ${licenses.expiresAt} is null then ${licenses.durationDays} + ${extension.amount} else ${licenses.durationDays} end`,
-          }
-        : {
-            pendingExtensionMinutes: sql`case when ${licenses.expiresAt} is null then ${licenses.pendingExtensionMinutes} + ${extensionMinutes} else ${licenses.pendingExtensionMinutes} end`,
-          };
-      affected = await db
-        .update(licenses)
-        .set({
-          expiresAt: sql`case when ${licenses.expiresAt} is null then null else ${licenses.expiresAt} + (${extensionMinutes} * interval '1 minute') end`,
-          ...durationUpdate,
-          updatedAt: new Date(),
-        })
-        .where(and(
-          eq(licenses.workspaceId, workspaceId),
-          eq(licenses.status, "active"),
-          gt(licenses.durationDays, 0),
-        ))
-        .returning({ id: licenses.id });
+      const result = await db.execute<{ count: number | string }>(sql`
+        WITH updated AS (
+          UPDATE licenses
+          SET expires_at = CASE
+                WHEN ${licenses.expiresAt} IS NULL THEN NULL
+                ELSE GREATEST(${licenses.expiresAt}, now()) + (${extensionMinutes} * interval '1 minute')
+              END,
+              ${extension.unit === "days"
+                ? sql`duration_days = CASE WHEN ${licenses.expiresAt} IS NULL THEN ${licenses.durationDays} + ${extension.amount} ELSE ${licenses.durationDays} END`
+                : sql`pending_extension_minutes = CASE WHEN ${licenses.expiresAt} IS NULL THEN ${licenses.pendingExtensionMinutes} + ${extensionMinutes} ELSE ${licenses.pendingExtensionMinutes} END`},
+              updated_at = now()
+          WHERE ${licenses.workspaceId} = ${workspaceId}
+            AND ${licenses.status} = 'active'
+            AND ${licenses.durationDays} > 0
+          RETURNING 1
+        )
+        SELECT count(*)::int AS count FROM updated
+      `);
+      affectedCount = Number(result.rows[0]?.count) || 0;
     } else {
       await requireTwoFactorEnabled(owner.id);
-      affected = await db.delete(licenses).where(eq(licenses.workspaceId, workspaceId)).returning({ id: licenses.id });
+      const result = await db.execute<{ count: number | string }>(sql`
+        WITH deleted AS (
+          DELETE FROM licenses WHERE ${licenses.workspaceId} = ${workspaceId} RETURNING 1
+        )
+        SELECT count(*)::int AS count FROM deleted
+      `);
+      affectedCount = Number(result.rows[0]?.count) || 0;
     }
 
-    const affectedCount = resetCount ?? affected.length;
     await logAudit({
       workspaceId,
       actorType: "admin",
@@ -500,22 +464,29 @@ export type LicenseDeviceRecord = {
   deactivatedAt: string | null;
 };
 
-export async function licenseDevicesAction(licenseId: string): Promise<{
+const DEVICE_PAGE_SIZE = 50;
+
+export async function licenseDevicesAction(licenseId: string, page = 0): Promise<{
   ok: boolean;
   message?: string;
   deviceLimit?: number;
   activeDevices?: number;
+  totalDevices?: number;
+  page?: number;
+  pageSize?: number;
   devices?: LicenseDeviceRecord[];
 }> {
   try {
     const { user, role, workspaceId } = await requirePanelAccess();
-    const license = await db.query.licenses.findFirst({
+    if (!isSafeUuid(licenseId)) return { ok: false, message: "License not found." };
+    const requestedPage = Number.isInteger(page) && page >= 0 && page <= 100_000 ? page : 0;
+    const license = await dbRead.query.licenses.findFirst({
       where: and(eq(licenses.id, licenseId), eq(licenses.workspaceId, workspaceId)),
       columns: { id: true, deviceLimit: true, resellerId: true },
     });
     if (!license) return { ok: false, message: "License not found." };
     if (role === "reseller") {
-      const reseller = await db.query.resellers.findFirst({
+      const reseller = await dbRead.query.resellers.findFirst({
         where: and(eq(resellers.userId, user.id), eq(resellers.workspaceId, workspaceId)),
         columns: { id: true },
       });
@@ -524,7 +495,15 @@ export async function licenseDevicesAction(licenseId: string): Promise<{
       }
     }
 
-    const rows = await db
+    const [countRow] = await dbRead
+      .select({
+        total: sql<number>`count(*)::int`,
+        active: sql<number>`(count(*) filter (where ${activations.isActive}))::int`,
+      })
+      .from(activations)
+      .where(eq(activations.licenseId, license.id));
+
+    const rows = await dbRead
       .select({
         id: activations.id,
         hwid: activations.hwid,
@@ -536,7 +515,9 @@ export async function licenseDevicesAction(licenseId: string): Promise<{
       })
       .from(activations)
       .where(eq(activations.licenseId, license.id))
-      .orderBy(desc(activations.isActive), desc(activations.lastSeenAt), desc(activations.id));
+      .orderBy(desc(activations.isActive), desc(activations.lastSeenAt), desc(activations.id))
+      .limit(DEVICE_PAGE_SIZE)
+      .offset(requestedPage * DEVICE_PAGE_SIZE);
 
     const devices = rows.map((row) => ({
       id: row.id,
@@ -551,7 +532,10 @@ export async function licenseDevicesAction(licenseId: string): Promise<{
     return {
       ok: true,
       deviceLimit: license.deviceLimit,
-      activeDevices: devices.filter((device) => device.isActive).length,
+      activeDevices: Number(countRow?.active) || 0,
+      totalDevices: Number(countRow?.total) || 0,
+      page: requestedPage,
+      pageSize: DEVICE_PAGE_SIZE,
       devices,
     };
   } catch (error) {
@@ -564,13 +548,14 @@ export async function adminRevealKeyAction(
 ): Promise<{ ok: boolean; key?: string; message?: string }> {
   try {
     const { user, role, workspaceId } = await requirePanelAccess();
-    const license = await db.query.licenses.findFirst({
+    if (!isSafeUuid(licenseId)) return { ok: false, message: "License not found." };
+    const license = await dbRead.query.licenses.findFirst({
       where: and(eq(licenses.id, licenseId), eq(licenses.workspaceId, workspaceId)),
       columns: { id: true, keyCipher: true, keyPreview: true, resellerId: true },
     });
     if (!license) return { ok: false, message: "License not found." };
     if (role === "reseller") {
-      const reseller = await db.query.resellers.findFirst({
+      const reseller = await dbRead.query.resellers.findFirst({
         where: and(eq(resellers.userId, user.id), eq(resellers.workspaceId, workspaceId)),
         columns: { id: true },
       });

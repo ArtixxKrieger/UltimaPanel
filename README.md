@@ -6,14 +6,14 @@ no customer login or customer dashboard: customer apps validate license keys thr
 
 ## Features
 
-- Owner/admin/reseller access with email-based account invitations, one active panel session per account, password change, QR-based TOTP 2FA, and 2FA-gated bulk/destructive actions.
+- Owner/admin/reseller access with verified-email account invitations, one active panel session per account, password reset/change, QR-based TOTP 2FA with one-time recovery codes, and 2FA-gated bulk/destructive actions.
 - Separate owner workspaces with isolated applications, licenses, settings, audit history, and application-specific API URLs.
 - Owner, admin, and reseller management with role-specific credits and per-application key pricing.
 - Application service status, version gates, heartbeat settings, remote config, HMAC request signing, and optional AES-GCM payload encryption.
 - Random or custom key generation, bulk CSV export, reveal-on-demand, and encrypted key recovery.
-- Single-key and owner-only bulk reset, extend, edit-duration, delete, revoke, and enable/disable actions.
+- Single-key and owner-only bulk reset, extend (hours or days), edit-duration, delete, revoke, and enable/disable actions. Extensions on expired keys continue from the current time.
 - Owner/admin referral attribution for invited admins and resellers; manual reseller credit rewards.
-- Configurable panel name, 30-day audit-log retention, optional Discord notifications, per-key device limits (1–10,000 devices), full HWID/IP activation history, and expiry on activation.
+- Configurable panel name, 30-day audit-log retention, optional Discord notifications in Owner → Settings, per-key device limits (1–10,000 devices), paginated HWID/IP activation history, and expiry on activation.
 - Workspace-wide IP and device-HWID blacklist with temporary or permanent blocks.
 - Public license validation API; resellers use the panel and have no API access.
 
@@ -69,9 +69,10 @@ the API; clients must submit the exact generated key.
 ## Reseller credits
 
 Owners have unlimited key generation. Admins and resellers pay the selected application's price for
-each generated key; application creation and key extensions/duration changes are free. Admins receive
-starting credits when invited, and owners can adjust admin or reseller balances. Charges and balance
-adjustments are recorded in role-specific ledgers.
+each generated key; application creation and key extensions/duration changes are free. Owners can
+assign starting credits and adjust admin/reseller balances; admins can create resellers but only the
+owner can mint or change reseller credits. Charges and balance adjustments are recorded in
+role-specific ledgers and key issuance uses a single atomic database operation.
 
 ## Development checks
 
@@ -85,6 +86,8 @@ npx drizzle-kit generate
 
 Keys are SHA-256 hashed for lookups and encrypted with AES-256-GCM for authorized reveal. Expiry
 starts on first successful activation; `durationDays: 0` means lifetime. Each license records its
-own device limit. Audit records are immutable
-in the app and automatically pruned after 30 days by a daily Vercel Cron job; configure `CRON_SECRET`
-in the Vercel project for the cleanup endpoint to authenticate.
+own device limit. Audit records are retained for 30 days, and an hourly Vercel Cron job prunes audit
+logs, stale rate-limit rows, old webhook deliveries, and expired blacklist entries in bounded
+batches; configure `CRON_SECRET` in the Vercel project for the cleanup endpoint to authenticate.
+For distributed rate limiting and HMAC nonce storage at high traffic, configure
+`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`; otherwise the app falls back to Postgres.

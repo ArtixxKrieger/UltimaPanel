@@ -1,12 +1,29 @@
 import { sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { dbRead } from "@/lib/db";
+
+let cached: { ok: boolean; expiresAt: number; checkedAt: string } | null = null;
 
 export async function GET() {
-  try {
-    await db.execute(sql`select 1`);
-    return NextResponse.json({ ok: true, db: "up", time: new Date().toISOString() });
-  } catch {
-    return NextResponse.json({ ok: false, db: "down" }, { status: 503 });
+  const now = Date.now();
+  if (cached && cached.expiresAt > now) {
+    return NextResponse.json(
+      { ok: cached.ok, db: cached.ok ? "up" : "down", time: cached.checkedAt, cached: true },
+      { status: cached.ok ? 200 : 503, headers: { "cache-control": "no-store" } },
+    );
   }
+
+  let ok = false;
+  try {
+    await dbRead.execute(sql`select 1`);
+    ok = true;
+  } catch {
+    ok = false;
+  }
+  const checkedAt = new Date().toISOString();
+  cached = { ok, expiresAt: now + 10_000, checkedAt };
+  return NextResponse.json(
+    { ok, db: ok ? "up" : "down", time: checkedAt, cached: false },
+    { status: ok ? 200 : 503, headers: { "cache-control": "no-store" } },
+  );
 }

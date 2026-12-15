@@ -1,9 +1,11 @@
 import { and, eq } from "drizzle-orm";
 import { ShieldCheck } from "lucide-react";
 import { PanelNameForm } from "@/components/admin/panel-name-form";
+import { WebhookForm } from "@/components/admin/webhook-form";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page";
-import { db } from "@/lib/db";
+import { dbRead } from "@/lib/db";
+import { WEBHOOK_SETTING_KEY } from "@/lib/discord";
 import { appSettings, workspaces } from "@/lib/db/schema";
 import { requireOwnerPage } from "@/lib/admin";
 
@@ -11,13 +13,17 @@ export const metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
   const { workspaceId } = await requireOwnerPage();
-  const [nameSetting, workspace] = await Promise.all([
-    db.query.appSettings.findFirst({ where: and(eq(appSettings.workspaceId, workspaceId), eq(appSettings.key, "panel_name")) }),
-    db.query.workspaces.findFirst({ where: eq(workspaces.id, workspaceId) }),
+  const [nameSetting, workspace, webhookSetting] = await Promise.all([
+    dbRead.query.appSettings.findFirst({ where: and(eq(appSettings.workspaceId, workspaceId), eq(appSettings.key, "panel_name")) }),
+    dbRead.query.workspaces.findFirst({ where: eq(workspaces.id, workspaceId) }),
+    dbRead.query.appSettings.findFirst({
+      where: and(eq(appSettings.workspaceId, workspaceId), eq(appSettings.key, WEBHOOK_SETTING_KEY)),
+    }),
   ]);
   if (!workspace) throw new Error("Workspace not found.");
 
   const panelName = typeof nameSetting?.value === "string" ? nameSetting.value : "Ultima Panel";
+  const webhookUrl = typeof webhookSetting?.value === "string" ? webhookSetting.value : "";
   const appUrl = (process.env.NEXT_PUBLIC_APP_URL ?? "https://your-app.vercel.app").replace(/\/$/, "");
   const validationEndpoint = `${appUrl}/api/v1/projects/${workspace.publicId}/validate`;
 
@@ -34,6 +40,18 @@ export default async function SettingsPage() {
         </CardHeader>
         <CardContent>
           <PanelNameForm panelName={panelName} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>Discord notifications</CardTitle>
+            <CardDescription>Send key generation, activation, revocation, and test events to a Discord webhook.</CardDescription>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <WebhookForm currentUrl={webhookUrl} />
         </CardContent>
       </Card>
 
@@ -74,7 +92,7 @@ export default async function SettingsPage() {
                 shelf life.
               </li>
               <li>
-                <span className="text-fg">Rate limits:</span> 60 req/min per IP, 20/min per key, 30/min per reseller.
+                <span className="text-fg">Rate limits:</span> per-IP and per-key throttling across public endpoints, with optional Redis-backed distributed limits and WAF rules recommended for production.
               </li>
               <li>
                 <span className="text-fg">Audit trail:</span> admin actions, key reveals, activations, reseller

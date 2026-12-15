@@ -7,6 +7,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import {
   beginTwoFactorSetupAction,
+  cancelTwoFactorSetupAction,
   disableTwoFactorAction,
   enableTwoFactorAction,
 } from "@/actions/account-actions";
@@ -19,15 +20,29 @@ function otpValue(value: string) {
   return value.replace(/\D/g, "").slice(0, 6);
 }
 
-export function TwoFactorSetup({ enabled }: { enabled: boolean }) {
+function secondFactorValue(value: string) {
+  return value.replace(/[^A-Za-z0-9-]/g, "").toUpperCase().slice(0, 10);
+}
+
+type PendingSetup = { secret: string; uri: string; qr: string };
+
+export function TwoFactorSetup({
+  enabled,
+  pending: initialPending,
+}: {
+  enabled: boolean;
+  pending?: PendingSetup | null;
+}) {
   const router = useRouter();
   const [isEnabled, setIsEnabled] = useState(enabled);
-  const [secret, setSecret] = useState<string | null>(null);
-  const [uri, setUri] = useState<string | null>(null);
-  const [qr, setQr] = useState<string | null>(null);
+  const [secret, setSecret] = useState<string | null>(initialPending?.secret ?? null);
+  const [uri, setUri] = useState<string | null>(initialPending?.uri ?? null);
+  const [qr, setQr] = useState<string | null>(initialPending?.qr ?? null);
+  const [scanned, setScanned] = useState(false);
   const [code, setCode] = useState("");
   const [disableMode, setDisableMode] = useState(false);
   const [disableCode, setDisableCode] = useState("");
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [pending, setPending] = useState<"setup" | "enable" | "disable" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -44,6 +59,7 @@ export function TwoFactorSetup({ enabled }: { enabled: boolean }) {
       setSecret(result.twoFactorSecret ?? null);
       setUri(result.twoFactorUri ?? null);
       setQr(result.twoFactorQr ?? null);
+      setScanned(false);
       setCode("");
       setCopied(false);
       toast.success(result.message ?? "Secret generated.");
@@ -67,13 +83,34 @@ export function TwoFactorSetup({ enabled }: { enabled: boolean }) {
       setSecret(null);
       setUri(null);
       setQr(null);
+      setScanned(false);
       setCode("");
+      setRecoveryCodes(result.recoveryCodes ?? []);
       toast.success(result.message ?? "Two-factor authentication enabled.");
       router.refresh();
     } catch {
       setError("Could not enable 2FA.");
     } finally {
       setPending(null);
+    }
+  }
+
+  async function cancelSetup() {
+    try {
+      const result = await cancelTwoFactorSetupAction();
+      if (!result.ok) {
+        toast.error(result.message ?? "Could not cancel 2FA setup.");
+        return;
+      }
+      setSecret(null);
+      setUri(null);
+      setQr(null);
+      setScanned(false);
+      setCode("");
+      setError(null);
+      toast.success(result.message ?? "Two-factor setup cancelled.");
+    } catch {
+      toast.error("Could not cancel 2FA setup.");
     }
   }
 
@@ -89,6 +126,7 @@ export function TwoFactorSetup({ enabled }: { enabled: boolean }) {
       setIsEnabled(false);
       setDisableMode(false);
       setDisableCode("");
+      setRecoveryCodes([]);
       toast.success(result.message ?? "Two-factor authentication disabled.");
       router.refresh();
     } catch {
@@ -98,12 +136,27 @@ export function TwoFactorSetup({ enabled }: { enabled: boolean }) {
     }
   }
 
+  function confirmScanned() {
+    setScanned(true);
+    window.setTimeout(() => document.getElementById("two-factor-code")?.focus(), 50);
+  }
+
   async function copySecret() {
     if (!secret) return;
     try {
       await navigator.clipboard.writeText(secret);
       setCopied(true);
       toast.success("Secret copied.");
+    } catch {
+      toast.error("Clipboard unavailable.");
+    }
+  }
+
+  async function copyRecoveryCodes() {
+    if (!recoveryCodes.length) return;
+    try {
+      await navigator.clipboard.writeText(recoveryCodes.join("\n"));
+      toast.success("Recovery codes copied.");
     } catch {
       toast.error("Clipboard unavailable.");
     }
@@ -132,21 +185,39 @@ export function TwoFactorSetup({ enabled }: { enabled: boolean }) {
               Two-factor authentication is active. You will need a 6-digit code from your authenticator app when
               signing in.
             </p>
+            {recoveryCodes.length ? (
+              <div className="rounded-lg border border-warning/30 bg-warning/10 p-3">
+                <p className="text-xs font-medium text-warning">Save these recovery codes now</p>
+                <p className="mt-1 text-[11px] leading-relaxed text-muted">
+                  Each code can be used once if you lose access to your authenticator app. They are shown only once.
+                </p>
+                <div className="mt-2 grid grid-cols-2 gap-1.5">
+                  {recoveryCodes.map((recoveryCode) => (
+                    <code key={recoveryCode} className="mono rounded bg-ink-2 px-2 py-1 text-[11px] text-fg">
+                      {recoveryCode}
+                    </code>
+                  ))}
+                </div>
+                <Button variant="secondary" size="sm" className="mt-2" onClick={() => void copyRecoveryCodes()}>
+                  <Copy className="size-3.5" />
+                  Copy recovery codes
+                </Button>
+              </div>
+            ) : null}
             {!disableMode ? (
               <Button variant="secondary" size="sm" onClick={() => setDisableMode(true)} disabled={pending !== null}>
                 Disable 2FA
               </Button>
             ) : (
               <div className="space-y-3 rounded-lg border border-line-soft bg-ink-2 p-3">
-                <Field label="6-digit Verification Code" hint="Enter a current code to turn off 2FA.">
+                <Field label="Verification or recovery code" hint="Enter a current code, or a recovery code, to turn off 2FA.">
                   <Input
                     value={disableCode}
-                    onChange={(event) => setDisableCode(otpValue(event.target.value))}
-                    inputMode="numeric"
+                    onChange={(event) => setDisableCode(secondFactorValue(event.target.value))}
                     autoComplete="one-time-code"
-                    maxLength={6}
-                    placeholder="123456"
-                    className="mono max-w-48"
+                    maxLength={10}
+                    placeholder="123456 or ABCD-EFGH"
+                    className="mono max-w-64"
                   />
                 </Field>
                 <div className="flex gap-2">
@@ -166,7 +237,10 @@ export function TwoFactorSetup({ enabled }: { enabled: boolean }) {
                     variant="danger"
                     size="sm"
                     onClick={() => void disable()}
-                    disabled={pending === "disable" || disableCode.length !== 6}
+                    disabled={
+                      pending === "disable" ||
+                      !(/^\d{6}$/.test(disableCode) || disableCode.replace(/[^A-Z0-9]/g, "").length === 8)
+                    }
                   >
                     {pending === "disable" ? <Loader2 className="size-3.5 animate-spin" /> : <X className="size-3.5" />}
                     Disable 2FA
@@ -177,28 +251,54 @@ export function TwoFactorSetup({ enabled }: { enabled: boolean }) {
           </>
         ) : secret ? (
           <>
-            {qr ? (
-              <div className="flex flex-col items-center gap-2 rounded-lg border border-line-soft bg-ink-2 p-4 sm:flex-row sm:items-start">
-                <Image
-                  src={qr}
-                  alt="Scan this QR code with your authenticator app"
-                  width={180}
-                  height={180}
-                  unoptimized
-                  className="rounded-lg bg-white p-2"
-                />
-                <div className="text-xs leading-relaxed text-muted">
-                  <p className="font-medium text-fg">Scan with Google Authenticator or Aegis</p>
-                  <p className="mt-1">
-                    Point your authenticator app at the QR code. If your camera is unavailable, paste the secret
-                    key below instead.
-                  </p>
+            {!scanned && qr ? (
+              <div className="space-y-3 rounded-lg border border-line-soft bg-ink-2 p-4">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-accent">Step 1 — Scan the QR code</p>
+                <div className="flex flex-col items-center gap-3 sm:flex-row sm:items-start">
+                  <Image
+                    src={qr}
+                    alt="Scan this QR code with your authenticator app"
+                    width={180}
+                    height={180}
+                    unoptimized
+                    className="rounded-lg bg-white p-2"
+                  />
+                  <div className="text-xs leading-relaxed text-muted">
+                    <p className="font-medium text-fg">Scan with Google Authenticator or Aegis</p>
+                    <p className="mt-1">
+                      Point your authenticator app at the QR code. The app will add an account and start showing
+                      6-digit codes.
+                    </p>
+                    <p className="mt-2 text-[11px]">
+                      Scanning happens inside your authenticator app, so this panel cannot detect the scan by itself.
+                      After scanning, continue to Step 2 and enter the code shown in the app.
+                    </p>
+                    <Button variant="secondary" size="sm" className="mt-3" onClick={confirmScanned}>
+                      I&apos;ve scanned the QR code
+                    </Button>
+                  </div>
                 </div>
               </div>
-            ) : null}
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-accent/25 bg-accent/10 px-3 py-2 text-xs text-accent">
+                <span>
+                  {scanned ? "QR scanned — enter the code from your authenticator app." : "QR code ready."}
+                </span>
+                {qr && scanned ? (
+                  <button
+                    type="button"
+                    className="text-[11px] text-accent underline"
+                    onClick={() => setScanned(false)}
+                  >
+                    Show QR again
+                  </button>
+                ) : null}
+              </div>
+            )}
+            <p className="text-[11px] font-medium uppercase tracking-wider text-accent">Step 2 — Verify the code</p>
             <Field
               label="Secret Key (enter in your 2FA app)"
-              hint="In Google Authenticator or Aegis, add an account manually and paste this secret."
+              hint="Only needed if your camera cannot scan the QR code."
             >
               <div className="flex gap-2">
                 <Input value={secret} readOnly aria-readonly="true" className="mono text-[12px]" />
@@ -216,8 +316,9 @@ export function TwoFactorSetup({ enabled }: { enabled: boolean }) {
                 </a>
               </p>
             ) : null}
-            <Field label="6-digit Verification Code">
+            <Field label="6-digit Verification Code" hint="The panel confirms 2FA is active when this code verifies successfully.">
               <Input
+                id="two-factor-code"
                 value={code}
                 onChange={(event) => setCode(otpValue(event.target.value))}
                 inputMode="numeric"
@@ -238,13 +339,7 @@ export function TwoFactorSetup({ enabled }: { enabled: boolean }) {
               </Button>
               <Button
                 variant="ghost"
-                onClick={() => {
-                  setSecret(null);
-                  setUri(null);
-                  setQr(null);
-                  setCode("");
-                  setError(null);
-                }}
+                onClick={() => void cancelSetup()}
                 disabled={pending === "enable"}
               >
                 Cancel
@@ -254,7 +349,8 @@ export function TwoFactorSetup({ enabled }: { enabled: boolean }) {
         ) : (
           <>
             <p className="text-xs leading-relaxed text-muted">
-              Generate a secret key, add it to your authenticator app, then verify a 6-digit code to enable 2FA.
+              Start setup to generate a QR code and secret key. After adding the account to your authenticator app,
+              enter a 6-digit code to verify and enable 2FA.
             </p>
             <Button onClick={() => void startSetup()} disabled={pending === "setup"}>
               {pending === "setup" ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}

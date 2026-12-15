@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { db } from "@/lib/db";
+import { dbRead } from "@/lib/db";
 import { products } from "@/lib/db/schema";
 import { deriveLegacyKuroSecret, legacyKuroToken } from "@/lib/kuro-legacy";
 import { findWorkspaceByPublicId, LICENSE_API_CORS, optionsResponse } from "@/lib/license-api";
@@ -9,6 +9,8 @@ import { validateLicense } from "@/lib/license";
 import { hashKey } from "@/lib/keys";
 import { rateLimit } from "@/lib/rate-limit";
 import { ipFromHeaders } from "@/lib/utils";
+import { normalizeIpAddress } from "@/lib/ip";
+import { readTextLimited } from "@/lib/read-body";
 
 const formSchema = z.object({
   game: z.string().min(1).max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/i),
@@ -42,13 +44,18 @@ export async function kuroConnectGet(
   scopedProductSlug?: string,
   routeCollection: "products" | "applications" = "products",
 ) {
+  const ip = normalizeIpAddress(ipFromHeaders(request.headers)) ?? "unknown";
+  const globalLimit = await rateLimit(`kuro-connect:get:ip:${ip}`, 120, 60);
+  if (!globalLimit.allowed) {
+    return connectResponse(false, { token: "" }, "rate_limited", "Too many requests. Slow down.", 429);
+  }
   const workspace = await findWorkspaceByPublicId(projectId);
   if (!workspace) {
     return connectResponse(false, { token: "" }, "invalid_project", "This license endpoint was not found.", 404);
   }
 
   if (scopedProductSlug) {
-    const product = await db.query.products.findFirst({
+    const product = await dbRead.query.products.findFirst({
       where: and(eq(products.workspaceId, workspace.id), eq(products.slug, scopedProductSlug)),
       columns: { id: true, allowLegacyConnect: true },
     });
@@ -77,18 +84,22 @@ export async function kuroConnectGet(
 }
 
 export async function kuroConnectPost(request: Request, projectId: string, scopedProductSlug?: string) {
+  const ip = normalizeIpAddress(ipFromHeaders(request.headers)) ?? "unknown";
+  const globalLimit = await rateLimit(`kuro-connect:ip:${ip}`, 120, 60);
+  if (!globalLimit.allowed) {
+    return connectResponse(false, { token: "" }, "rate_limited", "Too many requests. Slow down.", 429);
+  }
   const workspace = await findWorkspaceByPublicId(projectId);
   if (!workspace) {
     return connectResponse(false, { token: "" }, "invalid_project", "This license endpoint was not found.", 404);
   }
 
-  const ip = ipFromHeaders(request.headers) ?? "unknown";
   const ipLimit = await rateLimit(`kuro-connect:ip:${workspace.id}:${ip}`, 60, 60);
   if (!ipLimit.allowed) {
     return connectResponse(false, { token: "" }, "rate_limited", "Too many requests. Slow down.", 429);
   }
 
-  const contentType = request.headers.get("content-type")?.split(";")[0].trim();
+  const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
   if (contentType !== "application/x-www-form-urlencoded") {
     return connectResponse(false, { token: "" }, "bad_request", "Expected URL-encoded form fields.", 415);
   }
@@ -97,17 +108,15 @@ export async function kuroConnectPost(request: Request, projectId: string, scope
     return connectResponse(false, { token: "" }, "bad_request", "Form request is too large.", 413);
   }
 
-  let formData: FormData;
-  try {
-    formData = await request.formData();
-  } catch {
-    return connectResponse(false, { token: "" }, "bad_request", "Could not read form fields.", 400);
+  const rawForm = await readTextLimited(request, 16_384);
+  if (!rawForm.ok) {
+    return connectResponse(false, { token: "" }, "bad_request", "Form request is too large.", 413);
   }
-
+  const formParams = new URLSearchParams(rawForm.text);
   const parsed = formSchema.safeParse({
-    game: String(formData.get("game") ?? "").trim(),
-    user_key: String(formData.get("user_key") ?? "").trim(),
-    serial: String(formData.get("serial") ?? "").trim(),
+    game: String(formParams.get("game") ?? "").trim(),
+    user_key: String(formParams.get("user_key") ?? "").trim(),
+    serial: String(formParams.get("serial") ?? "").trim(),
   });
   if (!parsed.success) {
     return connectResponse(false, { token: "" }, "bad_request", "Invalid game, key, or device identifier.", 400);
@@ -136,7 +145,7 @@ export async function kuroConnectPost(request: Request, projectId: string, scope
     return connectResponse(false, { token: "" }, "rate_limited", "Too many attempts for this key.", 429);
   }
 
-  const product = await db.query.products.findFirst({
+  const product = await dbRead.query.products.findFirst({
     where: and(eq(products.workspaceId, workspace.id), eq(products.slug, productSlug)),
     columns: { id: true, slug: true, allowLegacyConnect: true, serviceStatus: true, active: true, maintenanceMessage: true },
   });
@@ -173,6 +182,7 @@ export async function kuroConnectPost(request: Request, projectId: string, scope
     productSlug: product.slug,
     ip,
     userAgent: request.headers.get("user-agent"),
+    allowLegacyVersionBypass: true,
   });
   const token = validation.valid
     ? legacyKuroToken(

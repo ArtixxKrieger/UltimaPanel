@@ -71,9 +71,10 @@ export function asCsv(rows: (string | number)[][]): string {
 }
 
 export function ipFromHeaders(headers: Headers): string | null {
-  const forwarded = headers.get("x-vercel-forwarded-for") ?? headers.get("x-forwarded-for");
-  if (forwarded) return forwarded.split(",")[0]?.trim() ?? null;
-  return headers.get("x-real-ip");
+  const raw = headers.get("x-vercel-forwarded-for") ?? headers.get("x-forwarded-for") ?? headers.get("x-real-ip");
+  if (!raw) return null;
+  const first = raw.split(",")[0]?.replace(/[\u0000-\u001F\u007F]/g, "").trim();
+  return first ? first.slice(0, 64) : null;
 }
 
 export function addDays(base: Date, days: number): Date {

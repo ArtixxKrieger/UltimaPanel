@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const STEP_SECONDS = 30;
@@ -57,22 +57,48 @@ function hotp(secret: Buffer, counter: number): string {
   return String(binary % 10 ** DIGITS).padStart(DIGITS, "0");
 }
 
-export function verifyTotp(secret: string, code: string, window = 1): boolean {
+export function verifyTotpStep(secret: string, code: string, window = 1): number | null {
   const normalized = code.trim();
-  if (!/^\d{6}$/.test(normalized)) return false;
+  if (!/^\d{6}$/.test(normalized)) return null;
 
   const key = decodeBase32(secret);
-  if (!key.length) return false;
+  if (!key.length) return null;
 
   const step = Math.floor(Date.now() / 1000 / STEP_SECONDS);
   const submitted = Buffer.from(normalized);
   for (let offset = -window; offset <= window; offset += 1) {
     const expected = Buffer.from(hotp(key, step + offset));
     if (submitted.length === expected.length && timingSafeEqual(submitted, expected)) {
-      return true;
+      return step + offset;
     }
   }
-  return false;
+  return null;
+}
+
+export function verifyTotp(secret: string, code: string, window = 1): boolean {
+  return verifyTotpStep(secret, code, window) !== null;
+}
+
+const RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+export function normalizeRecoveryCode(code: string): string {
+  return code.toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+export function generateRecoveryCodes(count = 8): string[] {
+  const codes: string[] = [];
+  for (let index = 0; index < count; index += 1) {
+    let raw = "";
+    for (let i = 0; i < 8; i += 1) {
+      raw += RECOVERY_ALPHABET[randomInt(RECOVERY_ALPHABET.length)];
+    }
+    codes.push(`${raw.slice(0, 4)}-${raw.slice(4)}`);
+  }
+  return codes;
+}
+
+export function hashRecoveryCode(code: string): string {
+  return createHash("sha256").update(normalizeRecoveryCode(code)).digest("hex");
 }
 
 export function buildTotpUri(secret: string, email: string, issuer = "Ultima Panel"): string {
