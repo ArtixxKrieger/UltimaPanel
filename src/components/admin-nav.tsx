@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  Bot,
   Boxes,
   Code2,
   Gauge,
@@ -24,11 +23,10 @@ export function AdminNav({ variant = "sidebar", role }: { variant?: "sidebar" | 
     { href: "/admin", label: "Overview", icon: Gauge, exact: true },
     { href: "/admin/licenses", label: "Licenses", icon: KeyRound },
     ...(role === "reseller"
-      ? [{ href: "/admin/automation", label: "Automation", icon: Bot }]
+      ? []
       : [
           { href: "/admin/products", label: "Applications", icon: Boxes },
           { href: "/admin/sdk", label: "SDK & API", icon: Code2 },
-          { href: "/admin/automation", label: "Automation", icon: Bot },
           { href: "/admin/resellers", label: "Resellers", icon: Store },
           { href: "/admin/team", label: "Team", icon: CircleUserRound },
           { href: "/admin/security", label: "Security", icon: Shield },

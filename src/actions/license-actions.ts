@@ -2,7 +2,6 @@
 
 import { and, desc, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { after } from "next/server";
 import { z } from "zod";
 import {
   requireOwner,
@@ -20,7 +19,6 @@ import {
   products,
   resellers,
 } from "@/lib/db/schema";
-import { notifyDiscord } from "@/lib/discord";
 import { decryptSecret } from "@/lib/keys";
 import { issueLicenses, type IssuedKey } from "@/lib/license";
 import { keyPriceForDuration, MAX_KEY_COST_CREDITS } from "@/lib/pricing";
@@ -167,14 +165,6 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
       },
     });
 
-    after(() =>
-      notifyDiscord({
-        workspaceId,
-        event: "licenses.generated",
-        title: `${keys.length} license${keys.length === 1 ? "" : "s"} generated`,
-        description: `${user.email} created keys (${parsed.data.durationDays === 0 ? "lifetime" : `${parsed.data.durationDays}d`}).`,
-      }),
-    );
     revalidatePath("/admin/licenses");
     revalidatePath("/admin");
     return {
@@ -370,18 +360,6 @@ export async function licenseCommand(input: {
         creditsCharged: charge,
       },
     });
-    if (input.intent === "revoke") {
-      after(() =>
-        notifyDiscord({
-          workspaceId,
-          event: "license.revoked",
-          title: "License revoked",
-          description: `${license.keyPreview} was revoked by ${user.email}.`,
-          color: 0xff6b6b,
-        }),
-      );
-    }
-
     revalidatePath("/admin/licenses");
     revalidatePath("/admin");
     return { ok: true, message };

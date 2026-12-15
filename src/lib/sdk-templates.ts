@@ -1,5 +1,5 @@
 export type SdkType = "json" | "kuro";
-export type CodeFormat = "cpp" | "curl";
+export type CodeFormat = "cpp" | "curl" | "lua";
 export type SdkProductOption = {
   id: string;
   name: string;
@@ -504,6 +504,428 @@ inline ConnectResult connect(const std::string& userKey, const std::string& seri
 }
 
 } // namespace ultima_kuro_legacy
+`;
+}
+
+export function luaGameGuardianSdk(
+  endpoint: string,
+  heartbeatEndpoint: string,
+  product: SdkProductOption,
+  sdkType: SdkType,
+) {
+  const endpointPath = new URL(endpoint).pathname;
+  const heartbeatPath = new URL(heartbeatEndpoint).pathname;
+  const game = product.slug.toUpperCase();
+  const safeName = product.name.replace(/[\r\n]+/g, " ");
+  const hmacRequired = sdkType === "json" && product.requireHmac;
+
+  const hmacHelpers = hmacRequired
+    ? String.raw`
+local function ultimaRotateRight(value, bits)
+  return ((value >> bits) | (value << (32 - bits))) & 0xffffffff
+end
+
+local ULTIMA_SHA256_K = {
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+}
+
+local function ultimaSha256Bytes(message)
+  local bytes = {}
+  for index = 1, #message do
+    bytes[#bytes + 1] = message:byte(index)
+  end
+  local bitLength = #message * 8
+  bytes[#bytes + 1] = 0x80
+  while (#bytes % 64) ~= 56 do
+    bytes[#bytes + 1] = 0
+  end
+  local high = bitLength // 0x100000000
+  local low = bitLength & 0xffffffff
+  for shift = 24, 0, -8 do
+    bytes[#bytes + 1] = (high >> shift) & 0xff
+  end
+  for shift = 24, 0, -8 do
+    bytes[#bytes + 1] = (low >> shift) & 0xff
+  end
+
+  local hash = {
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+  }
+
+  for chunkStart = 1, #bytes, 64 do
+    local w = {}
+    for index = 0, 15 do
+      local position = chunkStart + index * 4
+      w[index + 1] = (
+        (bytes[position] << 24) |
+        (bytes[position + 1] << 16) |
+        (bytes[position + 2] << 8) |
+        bytes[position + 3]
+      ) & 0xffffffff
+    end
+    for index = 17, 64 do
+      local previous15 = w[index - 15]
+      local previous2 = w[index - 2]
+      local sigma0 = ultimaRotateRight(previous15, 7) ~ ultimaRotateRight(previous15, 18) ~ (previous15 >> 3)
+      local sigma1 = ultimaRotateRight(previous2, 17) ~ ultimaRotateRight(previous2, 19) ~ (previous2 >> 10)
+      w[index] = (w[index - 16] + sigma0 + w[index - 7] + sigma1) & 0xffffffff
+    end
+
+    local a, b, c, d, e, f, g, h = hash[1], hash[2], hash[3], hash[4], hash[5], hash[6], hash[7], hash[8]
+    for index = 1, 64 do
+      local sum1 = ultimaRotateRight(e, 6) ~ ultimaRotateRight(e, 11) ~ ultimaRotateRight(e, 25)
+      local choice = (e & f) ~ (((~e) & 0xffffffff) & g)
+      local temp1 = (h + sum1 + choice + ULTIMA_SHA256_K[index] + w[index]) & 0xffffffff
+      local sum0 = ultimaRotateRight(a, 2) ~ ultimaRotateRight(a, 13) ~ ultimaRotateRight(a, 22)
+      local majority = (a & b) ~ (a & c) ~ (b & c)
+      local temp2 = (sum0 + majority) & 0xffffffff
+      h = g
+      g = f
+      f = e
+      e = (d + temp1) & 0xffffffff
+      d = c
+      c = b
+      b = a
+      a = (temp1 + temp2) & 0xffffffff
+    end
+
+    hash[1] = (hash[1] + a) & 0xffffffff
+    hash[2] = (hash[2] + b) & 0xffffffff
+    hash[3] = (hash[3] + c) & 0xffffffff
+    hash[4] = (hash[4] + d) & 0xffffffff
+    hash[5] = (hash[5] + e) & 0xffffffff
+    hash[6] = (hash[6] + f) & 0xffffffff
+    hash[7] = (hash[7] + g) & 0xffffffff
+    hash[8] = (hash[8] + h) & 0xffffffff
+  end
+
+  local output = {}
+  for index = 1, 8 do
+    local value = hash[index]
+    output[index] = string.char(
+      (value >> 24) & 0xff,
+      (value >> 16) & 0xff,
+      (value >> 8) & 0xff,
+      value & 0xff
+    )
+  end
+  return table.concat(output)
+end
+
+local function ultimaToHex(binary)
+  return (binary:gsub(".", function(character)
+    return string.format("%02x", character:byte())
+  end))
+end
+
+local function ultimaHexToBytes(value)
+  local output = {}
+  for pair in tostring(value):gmatch("%x%x") do
+    output[#output + 1] = string.char(tonumber(pair, 16))
+  end
+  return table.concat(output)
+end
+
+local function ultimaXorString(value, byte)
+  local output = {}
+  for index = 1, #value do
+    output[index] = string.char(value:byte(index) ~ byte)
+  end
+  return table.concat(output)
+end
+
+local function ultimaSha256Hex(message)
+  return ultimaToHex(ultimaSha256Bytes(message))
+end
+
+local function ultimaHmacSha256(key, message)
+  if #key > 64 then
+    key = ultimaSha256Bytes(key)
+  end
+  key = key .. string.rep(string.char(0), 64 - #key)
+  local inner = ultimaSha256Bytes(ultimaXorString(key, 0x36) .. message)
+  return ultimaSha256Bytes(ultimaXorString(key, 0x5c) .. inner)
+end
+
+local function ultimaHmacSha256Hex(key, message)
+  return ultimaToHex(ultimaHmacSha256(key, message))
+end
+
+local function ultimaNonce()
+  return string.format("%x%08x%08x", math.floor(os.time()), math.random(0, 0x7fffffff), math.random(0, 0x7fffffff))
+end
+
+local function ultimaSignRequest(body, path)
+  local timestamp = tostring(math.floor(os.time()))
+  local nonce = ultimaNonce()
+  local bodyHash = ultimaSha256Hex(body)
+  local canonical = "POST\n" .. path .. "\n" .. timestamp .. "\n" .. nonce .. "\n" .. bodyHash
+  local signature = ultimaHmacSha256Hex(ultimaHexToBytes(ULTIMA_HMAC_KEY_HEX), canonical)
+  return {
+    ["X-Ultima-Timestamp"] = timestamp,
+    ["X-Ultima-Nonce"] = nonce,
+    ["X-Ultima-Signature"] = signature,
+  }
+end
+`
+    : "";
+
+  const requestBlock =
+    sdkType === "kuro"
+      ? String.raw`
+function validateUltimaLicense(key, hwid)
+  local body = "game=" .. ultimaUrlEncode(ULTIMA_GAME)
+    .. "&user_key=" .. ultimaUrlEncode(key)
+    .. "&serial=" .. ultimaUrlEncode(hwid)
+  local response = gg.makeRequest(
+    ULTIMA_ENDPOINT,
+    { ["Content-Type"] = "application/x-www-form-urlencoded" },
+    body
+  )
+  if type(response) ~= "table" then
+    return {
+      valid = false,
+      code = "network_error",
+      message = tostring(response),
+      heartbeatIntervalSeconds = ULTIMA_HEARTBEAT_INTERVAL,
+    }
+  end
+  local content = tostring(response.content or "")
+  local status = tonumber(response.code) or 0
+  local token = ultimaFindString(content, "token") or ""
+  local valid = status >= 200 and status < 300 and ultimaFindBool(content, "status") and token ~= ""
+  return {
+    valid = valid,
+    code = ultimaFindString(content, "code") or (valid and "valid" or "bad_response"),
+    message = ultimaFindString(content, "message") or ("HTTP " .. tostring(status)),
+    heartbeatIntervalSeconds = ULTIMA_HEARTBEAT_INTERVAL,
+  }
+end
+
+function heartbeatUltimaLicense(key, hwid)
+  return validateUltimaLicense(key, hwid)
+end
+`
+      : String.raw`
+local function ultimaRequest(endpoint, path, key, hwid)
+  local body = string.format(
+    '{"key":"%s","hwid":"%s","product":"%s","appVersion":"%s"}',
+    ultimaJsonEscape(key),
+    ultimaJsonEscape(hwid),
+    ultimaJsonEscape(ULTIMA_PRODUCT),
+    ultimaJsonEscape(ULTIMA_APP_VERSION)
+  )
+  local headers = { ["Content-Type"] = "application/json" }
+  if ULTIMA_REQUIRE_HMAC then
+    local signed = ultimaSignRequest(body, path)
+    for name, value in pairs(signed) do
+      headers[name] = value
+    end
+  end
+  local response = gg.makeRequest(endpoint, headers, body)
+  if type(response) ~= "table" then
+    return {
+      valid = false,
+      code = "network_error",
+      message = tostring(response),
+      heartbeatIntervalSeconds = ULTIMA_HEARTBEAT_INTERVAL,
+    }
+  end
+  local content = tostring(response.content or "")
+  local status = tonumber(response.code) or 0
+  return {
+    valid = status >= 200 and status < 300 and ultimaFindBool(content, "valid"),
+    code = ultimaFindString(content, "code") or "bad_response",
+    message = ultimaFindString(content, "message") or ("HTTP " .. tostring(status)),
+    expiresAt = ultimaFindString(content, "expiresAt"),
+    heartbeatIntervalSeconds = ultimaFindInteger(content, "heartbeatIntervalSeconds") or ULTIMA_HEARTBEAT_INTERVAL,
+  }
+end
+
+function validateUltimaLicense(key, hwid)
+  return ultimaRequest(ULTIMA_ENDPOINT, ULTIMA_VALIDATE_PATH, key, hwid)
+end
+
+function heartbeatUltimaLicense(key, hwid)
+  return ultimaRequest(ULTIMA_HEARTBEAT_ENDPOINT, ULTIMA_HEARTBEAT_PATH, key, hwid)
+end
+`;
+
+  return String.raw`-- Ultima Panel — GameGuardian Lua SDK
+-- Application: ${safeName} (${product.slug})
+-- Generated endpoint: ${endpoint}
+-- Paste this block at the top of your GameGuardian script.
+-- HTTPS requests in GameGuardian do not validate server certificates.
+
+local ULTIMA_ENDPOINT = ${JSON.stringify(endpoint)}
+local ULTIMA_HEARTBEAT_ENDPOINT = ${JSON.stringify(heartbeatEndpoint)}
+local ULTIMA_VALIDATE_PATH = ${JSON.stringify(endpointPath)}
+local ULTIMA_HEARTBEAT_PATH = ${JSON.stringify(heartbeatPath)}
+local ULTIMA_PRODUCT = ${JSON.stringify(product.slug)}
+local ULTIMA_GAME = ${JSON.stringify(game)}
+local ULTIMA_APP_VERSION = ${JSON.stringify(product.currentVersion)}
+local ULTIMA_HEARTBEAT_INTERVAL = ${product.heartbeatIntervalSeconds}
+local ULTIMA_REQUIRE_HMAC = ${hmacRequired ? "true" : "false"}
+local ULTIMA_HMAC_KEY_HEX = ${JSON.stringify(product.hmacKey)}
+local ULTIMA_LICENSE_KEY = "" -- Optional: paste a key here to skip the prompt.
+local ULTIMA_KEY_FILE = gg.FILES_DIR .. "/ultima_key_" .. ULTIMA_PRODUCT .. ".lua"
+local ULTIMA_HWID_FILE = gg.FILES_DIR .. "/ultima_device_id.lua"
+
+math.randomseed(os.time())
+
+local function ultimaUrlEncode(value)
+  return (tostring(value):gsub("[^%w%-_%.~]", function(character)
+    return string.format("%%%02X", character:byte())
+  end))
+end
+
+local function ultimaJsonEscape(value)
+  return (tostring(value)
+    :gsub("\\", "\\\\")
+    :gsub('"', '\\"')
+    :gsub("\n", "\\n")
+    :gsub("\r", "\\r"))
+end
+
+local function ultimaFindString(body, key)
+  local _, _, start = body:find('"' .. key .. '"%s*:%s*"()')
+  if not start then
+    return nil
+  end
+  local output = {}
+  local index = start
+  while index <= #body do
+    local character = body:sub(index, index)
+    if character == '"' then
+      break
+    end
+    if character == "\\" then
+      local nextCharacter = body:sub(index + 1, index + 1)
+      if nextCharacter == "n" then
+        output[#output + 1] = "\n"
+      elseif nextCharacter == "r" then
+        output[#output + 1] = "\r"
+      elseif nextCharacter == "t" then
+        output[#output + 1] = "\t"
+      elseif nextCharacter == "u" then
+        local code = tonumber(body:sub(index + 2, index + 5), 16)
+        if code then
+          output[#output + 1] = string.char(code % 256)
+        end
+        index = index + 5
+      else
+        output[#output + 1] = nextCharacter
+      end
+      index = index + 2
+    else
+      output[#output + 1] = character
+      index = index + 1
+    end
+  end
+  return table.concat(output)
+end
+
+local function ultimaFindBool(body, key)
+  local value = body:match('"' .. key .. '"%s*:%s*(%a+)')
+  return value == "true"
+end
+
+local function ultimaFindInteger(body, key)
+  return tonumber(body:match('"' .. key .. '"%s*:%s*(%-?%d+)'))
+end
+
+local function ultimaLoadSaved(path)
+  local chunk = loadfile(path)
+  if not chunk then
+    return nil
+  end
+  local ok, value = pcall(chunk)
+  if ok then
+    return value
+  end
+  return nil
+end
+
+local function ultimaGetLicenseKey()
+  if ULTIMA_LICENSE_KEY ~= "" then
+    return ULTIMA_LICENSE_KEY
+  end
+  local saved = ultimaLoadSaved(ULTIMA_KEY_FILE)
+  if type(saved) == "string" and saved ~= "" then
+    return saved
+  end
+  local input = gg.prompt({ "Enter your Ultima license key:" }, { "" }, { "text" })
+  if not input or not input[1] then
+    return ""
+  end
+  local key = (tostring(input[1]):gsub("^%s+", ""):gsub("%s+$", ""))
+  if key ~= "" then
+    pcall(gg.saveVariable, key, ULTIMA_KEY_FILE)
+  end
+  return key
+end
+
+local function ultimaGetHwid()
+  local saved = ultimaLoadSaved(ULTIMA_HWID_FILE)
+  if type(saved) == "string" and #saved >= 8 then
+    return saved
+  end
+  local ok, info = pcall(gg.getTargetInfo)
+  if not ok or type(info) ~= "table" then
+    info = {}
+  end
+  local packageName = tostring(info.packageName or "device")
+  local fallback = ("gg-%s-%s"):format(packageName, tostring(info.firstInstallTime or info.lastUpdateTime or "0"))
+  fallback = fallback:gsub("[^%w%-_]", "-"):sub(1, 180)
+  local generated = ("gg-%x%08x-%s"):format(
+    math.floor(os.time()),
+    math.random(0, 0x7fffffff),
+    packageName
+  )
+  generated = generated:gsub("[^%w%-_]", "-"):sub(1, 180)
+  if pcall(gg.saveVariable, generated, ULTIMA_HWID_FILE) then
+    local check = ultimaLoadSaved(ULTIMA_HWID_FILE)
+    if type(check) == "string" and check ~= "" then
+      return check
+    end
+  end
+  return fallback
+end
+${hmacHelpers}
+${requestBlock}
+-- ===== Start-up license check =====
+-- Remove this block if you want to call validateUltimaLicense() manually.
+local ultimaKey = ultimaGetLicenseKey()
+if ultimaKey == "" then
+  gg.alert("A license key is required to run this script.")
+  os.exit()
+end
+local ultimaHwid = ultimaGetHwid()
+local ultimaResult = validateUltimaLicense(ultimaKey, ultimaHwid)
+if not ultimaResult.valid then
+  if ultimaResult.code == "invalid_key"
+    or ultimaResult.code == "expired"
+    or ultimaResult.code == "disabled"
+    or ultimaResult.code == "revoked"
+  then
+    pcall(os.remove, ULTIMA_KEY_FILE)
+  end
+  gg.alert("License check failed.\n" .. tostring(ultimaResult.message) .. "\nCode: " .. tostring(ultimaResult.code))
+  os.exit()
+end
+if ultimaResult.expiresAt then
+  gg.toast("License valid. Expires: " .. tostring(ultimaResult.expiresAt))
+else
+  gg.toast("License valid.")
+end
 `;
 }
 

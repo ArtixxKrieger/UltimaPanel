@@ -22,7 +22,7 @@ export const panelFeatureGroups = [
       },
       {
         title: "Owner, admin, and reseller roles",
-        body: "Role-specific dashboards and permissions. Resellers manage only their own keys and cannot access application settings or other resellers.",
+        body: "Role-specific dashboards and permissions. Resellers manage only the keys they issued and have no API access.",
       },
       {
         title: "Password and profile controls",
@@ -152,10 +152,6 @@ export const panelFeatureGroups = [
         title: "Audit trail",
         body: "Owner-only paginated log of admin actions, key reveals, device resets, balance changes, validation failures, and configuration updates, retained for 30 days.",
       },
-      {
-        title: "Discord notifications",
-        body: "Configure a Discord webhook in Settings and send key generation, activation, revocation, and test events; delivery outcomes are recorded.",
-      },
     ],
   },
   {
@@ -184,11 +180,7 @@ export const panelFeatureGroups = [
       },
       {
         title: "SDK generator and live tester",
-        body: "Generate downloadable C++ (ImGui/Android) and cURL examples for each application, with a live API tester to validate test keys.",
-      },
-      {
-        title: "Personal automation API token",
-        body: "Every panel member gets a rotatable bearer token for external Telegram/store bots to issue keys through the automation API using their own account and credit balance.",
+        body: "Generate downloadable C++ (ImGui/Android), cURL, and GameGuardian Lua clients for each application, with a live API tester to validate test keys.",
       },
     ],
   },

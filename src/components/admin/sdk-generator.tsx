@@ -5,9 +5,10 @@ import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import Prism from "prismjs";
 import type { TokenStream } from "prismjs";
+import "prismjs/components/prism-bash";
 import "prismjs/components/prism-c";
 import "prismjs/components/prism-cpp";
-import "prismjs/components/prism-bash";
+import "prismjs/components/prism-lua";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -16,6 +17,7 @@ import {
   curlExample,
   jsonCppSdk,
   kuroCppSdk,
+  luaGameGuardianSdk,
   type CodeFormat,
   type SdkProductOption as ProductOption,
   type SdkType,
@@ -76,14 +78,20 @@ export function SdkConsole({
   const endpoint = effectiveSdkType === "kuro" ? `${productBase}/connect` : `${productBase}/validate`;
   const heartbeatEndpoint = `${productBase}/heartbeat`;
   const curlAllowed = effectiveSdkType === "kuro" || (!product.requireHmac && !product.requireEncryption);
-  const code = (format: CodeFormat) =>
-    format === "cpp"
-      ? effectiveSdkType === "kuro"
+  const luaAllowed = effectiveSdkType === "kuro" || !product.requireEncryption;
+  const code = (format: CodeFormat) => {
+    if (format === "cpp") {
+      return effectiveSdkType === "kuro"
         ? kuroCppSdk(endpoint, product)
-        : jsonCppSdk(endpoint, heartbeatEndpoint, product)
-      : curlAllowed
-        ? curlExample(endpoint, product, effectiveSdkType)
-        : "cURL is unavailable because this application requires HMAC signatures or AES-256-GCM encryption. Use the generated C++ SDK.";
+        : jsonCppSdk(endpoint, heartbeatEndpoint, product);
+    }
+    if (format === "lua") {
+      return luaGameGuardianSdk(endpoint, heartbeatEndpoint, product, effectiveSdkType);
+    }
+    return curlAllowed
+      ? curlExample(endpoint, product, effectiveSdkType)
+      : "cURL is unavailable because this application requires HMAC signatures or AES-256-GCM encryption. Use the generated C++ SDK.";
+  };
 
   return (
     <div className="space-y-5">
@@ -141,7 +149,12 @@ export function SdkConsole({
             {effectiveSdkType === "kuro" ? "Legacy compatibility" : "Recommended"}
           </span>
         </div>
-        <CodePanel sdkType={effectiveSdkType} code={code} curlAllowed={curlAllowed} />
+        <CodePanel
+          sdkType={effectiveSdkType}
+          code={code}
+          curlAllowed={curlAllowed}
+          luaAllowed={luaAllowed}
+        />
       </Card>
 
       <ApiTester endpoint={endpoint} sdkType={effectiveSdkType} product={product} />
@@ -171,15 +184,27 @@ function CodePanel({
   sdkType,
   code,
   curlAllowed,
+  luaAllowed,
 }: {
   sdkType: SdkType;
   code: (format: CodeFormat) => string;
   curlAllowed: boolean;
+  luaAllowed: boolean;
 }) {
   const [format, setFormat] = useState<CodeFormat>("cpp");
-  const displayedFormat = !curlAllowed && format === "curl" ? "cpp" : format;
+  const displayedFormat: CodeFormat =
+    format === "curl" && !curlAllowed
+      ? "cpp"
+      : format === "lua" && !luaAllowed
+        ? "cpp"
+        : format;
   const source = code(displayedFormat);
-  const grammar = displayedFormat === "cpp" ? Prism.languages.cpp : Prism.languages.bash;
+  const grammar =
+    displayedFormat === "cpp"
+      ? Prism.languages.cpp
+      : displayedFormat === "lua"
+        ? Prism.languages.lua
+        : Prism.languages.bash;
   const highlighted = useMemo(
     () => (grammar ? Prism.tokenize(source, grammar) : source),
     [grammar, source],
@@ -200,13 +225,17 @@ function CodePanel({
     const anchor = document.createElement("a");
     anchor.href = url;
     anchor.download =
-      displayedFormat === "cpp"
+      displayedFormat === "lua"
         ? sdkType === "kuro"
-          ? "ultima-kuro-legacy-sdk.hpp"
-          : "ultima-license-sdk.hpp"
-        : sdkType === "kuro"
-          ? "ultima-kuro-connect.sh"
-          : "ultima-validate.sh";
+          ? "ultima-kuro-legacy-sdk.lua"
+          : "ultima-license-sdk.lua"
+        : displayedFormat === "cpp"
+          ? sdkType === "kuro"
+            ? "ultima-kuro-legacy-sdk.hpp"
+            : "ultima-license-sdk.hpp"
+          : sdkType === "kuro"
+            ? "ultima-kuro-connect.sh"
+            : "ultima-validate.sh";
     anchor.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -214,7 +243,7 @@ function CodePanel({
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
-        <div className="flex rounded-lg border border-line bg-ink-2 p-0.5" aria-label="Code format">
+        <div className="flex flex-wrap rounded-lg border border-line bg-ink-2 p-0.5" aria-label="Code format">
           <button
             type="button"
             onClick={() => setFormat("cpp")}
@@ -222,6 +251,16 @@ function CodePanel({
             className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${displayedFormat === "cpp" ? "bg-panel-2 text-fg" : "text-muted hover:text-fg"}`}
           >
             C++ (ImGui / Android)
+          </button>
+          <button
+            type="button"
+            onClick={() => setFormat("lua")}
+            aria-pressed={displayedFormat === "lua"}
+            disabled={!luaAllowed}
+            title={!luaAllowed ? "GameGuardian Lua cannot use AES-256-GCM. Disable AES encryption or choose the Kuro-compatible legacy SDK type." : undefined}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${displayedFormat === "lua" ? "bg-panel-2 text-fg" : "text-muted hover:text-fg"} disabled:cursor-not-allowed disabled:opacity-40`}
+          >
+            Lua (GameGuardian)
           </button>
           <button
             type="button"
@@ -253,8 +292,17 @@ function CodePanel({
           <>
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" />
             <p>
-              Legacy MD5 only. The generated compatibility secret is embedded in the binary and can be extracted;
-              do not treat it as protection against a determined attacker.
+              Legacy MD5 compatibility only. The legacy route skips HMAC/AES protection, and the Lua sample checks
+              only the status and a non-empty token.
+            </p>
+          </>
+        ) : displayedFormat === "lua" ? (
+          <>
+            <Check className="mt-0.5 size-3.5 shrink-0 text-accent" />
+            <p>
+              The Lua script prompts each user for a key once, stores it in GameGuardian&apos;s files directory,
+              and creates a stable device ID automatically.
+              {sdkType === "json" && luaAllowed ? " HMAC request signing is included when the application requires it." : ""}
             </p>
           </>
         ) : (
@@ -268,12 +316,22 @@ function CodePanel({
           </>
         )}
       </div>
-      <p className="px-5 pb-4 text-[11px] leading-relaxed text-muted">
-        The C++ helper is UI-agnostic: call it from an ImGui/Android worker thread and render its result on the UI
-        thread.
-        {" It requires libcurl, OpenSSL, and nlohmann/json."}
-        {" "}Call <code className="mono text-fg">curl_global_init</code> once during application startup.
-      </p>
+      {displayedFormat === "lua" ? (
+        <p className="px-5 pb-4 text-[11px] leading-relaxed text-muted">
+          Paste the generated block at the top of your GameGuardian <code className="mono text-fg">.lua</code>{" "}
+          script. It validates once at start-up and exposes{" "}
+          <code className="mono text-fg">validateUltimaLicense(key, hwid)</code> and{" "}
+          <code className="mono text-fg">heartbeatUltimaLicense(key, hwid)</code> for manual or periodic checks.
+          AES-256-GCM is not available in GameGuardian Lua; use the C++ SDK for encrypted applications.
+        </p>
+      ) : displayedFormat === "cpp" ? (
+        <p className="px-5 pb-4 text-[11px] leading-relaxed text-muted">
+          The C++ helper is UI-agnostic: call it from an ImGui/Android worker thread and render its result on the UI
+          thread.
+          {" It requires libcurl, OpenSSL, and nlohmann/json."}
+          {" "}Call <code className="mono text-fg">curl_global_init</code> once during application startup.
+        </p>
+      ) : null}
     </>
   );
 }

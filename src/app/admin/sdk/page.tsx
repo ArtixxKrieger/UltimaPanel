@@ -66,7 +66,7 @@ export default async function SdkPage() {
     <div className="space-y-5">
       <PageHeader
         title="SDK & API"
-        description="Choose an application and protocol to generate product-bound client code."
+        description="Choose an application, protocol, and code format to generate product-bound client code for C++, cURL, or GameGuardian Lua."
       />
 
       <SdkConsole projectBase={projectBase} products={sdkProducts} />
@@ -131,7 +131,9 @@ export default async function SdkPage() {
             </p>
             <p>
               API v1 can require HMAC-SHA256 request signatures and AES-256-GCM encrypted request and response bodies.
-              The generated C++ SDK includes validation and heartbeat helpers. Its embedded key material can still
+              The generated C++ SDK includes validation, heartbeat, HMAC, and AES-GCM helpers. The Lua
+              (GameGuardian) SDK supports validation, heartbeat, and HMAC signing, but GameGuardian Lua cannot use
+              AES-256-GCM; disable AES or use the C++ SDK for encrypted applications. Embedded key material can still
               be extracted from a distributed binary; these controls deter tampering but are not a secret trust
               boundary. Keep protected actions server-authorized.
             </p>

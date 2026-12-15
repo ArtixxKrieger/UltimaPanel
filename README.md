@@ -13,9 +13,9 @@ no customer login or customer dashboard: customer apps validate license keys thr
 - Random or custom key generation, bulk CSV export, reveal-on-demand, and encrypted key recovery.
 - Single-key and owner-only bulk reset, extend (hours or days), edit-duration, delete, revoke, and enable/disable actions. Extensions on expired keys continue from the current time.
 - Owner/admin referral attribution for invited admins and resellers; manual reseller credit rewards.
-- Configurable panel name, 30-day audit-log retention, optional Discord notifications in Owner → Settings, per-key device limits (1–10,000 devices), paginated HWID/IP activation history, and expiry on activation.
+- Configurable panel name, 30-day audit-log retention, per-key device limits (1–10,000 devices), paginated HWID/IP activation history, and expiry on activation.
 - Workspace-wide IP and device-HWID blacklist with temporary or permanent blocks.
-- Public license validation API plus a dedicated Automation page with personal API tokens and a step-by-step Telegram bot integration guide (Node.js and Python examples). Resellers cannot access application/validation APIs or other resellers' data.
+- Public license validation API; resellers use the panel and have no API access.
 
 ## Setup and owner guide
 
@@ -47,10 +47,12 @@ content-type: application/json
 
 New applications require HMAC-SHA256 request signatures by default; optional AES-256-GCM encrypts
 and authenticates request and response bodies. The SDK generator builds the selected application's
-endpoint and includes validation and heartbeat helpers. Heartbeat is periodic revalidation, not a
-server session or remote process-termination feature. Embedded client key material can be extracted;
-these controls deter tampering but are not an uncrackable security boundary. RSA response signing is
-not implemented.
+endpoint and includes validation and heartbeat helpers for C++, cURL, and GameGuardian Lua. The Lua
+client supports HMAC signing and persists the user's key and a stable GameGuardian device ID; it does
+not support AES-256-GCM, so use C++ or disable AES for Lua integrations. Heartbeat is periodic
+revalidation, not a server session or remote process-termination feature. Embedded client key
+material can be extracted; these controls deter tampering but are not an uncrackable security
+boundary. RSA response signing is not implemented.
 
 The matching heartbeat endpoint is
 `POST /api/v1/projects/{projectId}/applications/{applicationSlug}/heartbeat`. Older
@@ -88,7 +90,7 @@ npx drizzle-kit generate
 Keys are SHA-256 hashed for lookups and encrypted with AES-256-GCM for authorized reveal. Expiry
 starts on first successful activation; `durationDays: 0` means lifetime. Each license records its
 own device limit. Audit records are retained for 30 days, and an hourly Vercel Cron job prunes audit
-logs, stale rate-limit rows, old webhook deliveries, and expired blacklist entries in bounded
+logs, stale rate-limit rows, and expired blacklist entries in bounded
 batches; configure `CRON_SECRET` in the Vercel project for the cleanup endpoint to authenticate.
 For distributed rate limiting and HMAC nonce storage at high traffic, configure
 `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`; otherwise the app falls back to Postgres.

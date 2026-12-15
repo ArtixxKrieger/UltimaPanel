@@ -4,7 +4,6 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 
 const RETENTION_DAYS = 30;
-const WEBHOOK_RETENTION_DAYS = 30;
 const RATE_LIMIT_RETENTION_HOURS = 2;
 const BLACKLIST_EXPIRED_GRACE_DAYS = 7;
 const BATCH_SIZE = 50_000;
@@ -28,7 +27,6 @@ export async function GET(request: Request) {
 
   const now = Date.now();
   const auditCutoff = new Date(now - RETENTION_DAYS * 24 * 60 * 60 * 1000);
-  const webhookCutoff = new Date(now - WEBHOOK_RETENTION_DAYS * 24 * 60 * 60 * 1000);
   const rateLimitCutoff = new Date(now - RATE_LIMIT_RETENTION_HOURS * 60 * 60 * 1000);
   const blacklistCutoff = new Date(now - BLACKLIST_EXPIRED_GRACE_DAYS * 24 * 60 * 60 * 1000);
 
@@ -54,17 +52,6 @@ export async function GET(request: Request) {
     SELECT count(*)::int AS deleted_count FROM deleted
   `);
 
-  const deletedWebhooks = await batchDelete(sql`
-    WITH deleted AS (
-      DELETE FROM webhook_deliveries
-      WHERE ctid IN (
-        SELECT ctid FROM webhook_deliveries WHERE created_at < ${webhookCutoff} LIMIT ${BATCH_SIZE}
-      )
-      RETURNING 1
-    )
-    SELECT count(*)::int AS deleted_count FROM deleted
-  `);
-
   const deletedBlacklistEntries = await batchDelete(sql`
     WITH deleted AS (
       DELETE FROM blacklist_entries
@@ -82,7 +69,6 @@ export async function GET(request: Request) {
     deletedCount: deletedAuditLogs,
     deletedAuditLogs,
     deletedRateLimits,
-    deletedWebhooks,
     deletedBlacklistEntries,
     retentionDays: RETENTION_DAYS,
   });

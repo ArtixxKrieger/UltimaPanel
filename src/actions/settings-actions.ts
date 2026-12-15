@@ -9,58 +9,8 @@ import { logAudit } from "@/lib/audit";
 import { normalizeBlacklistTarget } from "@/lib/blacklist";
 import { db, dbRead } from "@/lib/db";
 import { appSettings, blacklistEntries } from "@/lib/db/schema";
-import { notifyDiscord, WEBHOOK_SETTING_KEY } from "@/lib/discord";
 import { durationToMinutes, MAX_DURATION_MINUTES } from "@/lib/duration";
-import { cleanText, isSafeHttpUrl } from "@/lib/sanitize";
-
-export async function saveWebhookAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  try {
-    const admin = await requireOwner();
-    const url = cleanText(formData.get("webhookUrl"), 2048);
-    if (url && (!isSafeHttpUrl(url) || !/^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\//.test(url))) {
-      return { ok: false, message: "Enter a valid Discord webhook URL." };
-    }
-
-    await db
-      .insert(appSettings)
-      .values({ workspaceId: admin.workspaceId, key: WEBHOOK_SETTING_KEY, value: url, updatedAt: new Date() })
-      .onConflictDoUpdate({
-        target: [appSettings.workspaceId, appSettings.key],
-        set: { value: url, updatedAt: new Date() },
-      });
-
-    await logAudit({
-      workspaceId: admin.workspaceId,
-      actorType: "admin",
-      actorId: admin.id,
-      actorLabel: admin.email,
-      action: "settings.webhook.updated",
-      targetType: "settings",
-      targetId: WEBHOOK_SETTING_KEY,
-      metadata: { configured: Boolean(url) },
-    });
-
-    revalidatePath("/admin/settings");
-    return { ok: true, message: url ? "Webhook saved." : "Webhook cleared." };
-  } catch (error) {
-    return { ok: false, message: errorMessage(error) };
-  }
-}
-
-export async function testWebhookAction(): Promise<ActionResult> {
-  try {
-    const owner = await requireOwner();
-    await notifyDiscord({
-      workspaceId: owner.workspaceId,
-      event: "webhook.test",
-      title: "Test notification",
-      description: "Your Ultima Panel webhook is wired up correctly.",
-    });
-    return { ok: true, message: "Test event queued. Check your Discord channel." };
-  } catch (error) {
-    return { ok: false, message: errorMessage(error) };
-  }
-}
+import { cleanText } from "@/lib/sanitize";
 
 const blacklistSchema = z.object({
   type: z.enum(["ip", "hwid"]),

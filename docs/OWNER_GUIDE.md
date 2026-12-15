@@ -19,7 +19,7 @@ server talks to the database. Client apps must never connect to Neon Postgres di
 | --- | --- |
 | Owner | Full access, adds admins, manages team, applications, key batches, panel name, settings, and admin/reseller balances. Owner-only bulk key operations. |
 | Admin | Manages applications and their key pricing (cannot lower the effective daily rate), all licenses (including key reveal), and reseller accounts. Admins cannot mint reseller credits, manage admins, change panel settings, run bulk license operations, or view the audit log. |
-| Reseller | Works inside the inviting owner's workspace to generate, reveal, and manage only their own keys, including through their personal automation token. Resellers cannot access application/validation APIs or other resellers' data. |
+| Reseller | Works inside the inviting owner's workspace to generate, reveal, and manage only their own keys. Resellers have no API access and cannot see other resellers' data. |
 
 Each new, uninvited signup creates an isolated owner workspace. If an owner or admin has invited
 that email as an admin or reseller, signing in with that exact email joins the inviting owner's
@@ -40,82 +40,11 @@ Every panel member can open **Profile** to:
 - Change their password using the current password.
 - Set up TOTP two-factor authentication with Google Authenticator, Aegis, or another compatible authenticator app. Click **Set Up 2FA**, scan the QR code (or copy the generated secret), click **I've scanned the QR code**, then enter the 6-digit code and click **Verify & Enable**. Scanning happens inside the authenticator app, so the panel cannot see the scan itself; it confirms setup as soon as you enter a valid code. Pending setup survives a page refresh and can be cancelled explicitly. Once enabled, signing in requires a current 6-digit code or a one-time recovery code; each TOTP step can only be used once. Save the recovery codes shown after enabling. Disabling 2FA requires a current code or recovery code.
 - Use **Forgot password?** on the sign-in page to request a 6-digit email code and choose a new password.
-- Open the dedicated **Automation** page to generate or rotate a **Personal Automation API Token** and follow the built-in Telegram bot setup guide. Send `Authorization: Bearer <TOKEN>` to `POST /api/v1/automation/keys`. The token uses that panel account's permissions and credit balance. Rotating immediately invalidates the previous token; tokens are encrypted at rest and only shown to the signed-in account.
 
 The panel implements the TOTP challenge itself alongside Neon Managed Auth. The 2FA secret is encrypted with
 `LICENSE_KEY_ENCRYPTION_SECRET` (or the legacy `KEY_ENCRYPTION_SECRET` fallback), so keep that secret stable and keep a backup of your authenticator entry and recovery codes.
 
 Major actions require 2FA to be enabled on the acting account. This includes deleting all keys, resetting all devices, extending all keys by more than 3 days, generating large batches (100+ keys), deleting an application, and removing a panel member. Enable 2FA in **Profile** first; otherwise these actions are rejected (and the bulk/key-generation controls show a warning).
-
-## Automation API tokens
-
-Every panel member can open the dedicated **Automation** page to create one personal automation token.
-External store or Telegram bots can issue licenses without a browser session.
-
-### Quick setup
-
-1. Open **Automation** in the panel sidebar.
-2. Click **Generate Token** (or **Rotate Token** later) and copy the token.
-3. Store it in your bot server environment as `ULTIMA_AUTOMATION_TOKEN`. Never put it in a browser,
-   client app, or Telegram message.
-4. In **Applications**, copy the application's API ID (slug), such as `my-app`.
-5. From your bot server, send a POST request to your panel's
-   `/api/v1/automation/keys` endpoint with the token in the `Authorization` header.
-
-```bash
-curl --fail-with-body -X POST 'https://YOUR-APP-DOMAIN/api/v1/automation/keys' \
-  -H 'Authorization: Bearer YOUR_AUTOMATION_TOKEN' \
-  -H 'content-type: application/json' \
-  -d '{
-    "product": "my-app",
-    "quantity": 1,
-    "durationDays": 30,
-    "deviceLimit": 1,
-    "note": "Telegram order #1234"
-  }'
-```
-
-The response contains the generated keys once:
-
-```json
-{
-  "ok": true,
-  "keys": [{ "key": "ULTA-...", "preview": "ULTA-..." }],
-  "count": 1,
-  "creditsCharged": 30,
-  "balanceAfter": 970
-}
-```
-
-### Telegram bot example
-
-```js
-const response = await fetch("https://YOUR-APP-DOMAIN/api/v1/automation/keys", {
-  method: "POST",
-  headers: {
-    Authorization: `Bearer ${process.env.ULTIMA_AUTOMATION_TOKEN}`,
-    "content-type": "application/json",
-  },
-  body: JSON.stringify({
-    product: "my-app",
-    quantity: 1,
-    durationDays: 30,
-    deviceLimit: 1,
-  }),
-});
-
-const data = await response.json();
-if (!data.ok) throw new Error(data.message);
-
-const licenseKeys = data.keys.map((item) => item.key).join("\n");
-// Send licenseKeys to the Telegram user who purchased the key.
-```
-
-You can also send `productId` instead of `product`, `customKeys` as an array or newline-separated
-string, and optional `prefix`. The application rate × duration is charged to the token owner's admin
-or reseller credits; owner tokens are unlimited. Lifetime keys are rejected for non-owners on paid
-applications. Tokens are rate-limited per token and per IP. **Rotate Token** replaces the stored hash
-and ciphertext immediately, so the old bearer token stops working at once.
 
 ## Local setup
 
@@ -148,7 +77,6 @@ Set these values in `.env.local`:
 | `CRON_SECRET` | Header-safe random secret used to authenticate Vercel's hourly housekeeping cron request. |
 | `NEXT_PUBLIC_APP_URL` | Local or deployed app origin, without a trailing slash. |
 | `ADMIN_EMAILS` | Optional comma-separated owner email allowlist for recovery/bootstrap. |
-| `DISCORD_WEBHOOK_URL` | Optional fallback Discord webhook. |
 
 Generate the secrets separately:
 
@@ -161,7 +89,7 @@ openssl rand -hex 32     # CRON_SECRET
 
 Use the third value as `CRON_SECRET` in Vercel's Production environment variables. Redeploy after
 adding it so the hourly `/api/cron/prune-audit-logs` housekeeping job can authenticate. The job removes
-audit-log records older than 30 days, stale rate-limit rows, old webhook deliveries, and expired
+audit-log records older than 30 days, stale rate-limit rows, and expired
 blacklist entries in bounded batches. Do not commit `.env.local` or copy server
 secrets into a client app.
 
@@ -175,7 +103,7 @@ npm run dev
 When upgrading an existing deployment, apply pending migrations against the same Neon branch before
 using the updated app. The workspace migration (`0003_purple_shatterstar`) creates the default
 workspace and backfills existing admins, products, licenses, settings, audit entries, resellers,
-transactions, and webhook records into it. Existing license and reseller data is preserved.
+transactions into it. Existing license and reseller data is preserved.
 The application-settings migration adds version/status/security fields and admin credit accounts;
 it keeps existing applications compatible with older clients by setting their minimum version to
 `0.0.0`. New applications default to `1.0.0`. Migration
@@ -331,6 +259,31 @@ at startup, and call `ultima::validateLicense(key, stableHwid)`. Check `result.v
 them on an ImGui/render thread. Call `curl_global_cleanup()` when the process shuts down. Regenerate
 the header after changing the application slug, protocol settings, or client version.
 
+### GameGuardian Lua SDK
+
+For Android GameGuardian scripts, open **SDK & API**, select the application and SDK type, choose
+**Lua (GameGuardian)**, then copy or download the `.lua` file and paste it at the top of your script.
+
+1. Select **Ultima API · HTTPS / JSON** for HMAC-signed requests. HMAC signing is generated
+   automatically when the application requires it.
+2. Select **Kuro-compatible legacy** if the application allows `/connect` and you want the legacy
+   form protocol.
+3. The generated script prompts each user for a license key once and saves it in GameGuardian's
+   files directory. Leave `ULTIMA_LICENSE_KEY` empty to keep the prompt, or paste a key into that
+   constant while testing.
+4. The script creates a stable device ID on the first run and sends it as `hwid`. Keep the
+   GameGuardian files directory intact so the same device keeps the same ID; a key reset in the
+   panel is needed if the user clears that data or reinstalls.
+5. The generated start-up block calls `validateUltimaLicense(key, hwid)` and exits the script when
+   the key is invalid. It also provides `heartbeatUltimaLicense(key, hwid)` for periodic checks in
+   long-running scripts. Remove the start-up check block if you want to control timing yourself.
+
+GameGuardian Lua cannot perform AES-256-GCM decryption, so the Lua format is disabled when
+**Require AES-256-GCM** is enabled for the application. Use the generated C++ SDK or disable AES for
+Lua integrations. The HMAC Lua client targets modern GameGuardian versions with Lua 5.3 bitwise
+support. GameGuardian's HTTPS requests do not validate server certificates, so this client is a
+licensing deterrent, not a secure secret store.
+
 These controls raise the cost of casual tampering but are not a secret store: any key or credential
 embedded in a distributed client can be extracted from a determined attacker. Do not claim that
 HMAC or AES makes a client uncrackable. No RSA response-signature protocol is implemented.
@@ -358,7 +311,7 @@ failure; API requests are rate-limited by IP and by key.
 
 ### Kuro-compatible legacy clients
 
-The SDK page can generate a legacy-compatible C++/ImGui request for:
+The SDK page can generate a legacy-compatible C++/ImGui or GameGuardian Lua request for:
 
 ```http
 POST https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/applications/YOUR-APPLICATION-SLUG/connect
@@ -382,8 +335,8 @@ the application's **Allow legacy MD5 /connect** setting; it does not use HMAC, A
 The following minimal examples do **not** sign requests or encrypt bodies. They work only when both
 **Require HMAC** and **Require AES-256-GCM** are disabled for the application. This is not the
 recommended production configuration. For protected applications, use the generated modern C++
-SDK, which includes validation and heartbeat helpers. The legacy selection generates the
-Kuro-compatible C++/ImGui protocol.
+or GameGuardian Lua SDK, which include validation and heartbeat helpers. The legacy selection
+generates the Kuro-compatible C++/ImGui or Lua protocol.
 
 ```ts
 type Validation = { valid: boolean; code: string; message: string };
@@ -478,7 +431,7 @@ The panel applies several defense layers:
 - **XSS/input safety:** React escapes rendered values, no raw HTML sinks are used, free-text inputs are sanitized, output URLs are restricted to http(s), JSON config strings have control characters stripped, and IDs are UUID-validated.
 - **Account controls:** verified email required for panel access, one active panel session per account, encrypted TOTP secrets with replay protection and recovery codes, 2FA required for major actions, and email changes blocked at the auth proxy.
 - **Headers:** scripts use a per-request nonce CSP with `strict-dynamic`; style-src still permits inline styles required by the UI.
-- **Housekeeping:** an hourly cron removes audit logs older than 30 days, stale rate-limit rows, webhook delivery rows older than 30 days, and expired blacklist entries in bounded batches.
+- **Housekeeping:** an hourly cron removes audit logs older than 30 days, stale rate-limit rows, and expired blacklist entries in bounded batches.
 
 For production on Vercel, also enable Vercel Firewall/WAF and rate limiting rules for `/api/` and `/auth/` as an outer layer, keep `LICENSE_KEY_ENCRYPTION_SECRET`, `APPLICATION_API_SECRET`, `NEON_AUTH_COOKIE_SECRET`, and `CRON_SECRET` long and secret, and never expose `DATABASE_URL` to the browser. Application-layer limits are not a substitute for a CDN/WAF DDoS provider.
 

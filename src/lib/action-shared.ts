@@ -11,7 +11,6 @@ export type ActionResult = {
   twoFactorSecret?: string;
   twoFactorUri?: string;
   twoFactorQr?: string;
-  token?: string;
 };
 
 export function validOtpCode(value: unknown): string | null {

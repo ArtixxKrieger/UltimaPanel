@@ -5,7 +5,6 @@ import { logAudit } from "@/lib/audit";
 import { findActiveBlacklistEntry } from "@/lib/blacklist";
 import { databaseErrorText, db, dbRead } from "@/lib/db";
 import { licenses, type Product } from "@/lib/db/schema";
-import { notifyDiscord } from "@/lib/discord";
 import { normalizeIpAddress } from "@/lib/ip";
 import { encryptSecret, generateLicenseKey, hashKey, keyPreview } from "@/lib/keys";
 import { UserError } from "@/lib/user-error";
@@ -336,18 +335,6 @@ export async function validateLicense(args: ValidateArgs): Promise<ValidationRes
       metadata: { preview: license.keyPreview, hwid },
       ip: normalizedIp,
     });
-    after(() =>
-      notifyDiscord({
-        workspaceId: args.workspaceId,
-        event: "license.activated",
-        title: "License activated",
-        description: `${license.keyPreview} bound to a device (${claim.active_devices}/${license.deviceLimit}).`,
-        fields: [
-          { name: "Product", value: product?.name ?? "—", inline: true },
-          { name: "HWID", value: hwid.slice(0, 40), inline: true },
-        ],
-      }),
-    );
   }
 
   return {
