@@ -22,7 +22,7 @@ export const panelFeatureGroups = [
       },
       {
         title: "Owner, admin, and reseller roles",
-        body: "Role-specific dashboards and permissions. Resellers manage only the keys they issued and have no API access.",
+        body: "Role-specific dashboards and permissions. Resellers manage only their own keys and cannot access application settings or other resellers.",
       },
       {
         title: "Password and profile controls",
@@ -185,6 +185,10 @@ export const panelFeatureGroups = [
       {
         title: "SDK generator and live tester",
         body: "Generate downloadable C++ (ImGui/Android) and cURL examples for each application, with a live API tester to validate test keys.",
+      },
+      {
+        title: "Personal automation API token",
+        body: "Every panel member gets a rotatable bearer token for external Telegram/store bots to issue keys through the automation API using their own account and credit balance.",
       },
     ],
   },

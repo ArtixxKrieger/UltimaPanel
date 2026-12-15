@@ -6,8 +6,9 @@ import { createOwnerWorkspace, getPanelMembership, isTwoFactorEnabled, requirePa
 import { validOtpCode, errorMessage, type ActionResult } from "@/lib/action-shared";
 import { getSessionContext, getSessionUser } from "@/lib/auth/server";
 import { logAudit } from "@/lib/audit";
+import { automationTokenPreview, encryptAutomationToken, generateAutomationToken, hashAutomationToken } from "@/lib/automation-token";
 import { db, dbRead } from "@/lib/db";
-import { panelSessions, panelTwoFactor } from "@/lib/db/schema";
+import { automationTokens, panelSessions, panelTwoFactor } from "@/lib/db/schema";
 import { decryptSecret } from "@/lib/keys";
 import { rateLimit } from "@/lib/rate-limit";
 import { createOrResumeTwoFactorSetup } from "@/lib/two-factor-setup";
@@ -269,6 +270,68 @@ export async function verifyTwoFactorLoginAction(input: { code: string }): Promi
       metadata: { usedRecoveryCode: verified.usedRecovery },
     });
     return { ok: true, message: "Verification successful." };
+  } catch (error) {
+    return { ok: false, message: errorMessage(error) };
+  }
+}
+
+export async function rotateAutomationTokenAction(): Promise<ActionResult> {
+  try {
+    const context = await requirePanelAccess();
+    const limit = await rateLimit(`automation-token:rotate:${context.user.id}`, 10, 60);
+    if (!limit.allowed) {
+      return { ok: false, message: "Too many token requests. Wait a minute and try again." };
+    }
+
+    const existing = await dbRead.query.automationTokens.findFirst({
+      where: eq(automationTokens.userId, context.user.id),
+      columns: { userId: true },
+    });
+    const token = generateAutomationToken();
+    const tokenHash = hashAutomationToken(token);
+    const tokenCipher = encryptAutomationToken(token);
+    const email = context.user.email.toLowerCase();
+    const now = new Date();
+
+    await db
+      .insert(automationTokens)
+      .values({
+        userId: context.user.id,
+        email,
+        tokenHash,
+        tokenCipher,
+        rotatedAt: existing ? now : null,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: automationTokens.userId,
+        set: {
+          email,
+          tokenHash,
+          tokenCipher,
+          rotatedAt: now,
+          updatedAt: now,
+        },
+      });
+
+    await logAudit({
+      workspaceId: context.workspaceId,
+      actorType: context.role === "reseller" ? "reseller" : "admin",
+      actorId: context.user.id,
+      actorLabel: context.user.email,
+      action: existing ? "automation_token.rotated" : "automation_token.created",
+      targetType: "user",
+      targetId: context.user.id,
+      metadata: { preview: automationTokenPreview(token) },
+    });
+    revalidatePath("/admin/profile");
+    return {
+      ok: true,
+      message: existing
+        ? "Token rotated. The previous token is now invalid."
+        : "Automation token generated.",
+      token,
+    };
   } catch (error) {
     return { ok: false, message: errorMessage(error) };
   }

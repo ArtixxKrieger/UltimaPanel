@@ -288,6 +288,17 @@ export const panelTwoFactor = pgTable("panel_two_factor", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const automationTokens = pgTable("automation_tokens", {
+  userId: text("user_id").primaryKey(),
+  email: text("email").notNull(),
+  tokenHash: text("token_hash").notNull().unique(),
+  tokenCipher: text("token_cipher").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  rotatedAt: timestamp("rotated_at", { withTimezone: true }),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const webhookDeliveries = pgTable(
   "webhook_deliveries",
   {
@@ -345,6 +356,7 @@ export type ResellerTransaction = typeof resellerTransactions.$inferSelect;
 export type BlacklistEntry = typeof blacklistEntries.$inferSelect;
 export type PanelSession = typeof panelSessions.$inferSelect;
 export type PanelTwoFactor = typeof panelTwoFactor.$inferSelect;
+export type AutomationToken = typeof automationTokens.$inferSelect;
 export type LicenseStatus = (typeof licenseStatus.enumValues)[number];
 
 export const DEFAULT_WORKSPACE_ID = "00000000-0000-0000-0000-000000000001";

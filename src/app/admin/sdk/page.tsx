@@ -11,48 +11,9 @@ import { products, workspaces } from "@/lib/db/schema";
 import { asc, eq } from "drizzle-orm";
 import { deriveLegacyKuroSecret } from "@/lib/kuro-legacy";
 import { deriveApplicationCredentials } from "@/lib/application-security";
+import { panelOrigin } from "@/lib/request-origin";
 
 export const metadata = { title: "SDK & API" };
-
-function configuredOrigin(value: string | undefined) {
-  if (!value?.trim()) return null;
-  try {
-    const url = new URL(value.trim());
-    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return null;
-    return url.origin;
-  } catch {
-    return null;
-  }
-}
-
-function requestOrigin(requestHeaders: Headers) {
-  const host = (
-    requestHeaders.get("x-forwarded-host")?.split(",")[0] ??
-    requestHeaders.get("host") ??
-    ""
-  ).trim();
-  if (!host || /[\s/@?#]/.test(host)) return null;
-
-  try {
-    const parsedHost = new URL(`http://${host}`);
-    const isLocal =
-      parsedHost.hostname === "localhost" ||
-      parsedHost.hostname === "127.0.0.1" ||
-      parsedHost.hostname === "[::1]";
-    const forwardedProtocol = requestHeaders.get("x-forwarded-proto")?.split(",")[0]?.trim();
-    const protocol =
-      forwardedProtocol === "http:" || forwardedProtocol === "https:"
-        ? forwardedProtocol
-        : forwardedProtocol === "http" || forwardedProtocol === "https"
-          ? `${forwardedProtocol}:`
-          : isLocal
-            ? "http:"
-            : "https:";
-    return `${protocol}//${parsedHost.host}`;
-  } catch {
-    return null;
-  }
-}
 
 export default async function SdkPage() {
   const { role, workspaceId } = await requirePanelAccessPage();
@@ -82,9 +43,7 @@ export default async function SdkPage() {
   if (!workspace) throw new Error("Workspace not found.");
 
   const requestHeaders = await headers();
-  const baseUrl =
-    requestOrigin(requestHeaders) ??
-    configuredOrigin(process.env.NEXT_PUBLIC_APP_URL);
+  const baseUrl = panelOrigin(requestHeaders);
   if (!baseUrl) throw new Error("Could not determine the panel URL for the SDK endpoint.");
   const projectBase = `${baseUrl}/api/v1/projects/${workspace.publicId}`;
   const legacyConfigured = Boolean(process.env.APPLICATION_API_SECRET || process.env.KEY_ENCRYPTION_SECRET);

@@ -99,6 +99,13 @@
       "when": 1797316000000,
       "tag": "0013_pricing_per_time",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797321000000,
+      "tag": "0014_automation_tokens",
+      "breakpoints": true
     }
   ]
 }
