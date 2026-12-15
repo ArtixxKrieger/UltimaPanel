@@ -39,8 +39,8 @@ export function VerifyEmailForm({ email }: { email: string }) {
 
   async function verify(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (code.length !== 6) {
-      setError("Enter the 6-digit code from your email.");
+    if (code.length < 4) {
+      setError("Enter the verification code from your email.");
       return;
     }
     setPending("verify");
@@ -93,14 +93,14 @@ export function VerifyEmailForm({ email }: { email: string }) {
         </Button>
 
         <form onSubmit={verify} className="space-y-4">
-          <Field label="6-digit verification code" hint="Enter the code sent to your email.">
+          <Field label="Verification code" hint="Enter the code sent to your email.">
             <Input
               value={code}
-              onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+              onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 10))}
               inputMode="numeric"
               autoComplete="one-time-code"
-              maxLength={6}
-              placeholder="123456"
+              maxLength={10}
+              placeholder="Enter code"
               className="mono text-center text-lg tracking-[0.35em]"
             />
           </Field>
@@ -109,7 +109,7 @@ export function VerifyEmailForm({ email }: { email: string }) {
               {error}
             </p>
           ) : null}
-          <Button type="submit" disabled={pending !== null || code.length !== 6} className="w-full" size="lg">
+          <Button type="submit" disabled={pending !== null || code.length < 4} className="w-full" size="lg">
             {pending === "verify" ? <Loader2 className="size-4 animate-spin" /> : null}
             {pending === "verify" ? "Verifying…" : "Verify email"}
           </Button>

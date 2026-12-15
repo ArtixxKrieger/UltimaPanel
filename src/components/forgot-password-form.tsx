@@ -44,6 +44,10 @@ export function ForgotPasswordForm() {
 
   async function resetPassword(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (code.length < 4) {
+      setError("Enter the verification code from your email.");
+      return;
+    }
     if (password.length < 8) {
       setError("New password must be at least 8 characters.");
       return;
@@ -80,7 +84,7 @@ export function ForgotPasswordForm() {
       </span>
       <h1 className="mt-4 text-center text-xl font-semibold tracking-tight text-fg">Reset password</h1>
       <p className="mt-1.5 text-center text-[13px] leading-relaxed text-muted">
-        We will email a 6-digit code to confirm your identity.
+        We will email a verification code to confirm your identity.
       </p>
 
       {!sent ? (
@@ -110,14 +114,14 @@ export function ForgotPasswordForm() {
           <Field label="Email">
             <Input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
           </Field>
-          <Field label="6-digit code">
+          <Field label="Verification code" hint="Enter the code sent to your email.">
             <Input
               value={code}
-              onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+              onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 10))}
               inputMode="numeric"
               autoComplete="one-time-code"
-              maxLength={6}
-              placeholder="123456"
+              maxLength={10}
+              placeholder="Enter code"
               className="mono text-center text-lg tracking-[0.35em]"
               required
             />
