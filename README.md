@@ -15,7 +15,7 @@ no customer login or customer dashboard: customer apps validate license keys thr
 - Owner/admin referral attribution for invited admins and resellers; manual reseller credit rewards.
 - Configurable panel name, 30-day audit-log retention, optional Discord notifications in Owner → Settings, per-key device limits (1–10,000 devices), paginated HWID/IP activation history, and expiry on activation.
 - Workspace-wide IP and device-HWID blacklist with temporary or permanent blocks.
-- Public license validation API plus personal automation API tokens so panel members can issue keys from external Telegram/store bots. Resellers cannot access application/validation APIs or other resellers' data.
+- Public license validation API plus a dedicated Automation page with personal API tokens and a step-by-step Telegram bot integration guide (Node.js and Python examples). Resellers cannot access application/validation APIs or other resellers' data.
 
 ## Setup and owner guide
 

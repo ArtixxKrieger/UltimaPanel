@@ -40,7 +40,7 @@ Every panel member can open **Profile** to:
 - Change their password using the current password.
 - Set up TOTP two-factor authentication with Google Authenticator, Aegis, or another compatible authenticator app. Click **Set Up 2FA**, scan the QR code (or copy the generated secret), click **I've scanned the QR code**, then enter the 6-digit code and click **Verify & Enable**. Scanning happens inside the authenticator app, so the panel cannot see the scan itself; it confirms setup as soon as you enter a valid code. Pending setup survives a page refresh and can be cancelled explicitly. Once enabled, signing in requires a current 6-digit code or a one-time recovery code; each TOTP step can only be used once. Save the recovery codes shown after enabling. Disabling 2FA requires a current code or recovery code.
 - Use **Forgot password?** on the sign-in page to request a 6-digit email code and choose a new password.
-- Generate or rotate a **Personal Automation API Token** for external bots. Send `Authorization: Bearer <TOKEN>` to `POST /api/v1/automation/keys`. The token uses that panel account's permissions and credit balance. Rotating immediately invalidates the previous token; tokens are encrypted at rest and only shown to the signed-in account.
+- Open the dedicated **Automation** page to generate or rotate a **Personal Automation API Token** and follow the built-in Telegram bot setup guide. Send `Authorization: Bearer <TOKEN>` to `POST /api/v1/automation/keys`. The token uses that panel account's permissions and credit balance. Rotating immediately invalidates the previous token; tokens are encrypted at rest and only shown to the signed-in account.
 
 The panel implements the TOTP challenge itself alongside Neon Managed Auth. The 2FA secret is encrypted with
 `LICENSE_KEY_ENCRYPTION_SECRET` (or the legacy `KEY_ENCRYPTION_SECRET` fallback), so keep that secret stable and keep a backup of your authenticator entry and recovery codes.
@@ -49,12 +49,12 @@ Major actions require 2FA to be enabled on the acting account. This includes del
 
 ## Automation API tokens
 
-Every panel member can create one personal automation token in **Profile**. External store or Telegram
-bots can issue licenses without a browser session.
+Every panel member can open the dedicated **Automation** page to create one personal automation token.
+External store or Telegram bots can issue licenses without a browser session.
 
 ### Quick setup
 
-1. Open **Profile → Personal Automation API Token**.
+1. Open **Automation** in the panel sidebar.
 2. Click **Generate Token** (or **Rotate Token** later) and copy the token.
 3. Store it in your bot server environment as `ULTIMA_AUTOMATION_TOKEN`. Never put it in a browser,
    client app, or Telegram message.
