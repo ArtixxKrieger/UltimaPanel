@@ -11,8 +11,8 @@ import { Input, Select } from "@/components/ui/input";
 import { EmptyState, PageHeader } from "@/components/ui/page";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { dbRead } from "@/lib/db";
-import { isTwoFactorEnabled, requirePanelAccessPage } from "@/lib/admin";
-import { activations, admins, licenses, products, resellers } from "@/lib/db/schema";
+import { requirePanelAccessPage } from "@/lib/admin";
+import { activations, licenses, products } from "@/lib/db/schema";
 import { hashKey } from "@/lib/keys";
 import { formatDay, formatNumber, statusTone, timeAgo } from "@/lib/utils";
 import { isSafeUuid } from "@/lib/sanitize";
@@ -25,7 +25,8 @@ type SearchParams = { q?: string; status?: string; product?: string; page?: stri
 
 export default async function LicensesPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
-  const { user, role, workspaceId } = await requirePanelAccessPage();
+  const { role, workspaceId, twoFactorEnabled, memberId, creditBalance } =
+    await requirePanelAccessPage();
   const q = (params.q ?? "").trim().slice(0, 200);
   const status = params.status ?? "all";
   const rawProductId = params.product ?? "all";
@@ -33,25 +34,15 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
   const requestedPage = Math.trunc(Number(params.page ?? 1));
   const page = Math.min(Math.max(1, Number.isFinite(requestedPage) ? requestedPage : 1), 10_000);
   const now = new Date();
-  const twoFactorEnabled = await isTwoFactorEnabled(user.id);
 
   let availableCredits: number | null = null;
   const conditions: SQL[] = [eq(licenses.workspaceId, workspaceId)];
   if (role === "reseller") {
-    const reseller = await dbRead.query.resellers.findFirst({
-      where: and(eq(resellers.userId, user.id), eq(resellers.workspaceId, workspaceId)),
-      columns: { id: true, creditBalance: true },
-    });
-    if (!reseller) redirect("/admin");
-    availableCredits = reseller.creditBalance;
-    conditions.push(eq(licenses.resellerId, reseller.id));
+    if (!memberId) redirect("/admin");
+    availableCredits = creditBalance ?? 0;
+    conditions.push(eq(licenses.resellerId, memberId));
   } else if (role === "admin") {
-    const admin = await dbRead.query.admins.findFirst({
-      where: and(eq(admins.userId, user.id), eq(admins.workspaceId, workspaceId), eq(admins.role, "admin")),
-      columns: { creditBalance: true },
-    });
-    if (!admin) redirect("/admin");
-    availableCredits = admin.creditBalance;
+    availableCredits = creditBalance ?? 0;
   }
   if (q) {
     const search = or(

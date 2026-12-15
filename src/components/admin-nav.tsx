@@ -7,12 +7,13 @@ import {
   Gauge,
   KeyRound,
   CircleUserRound,
+  Loader2,
   ScrollText,
   Shield,
   Settings,
   Store,
 } from "lucide-react";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import type { PanelRole } from "@/lib/admin";
@@ -57,10 +58,25 @@ export function AdminNav({ variant = "sidebar", role }: { variant?: "sidebar" | 
           >
             <Icon className={cn("size-4", active ? "text-accent" : "text-muted group-hover:text-fg")} />
             {label}
+            <NavPendingIndicator />
           </Link>
         );
       })}
       {bar ? <div className="mx-2 h-5 w-px shrink-0 bg-line-soft" /> : <div className="my-3 h-px bg-line-soft" />}
     </nav>
+  );
+}
+
+function NavPendingIndicator() {
+  const { pending } = useLinkStatus();
+  return (
+    <span className="ml-auto grid size-3.5 shrink-0 place-items-center" aria-hidden="true">
+      <Loader2
+        className={cn(
+          "size-3.5 animate-spin transition-opacity duration-150",
+          pending ? "opacity-100" : "opacity-0",
+        )}
+      />
+    </span>
   );
 }

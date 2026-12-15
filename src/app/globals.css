@@ -181,7 +181,8 @@ select {
   .auth-splash-content,
   .auth-splash-mark,
   .auth-splash-progress > span,
-  .admin-shell-enter {
+  .admin-shell-enter,
+  .admin-page-enter {
     animation: none;
   }
 }
@@ -227,4 +228,19 @@ select {
 .code-highlight .token.variable,
 .code-highlight .token.parameter {
   color: #e6e9e3;
+}
+
+.admin-page-enter {
+  animation: admin-page-enter 180ms ease-out both;
+}
+
+@keyframes admin-page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }

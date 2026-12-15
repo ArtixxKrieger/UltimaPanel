@@ -1,37 +1,21 @@
 import { ChangePasswordForm } from "@/components/admin/change-password-form";
-import { ProfileForm } from "@/components/admin/profile-form";
 import { TwoFactorSetup } from "@/components/admin/two-factor-setup";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page";
-import { isTwoFactorEnabled, requirePanelAccessPage } from "@/lib/admin";
-
+import { requirePanelAccessPage } from "@/lib/admin";
 import { getPendingTwoFactorSetup } from "@/lib/two-factor-setup";
 
 export const metadata = { title: "Profile" };
 
 export default async function ProfilePage() {
-  const { user } = await requirePanelAccessPage();
-  const [twoFactorEnabled, pendingTwoFactor] = await Promise.all([
-    isTwoFactorEnabled(user.id),
-    getPendingTwoFactorSetup(user.id, user.email),
-  ]);
-  const pendingSetup = twoFactorEnabled ? null : pendingTwoFactor;
+  const { user, twoFactorEnabled } = await requirePanelAccessPage();
+  const pendingTwoFactor = twoFactorEnabled
+    ? null
+    : await getPendingTwoFactorSetup(user.id, user.email);
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Profile" description="Update your profile, password, and two-factor authentication." />
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>Account details</CardTitle>
-            <CardDescription>Your sign-in identity is managed securely by the panel.</CardDescription>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <ProfileForm name={user.name ?? ""} email={user.email} />
-        </CardContent>
-      </Card>
-
+      <PageHeader title="Profile" description="Manage your password and two-factor authentication." />
       <Card>
         <CardHeader>
           <div>
@@ -44,7 +28,7 @@ export default async function ProfilePage() {
         </CardContent>
       </Card>
 
-      <TwoFactorSetup enabled={twoFactorEnabled} pending={pendingSetup} />
+      <TwoFactorSetup enabled={twoFactorEnabled} pending={pendingTwoFactor} />
     </div>
   );
 }

@@ -9,20 +9,32 @@ import { ClaimAdmin } from "@/components/claim-admin";
 import { Logo } from "@/components/logo";
 import { SignOutButton } from "@/components/sign-out-button";
 import { accentTokens, DEFAULT_ACCENT_COLOR, normalizeAccentColor } from "@/lib/accent";
-import { getPanelMembership, requirePanelAccessPage } from "@/lib/admin";
-import { getSessionUser } from "@/lib/auth/server";
+import { AuthError, getPanelAccessState } from "@/lib/admin";
 import { dbRead } from "@/lib/db";
 import { appSettings } from "@/lib/db/schema";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
-  const user = await getSessionUser();
-  if (!user) redirect("/auth/sign-in");
-  if (!user.emailVerified) redirect("/auth/verify-email");
+  let access: Awaited<ReturnType<typeof getPanelAccessState>>;
+  try {
+    access = await getPanelAccessState();
+  } catch (error) {
+    if (error instanceof AuthError) {
+      redirect(
+        error.code === "two_factor_required"
+          ? "/auth/two-factor"
+          : error.code === "email_verification_required"
+            ? "/auth/verify-email"
+            : "/auth/sign-in",
+      );
+    }
+    throw error;
+  }
+  if (access.kind === "unauthenticated") redirect("/auth/sign-in");
+  if (access.kind === "email_verification_required") redirect("/auth/verify-email");
 
-  const membership = await getPanelMembership(user);
-  if (!membership) {
+  if (access.kind === "no_membership") {
     return (
       <div className="grid min-h-dvh place-items-center px-6">
         <div className="w-full max-w-md rounded-xl border border-line bg-panel p-6 text-center">
@@ -44,7 +56,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
     );
   }
 
-  const { role, workspaceId } = await requirePanelAccessPage();
+  const { user, role, workspaceId } = access.context;
   const settings = await dbRead.query.appSettings.findMany({
     where: and(eq(appSettings.workspaceId, workspaceId), inArray(appSettings.key, ["panel_name", "accent_color"])),
     columns: { key: true, value: true },

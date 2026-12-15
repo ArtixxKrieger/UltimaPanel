@@ -30,7 +30,7 @@ export const panelFeatureGroups = [
       },
       {
         title: "Password and profile controls",
-        body: "Update your display name, change your password (revokes other sessions), and use the email-code password reset flow. Account email stays read-only.",
+        body: "Change your password (revokes other sessions) and use the email-code password reset flow. Account username and email are managed by the panel identity and stay read-only.",
       },
       {
         title: "Two-factor authentication",

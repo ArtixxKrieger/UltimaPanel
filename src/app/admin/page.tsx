@@ -7,21 +7,25 @@ import { PageHeader, StatCard } from "@/components/ui/page";
 import { GenerateKeysDialog } from "@/components/admin/generate-keys-dialog";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { dbRead } from "@/lib/db";
-import { admins, auditLogs, licenses, products as productsTable, resellers, workspaces } from "@/lib/db/schema";
-import { isTwoFactorEnabled, requirePanelAccessPage } from "@/lib/admin";
+import { auditLogs, licenses, products as productsTable, resellers, workspaces } from "@/lib/db/schema";
+import { requirePanelAccessPage } from "@/lib/admin";
 import { formatNumber, statusTone, timeAgo } from "@/lib/utils";
 
 export const metadata = { title: "Overview" };
 
 export default async function AdminOverviewPage() {
-  const { user, role, workspaceId } = await requirePanelAccessPage();
+  const { user, role, workspaceId, twoFactorEnabled, memberId, creditBalance, displayName } =
+    await requirePanelAccessPage();
   if (role === "reseller") {
+    if (!memberId) return null;
     return (
       <ResellerOverview
-        userId={user.id}
+        resellerId={memberId}
+        name={displayName ?? user.email}
         email={user.email}
         workspaceId={workspaceId}
-        twoFactorEnabled={await isTwoFactorEnabled(user.id)}
+        twoFactorEnabled={twoFactorEnabled}
+        creditBalance={creditBalance ?? 0}
       />
     );
   }
@@ -38,7 +42,6 @@ export default async function AdminOverviewPage() {
     [resellerStats],
     [productStats],
     recentLicenses,
-    adminWallet,
     recentAudit,
     topProducts,
   ] = await Promise.all([
@@ -73,12 +76,6 @@ export default async function AdminOverviewPage() {
       orderBy: [desc(licenses.createdAt)],
       limit: 6,
     }),
-    role === "admin"
-      ? dbRead.query.admins.findFirst({
-          where: and(eq(admins.userId, user.id), eq(admins.workspaceId, workspaceId), eq(admins.role, "admin")),
-          columns: { creditBalance: true },
-        })
-      : Promise.resolve(null),
     role === "owner"
       ? dbRead
           .select({
@@ -143,7 +140,7 @@ export default async function AdminOverviewPage() {
         {role === "admin" ? (
           <StatCard
             label="Credits"
-            value={formatNumber(adminWallet?.creditBalance ?? 0)}
+            value={formatNumber(creditBalance ?? 0)}
             sub="For generating keys"
             icon={<Wallet className="size-4" />}
             accent
@@ -337,22 +334,20 @@ content-type: application/json
 }
 
 async function ResellerOverview({
-  userId,
+  resellerId,
+  name,
   email,
   workspaceId,
   twoFactorEnabled,
+  creditBalance,
 }: {
-  userId: string;
+  resellerId: string;
+  name: string;
   email: string;
   workspaceId: string;
   twoFactorEnabled: boolean;
+  creditBalance: number;
 }) {
-  const reseller = await dbRead.query.resellers.findFirst({
-    where: and(eq(resellers.userId, userId), eq(resellers.workspaceId, workspaceId)),
-    columns: { id: true, name: true, creditBalance: true },
-  });
-  if (!reseller) return null;
-
   const [products, [stats], recent] = await Promise.all([
     dbRead
       .select({
@@ -372,9 +367,9 @@ async function ResellerOverview({
         active: sql<number>`(count(*) filter (where ${licenses.status} = 'active'))::int`,
       })
       .from(licenses)
-      .where(and(eq(licenses.resellerId, reseller.id), eq(licenses.workspaceId, workspaceId))),
+      .where(and(eq(licenses.resellerId, resellerId), eq(licenses.workspaceId, workspaceId))),
     dbRead.query.licenses.findMany({
-      where: and(eq(licenses.resellerId, reseller.id), eq(licenses.workspaceId, workspaceId)),
+      where: and(eq(licenses.resellerId, resellerId), eq(licenses.workspaceId, workspaceId)),
       with: { product: { columns: { name: true } } },
       orderBy: [desc(licenses.createdAt)],
       limit: 6,
@@ -383,20 +378,20 @@ async function ResellerOverview({
   return (
     <div className="space-y-6">
       <PageHeader
-        title={`Welcome, ${reseller.name}`}
+        title={`Welcome, ${name}`}
         description={`Reseller workspace · ${email}`}
         actions={
           <GenerateKeysDialog
             products={products.filter((product) => product.active)}
             hasApplications={products.length > 0}
             role="reseller"
-            availableCredits={reseller.creditBalance}
+            availableCredits={creditBalance}
             twoFactorEnabled={twoFactorEnabled}
           />
         }
       />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-        <StatCard label="Credits" value={formatNumber(reseller.creditBalance)} sub="For generating keys" icon={<Wallet className="size-4" />} accent />
+        <StatCard label="Credits" value={formatNumber(creditBalance)} sub="For generating keys" icon={<Wallet className="size-4" />} accent />
         <StatCard label="Active keys" value={formatNumber(stats?.active ?? 0)} sub={`${formatNumber(stats?.total ?? 0)} total`} icon={<KeyRound className="size-4" />} />
         <StatCard label="Applications" value={formatNumber(products.filter((product) => product.active).length)} sub="Available to your account" icon={<Boxes className="size-4" />} />
       </div>

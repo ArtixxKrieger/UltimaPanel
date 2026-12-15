@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { getSessionContext, type SessionUser } from "@/lib/auth/server";
 import { db, dbRead } from "@/lib/db";
@@ -7,8 +7,14 @@ import { admins, panelSessions, panelTwoFactor, resellers, workspaces, DEFAULT_W
 
 export type PanelRole = "owner" | "admin" | "reseller";
 export type AuthErrorCode = "unauthenticated" | "email_verification_required" | "two_factor_required" | "session_replaced" | "forbidden";
-export type PanelMembership = { role: PanelRole; workspaceId: string };
-export type PanelContext = PanelMembership & { user: SessionUser };
+export type PanelMembership = {
+  role: PanelRole;
+  workspaceId: string;
+  memberId: string | null;
+  creditBalance: number | null;
+  displayName: string | null;
+};
+export type PanelContext = PanelMembership & { user: SessionUser; twoFactorEnabled: boolean };
 export type WorkspaceSessionUser = SessionUser & { workspaceId: string; role: PanelRole };
 
 function envAdmins(): string[] {
@@ -27,22 +33,60 @@ async function loadPanelMembership(user: SessionUser | null): Promise<PanelMembe
   if (!user || !user.emailVerified) return null;
 
   if (isAdminEmail(user.email)) {
-    return { role: "owner", workspaceId: DEFAULT_WORKSPACE_ID };
+    return {
+      role: "owner",
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      memberId: null,
+      creditBalance: null,
+      displayName: user.name ?? user.email,
+    };
   }
 
   const email = user.email.toLowerCase();
-  const adminColumns = { role: true, email: true, userId: true, workspaceId: true, active: true } as const;
-  const resellerColumns = { id: true, email: true, active: true, userId: true, workspaceId: true } as const;
+  const adminColumns = {
+    id: true,
+    role: true,
+    email: true,
+    userId: true,
+    workspaceId: true,
+    active: true,
+    creditBalance: true,
+  } as const;
+  const resellerColumns = {
+    id: true,
+    name: true,
+    email: true,
+    active: true,
+    userId: true,
+    workspaceId: true,
+    creditBalance: true,
+  } as const;
   const [adminByUser, resellerByUser] = await Promise.all([
     dbRead.query.admins.findFirst({ where: eq(admins.userId, user.id), columns: adminColumns }),
     dbRead.query.resellers.findFirst({ where: eq(resellers.userId, user.id), columns: resellerColumns }),
   ]);
 
   if (adminByUser) {
-    return adminByUser.active ? { role: adminByUser.role, workspaceId: adminByUser.workspaceId } : null;
+    return adminByUser.active
+      ? {
+          role: adminByUser.role,
+          workspaceId: adminByUser.workspaceId,
+          memberId: adminByUser.id,
+          creditBalance: adminByUser.creditBalance,
+          displayName: adminByUser.email,
+        }
+      : null;
   }
   if (resellerByUser) {
-    return resellerByUser.active ? { role: "reseller", workspaceId: resellerByUser.workspaceId } : null;
+    return resellerByUser.active
+      ? {
+          role: "reseller",
+          workspaceId: resellerByUser.workspaceId,
+          memberId: resellerByUser.id,
+          creditBalance: resellerByUser.creditBalance,
+          displayName: resellerByUser.name,
+        }
+      : null;
   }
 
   const [adminByEmail, resellerByEmail] = await Promise.all([
@@ -57,7 +101,13 @@ async function loadPanelMembership(user: SessionUser | null): Promise<PanelMembe
         .update(admins)
         .set({ userId: user.id })
         .where(and(eq(admins.email, adminByEmail.email), isNull(admins.userId)));
-      return { role: adminByEmail.role, workspaceId: adminByEmail.workspaceId };
+      return {
+        role: adminByEmail.role,
+        workspaceId: adminByEmail.workspaceId,
+        memberId: adminByEmail.id,
+        creditBalance: adminByEmail.creditBalance,
+        displayName: adminByEmail.email,
+      };
     }
     return null;
   }
@@ -69,7 +119,13 @@ async function loadPanelMembership(user: SessionUser | null): Promise<PanelMembe
         .update(resellers)
         .set({ userId: user.id })
         .where(and(eq(resellers.id, resellerByEmail.id), isNull(resellers.userId)));
-      return { role: "reseller", workspaceId: resellerByEmail.workspaceId };
+      return {
+        role: "reseller",
+        workspaceId: resellerByEmail.workspaceId,
+        memberId: resellerByEmail.id,
+        creditBalance: resellerByEmail.creditBalance,
+        displayName: resellerByEmail.name,
+      };
     }
     return null;
   }
@@ -117,8 +173,16 @@ export async function createOwnerWorkspace(user: SessionUser): Promise<PanelMemb
         role: "owner",
       })
       .onConflictDoNothing()
-      .returning({ workspaceId: admins.workspaceId });
-    if (claimed) return { role: "owner", workspaceId: claimed.workspaceId };
+      .returning({ id: admins.id, workspaceId: admins.workspaceId });
+    if (claimed) {
+      return {
+        role: "owner",
+        workspaceId: claimed.workspaceId,
+        memberId: claimed.id,
+        creditBalance: 0,
+        displayName: user.name ?? user.email,
+      };
+    }
 
     const racedMembership = await loadPanelMembership(user);
     if (racedMembership) return racedMembership;
@@ -139,9 +203,15 @@ export async function createOwnerWorkspace(user: SessionUser): Promise<PanelMemb
         email: user.email.toLowerCase(),
         role: "owner",
       })
-      .returning({ workspaceId: admins.workspaceId });
+      .returning({ id: admins.id, workspaceId: admins.workspaceId });
     if (!owner) throw new Error("Could not create workspace owner.");
-    return { role: "owner", workspaceId: owner.workspaceId };
+    return {
+      role: "owner",
+      workspaceId: owner.workspaceId,
+      memberId: owner.id,
+      creditBalance: 0,
+      displayName: user.name ?? user.email,
+    };
   } catch (error) {
     await db.delete(workspaces).where(eq(workspaces.id, workspace.id));
     const racedMembership = await loadPanelMembership(user);
@@ -179,17 +249,56 @@ export async function requireTwoFactorEnabled(userId: string): Promise<void> {
   }
 }
 
-async function loadPanelAccess(): Promise<PanelContext> {
+async function readPanelSessionState(userId: string) {
+  const result = await dbRead.execute<{
+    session_id: string | null;
+    updated_at: Date | string | null;
+    two_factor_verified_at: Date | string | null;
+    two_factor_enabled: boolean | string | null;
+  }>(sql`
+    SELECT
+      ps.session_id,
+      ps.updated_at,
+      ps.two_factor_verified_at,
+      EXISTS (
+        SELECT 1
+        FROM ${panelTwoFactor} ptf
+        WHERE ptf.user_id = ${userId}
+          AND ptf.enabled_at IS NOT NULL
+      ) AS two_factor_enabled
+    FROM (SELECT 1) AS singleton
+    LEFT JOIN ${panelSessions} ps ON ps.user_id = ${userId}
+  `);
+  const row = result.rows[0];
+  return {
+    session: row?.session_id
+      ? {
+          sessionId: row.session_id,
+          updatedAt: new Date(row.updated_at ?? 0),
+          twoFactorVerifiedAt: row.two_factor_verified_at ? new Date(row.two_factor_verified_at) : null,
+        }
+      : undefined,
+    twoFactorEnabled: row?.two_factor_enabled === true || row?.two_factor_enabled === "t",
+  };
+}
+
+type PanelAccessState =
+  | { kind: "unauthenticated" }
+  | { kind: "email_verification_required" }
+  | { kind: "no_membership"; user: SessionUser }
+  | { kind: "ok"; context: PanelContext };
+
+async function loadPanelAccessState(): Promise<PanelAccessState> {
   const { user, sessionId, sessionCreatedAt } = await getSessionContext();
-  if (!user) throw new AuthError("Sign in required", 401);
-  if (!user.emailVerified) {
-    throw new AuthError("Verify your email address to continue.", 401, "email_verification_required");
-  }
-
-  const membership = await getPanelMembership(user);
-  if (!membership) throw new AuthError("Panel access required. Create a workspace or ask for an invitation.", 403);
-
+  if (!user) return { kind: "unauthenticated" };
+  if (!user.emailVerified) return { kind: "email_verification_required" };
   if (!sessionId) throw new AuthError("Your login session could not be verified. Sign in again.", 401);
+
+  const [membership, initialState] = await Promise.all([
+    getPanelMembership(user),
+    readPanelSessionState(user.id),
+  ]);
+  if (!membership) return { kind: "no_membership", user };
 
   const readSession = () =>
     dbRead.query.panelSessions.findFirst({
@@ -197,11 +306,8 @@ async function loadPanelAccess(): Promise<PanelContext> {
       columns: { sessionId: true, updatedAt: true, twoFactorVerifiedAt: true },
     });
 
-  const [initialSession, twoFactorEnabled] = await Promise.all([
-    readSession(),
-    isTwoFactorEnabled(user.id),
-  ]);
-  let current = initialSession;
+  let current = initialState.session;
+  const twoFactorEnabled = initialState.twoFactorEnabled;
   if (!current) {
     await db
       .insert(panelSessions)
@@ -240,7 +346,21 @@ async function loadPanelAccess(): Promise<PanelContext> {
     throw new AuthError("Two-factor authentication code required.", 401, "two_factor_required");
   }
 
-  return { user, ...membership };
+  return { kind: "ok", context: { user, ...membership, twoFactorEnabled } };
+}
+
+export const getPanelAccessState = cache(loadPanelAccessState);
+
+async function loadPanelAccess(): Promise<PanelContext> {
+  const state = await getPanelAccessState();
+  if (state.kind === "unauthenticated") throw new AuthError("Sign in required", 401);
+  if (state.kind === "email_verification_required") {
+    throw new AuthError("Verify your email address to continue.", 401, "email_verification_required");
+  }
+  if (state.kind === "no_membership") {
+    throw new AuthError("Panel access required. Create a workspace or ask for an invitation.", 403);
+  }
+  return state.context;
 }
 
 export const requirePanelAccess = cache(loadPanelAccess);

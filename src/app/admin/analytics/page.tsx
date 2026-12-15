@@ -161,24 +161,49 @@ async function loadLicenseAnalytics(
 }
 
 export default async function AnalyticsPage() {
-  const { user, role, workspaceId } = await requirePanelAccessPage();
-  if (role === "reseller") return <ResellerAnalytics userId={user.id} workspaceId={workspaceId} />;
-  if (role === "admin") return <AdminAnalytics userId={user.id} email={user.email} workspaceId={workspaceId} />;
+  const { user, role, workspaceId, memberId, creditBalance, displayName } =
+    await requirePanelAccessPage();
+  if (role === "reseller") {
+    if (!memberId) redirect("/admin");
+    return (
+      <ResellerAnalytics
+        resellerId={memberId}
+        name={displayName ?? user.email}
+        workspaceId={workspaceId}
+        creditBalance={creditBalance ?? 0}
+      />
+    );
+  }
+  if (role === "admin") {
+    if (!memberId) redirect("/admin");
+    return (
+      <AdminAnalytics
+        adminId={memberId}
+        email={user.email}
+        workspaceId={workspaceId}
+        creditBalance={creditBalance ?? 0}
+      />
+    );
+  }
   return <OwnerAnalytics workspaceId={workspaceId} />;
 }
 
-async function ResellerAnalytics({ userId, workspaceId }: { userId: string; workspaceId: string }) {
-  const reseller = await dbRead.query.resellers.findFirst({
-    where: and(eq(resellers.userId, userId), eq(resellers.workspaceId, workspaceId)),
-    columns: { id: true, name: true, creditBalance: true, active: true },
-  });
-  if (!reseller || !reseller.active) redirect("/admin");
-
+async function ResellerAnalytics({
+  resellerId,
+  name,
+  workspaceId,
+  creditBalance,
+}: {
+  resellerId: string;
+  name: string;
+  workspaceId: string;
+  creditBalance: number;
+}) {
   const now = new Date();
   const startOfDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const sevenDaysStart = new Date(startOfDay.getTime() - 6 * DAY_MS);
   const weekAhead = new Date(now.getTime() + 7 * DAY_MS);
-  const scope = and(eq(licenses.workspaceId, workspaceId), eq(licenses.resellerId, reseller.id));
+  const scope = and(eq(licenses.workspaceId, workspaceId), eq(licenses.resellerId, resellerId));
 
   const [analytics, txRows, recentTransactions] = await Promise.all([
     loadLicenseAnalytics(scope, now, weekAhead, startOfDay, sevenDaysStart),
@@ -189,9 +214,9 @@ async function ResellerAnalytics({ userId, workspaceId }: { userId: string; work
         adjustments: sql<number>`coalesce(sum(case when ${resellerTransactions.type} in ('refund', 'adjustment') then ${resellerTransactions.amount} else 0 end), 0)::bigint`,
       })
       .from(resellerTransactions)
-      .where(and(eq(resellerTransactions.workspaceId, workspaceId), eq(resellerTransactions.resellerId, reseller.id))),
+      .where(and(eq(resellerTransactions.workspaceId, workspaceId), eq(resellerTransactions.resellerId, resellerId))),
     dbRead.query.resellerTransactions.findMany({
-      where: and(eq(resellerTransactions.workspaceId, workspaceId), eq(resellerTransactions.resellerId, reseller.id)),
+      where: and(eq(resellerTransactions.workspaceId, workspaceId), eq(resellerTransactions.resellerId, resellerId)),
       orderBy: [desc(resellerTransactions.createdAt)],
       limit: 8,
     }),
@@ -204,13 +229,13 @@ async function ResellerAnalytics({ userId, workspaceId }: { userId: string; work
     <div className="space-y-6">
       <PageHeader
         title="Analytics"
-        description={`Reseller performance for ${reseller.name}. Keys, devices, validations, and credit usage for your account.`}
+        description={`Reseller performance for ${name}. Keys, devices, validations, and credit usage for your account.`}
       />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <StatCard
           label="Credit balance"
-          value={formatNumber(reseller.creditBalance)}
+          value={formatNumber(creditBalance)}
           sub="Available for key generation"
           icon={<Wallet className="size-4" />}
           accent
@@ -293,26 +318,22 @@ async function ResellerAnalytics({ userId, workspaceId }: { userId: string; work
 }
 
 async function AdminAnalytics({
-  userId,
+  adminId,
   email,
   workspaceId,
+  creditBalance,
 }: {
-  userId: string;
+  adminId: string;
   email: string;
   workspaceId: string;
+  creditBalance: number;
 }) {
-  const admin = await dbRead.query.admins.findFirst({
-    where: and(eq(admins.userId, userId), eq(admins.workspaceId, workspaceId), eq(admins.role, "admin")),
-    columns: { id: true, creditBalance: true, active: true },
-  });
-  if (!admin || !admin.active) redirect("/admin");
-
   const now = new Date();
   const startOfDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const sevenDaysStart = new Date(startOfDay.getTime() - 6 * DAY_MS);
   const weekAhead = new Date(now.getTime() + 7 * DAY_MS);
   const workspaceScope = eq(licenses.workspaceId, workspaceId);
-  const personalScope = and(eq(licenses.workspaceId, workspaceId), eq(licenses.ownerUserId, userId));
+  const personalScope = and(eq(licenses.workspaceId, workspaceId), eq(licenses.ownerUserId, adminId));
 
   const [analytics, personalRows, txRows, recentTransactions] = await Promise.all([
     loadLicenseAnalytics(workspaceScope, now, weekAhead, startOfDay, sevenDaysStart),
@@ -332,9 +353,9 @@ async function AdminAnalytics({
         adjustments: sql<number>`coalesce(sum(case when ${adminTransactions.type} = 'adjustment' then ${adminTransactions.amount} else 0 end), 0)::bigint`,
       })
       .from(adminTransactions)
-      .where(and(eq(adminTransactions.workspaceId, workspaceId), eq(adminTransactions.adminId, admin.id))),
+      .where(and(eq(adminTransactions.workspaceId, workspaceId), eq(adminTransactions.adminId, adminId))),
     dbRead.query.adminTransactions.findMany({
-      where: and(eq(adminTransactions.workspaceId, workspaceId), eq(adminTransactions.adminId, admin.id)),
+      where: and(eq(adminTransactions.workspaceId, workspaceId), eq(adminTransactions.adminId, adminId)),
       orderBy: [desc(adminTransactions.createdAt)],
       limit: 8,
     }),
@@ -354,7 +375,7 @@ async function AdminAnalytics({
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <StatCard
           label="Your credits"
-          value={formatNumber(admin.creditBalance)}
+          value={formatNumber(creditBalance)}
           sub="For generating keys"
           icon={<Wallet className="size-4" />}
           accent

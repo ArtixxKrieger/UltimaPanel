@@ -48,7 +48,6 @@ Every role gets a dedicated **Analytics** page:
 
 Every panel member can open **Profile** to:
 
-- Update their display name.
 - View their account email. Email is immutable from the panel and cannot be changed through the profile form or auth proxy.
 - Change their password using the current password.
 - Set up TOTP two-factor authentication with Google Authenticator, Aegis, or another compatible authenticator app. Click **Set Up 2FA**, scan the QR code (or copy the generated secret), click **I've scanned the QR code**, then enter the 6-digit code and click **Verify & Enable**. Scanning happens inside the authenticator app, so the panel cannot see the scan itself; it confirms setup as soon as you enter a valid code. Pending setup survives a page refresh and can be cancelled explicitly. Once enabled, signing in requires a current 6-digit code or a one-time recovery code; each TOTP step can only be used once. Save the recovery codes shown after enabling. Disabling 2FA requires a current code or recovery code.

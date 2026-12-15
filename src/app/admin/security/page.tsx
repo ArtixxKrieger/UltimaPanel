@@ -29,12 +29,13 @@ export default async function SecurityPage({
     ?.split(",")
     .map((value) => value.trim().toLowerCase())
     .includes(email.toLowerCase());
-  const owner = ownerEmail || Boolean(await dbRead.query.admins.findFirst({
-    where: and(eq(admins.workspaceId, workspaceId), eq(admins.email, email.toLowerCase()), eq(admins.role, "owner")),
-    columns: { id: true },
-  }));
-
-  const [entries, [entryCountRow], recentEvents] = await Promise.all([
+  const [ownerRow, entries, [entryCountRow], recentEvents] = await Promise.all([
+    ownerEmail
+      ? Promise.resolve(null)
+      : dbRead.query.admins.findFirst({
+          where: and(eq(admins.workspaceId, workspaceId), eq(admins.email, email.toLowerCase()), eq(admins.role, "owner")),
+          columns: { id: true },
+        }),
     dbRead
       .select({
         id: blacklistEntries.id,
@@ -73,6 +74,7 @@ export default async function SecurityPage({
       .orderBy(desc(auditLogs.createdAt))
       .limit(30),
   ]);
+  const owner = Boolean(ownerEmail) || Boolean(ownerRow);
   const entryTotal = entryCountRow?.count ?? 0;
   const entryPages = Math.max(1, Math.ceil(entryTotal / BLACKLIST_PAGE_SIZE));
   const entryViews: BlacklistEntryView[] = entries.map((entry) => ({
