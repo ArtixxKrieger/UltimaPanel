@@ -1,7 +1,7 @@
 import {
   Code2,
   KeyRound,
-  Palette,
+  Shield,
   SlidersHorizontal,
   UsersRound,
   Wallet,
@@ -13,28 +13,28 @@ export const panelFeatureGroups = [
     title: "Accounts and access",
     features: [
       {
-        title: "Team sign-in and registration",
-        body: "Email verification is required first. Invited emails join the inviting workspace; uninvited signups create an isolated owner workspace.",
+        title: "Email sign-up and verification",
+        body: "New accounts must verify their email before accessing the panel. Invited emails join the inviting workspace; uninvited signups create an isolated owner workspace.",
       },
       {
-        title: "One active session",
-        body: "Signing in on another device replaces the previous panel session.",
+        title: "Single-device login",
+        body: "Each account has one active panel session. Signing in on another device replaces the previous session.",
       },
       {
         title: "Owner, admin, and reseller roles",
-        body: "Each role has restricted permissions; resellers manage only their own keys.",
+        body: "Role-specific dashboards and permissions. Resellers manage only the keys they issued and have no API access.",
       },
       {
-        title: "Role-based dashboards",
-        body: "Each account sees the tools and activity for its role.",
+        title: "Password and profile controls",
+        body: "Update your display name, change your password (revokes other sessions), and use the email-code password reset flow. Account email stays read-only.",
       },
       {
-        title: "Profile and account security",
-        body: "Panel members can update their display name, change their password, and enable TOTP two-factor authentication. Account email stays read-only.",
+        title: "Two-factor authentication",
+        body: "QR-code TOTP setup with replay protection, one-time recovery codes, and mandatory 2FA for major/destructive actions.",
       },
       {
         title: "Team access removal",
-        body: "Owners remove admins; admins and owners can delete reseller accounts.",
+        body: "Owners remove admins; admins and owners can disable or remove resellers. Ledger history is preserved when access is removed.",
       },
     ],
   },
@@ -44,15 +44,27 @@ export const panelFeatureGroups = [
     features: [
       {
         title: "Random and custom keys",
-        body: "Generate up to 500 random keys per batch or supply unique key strings.",
+        body: "Generate 1–500 random keys per batch or supply unique custom key strings, optional prefix, notes, and 12–72 character validation.",
       },
       {
-        title: "Application key pricing",
-        body: "Set a per-key credit cost for an application. Admins and resellers pay when generating keys; owners are unlimited.",
+        title: "Time-based application pricing",
+        body: "Set a credit rate per hour or per day for each application. Cost = rate × key duration; owners are unlimited, admins and resellers pay from credits.",
+      },
+      {
+        title: "Flexible duration",
+        body: "Create keys with any duration from 1 day up to 100 years, or lifetime keys. Expiry starts on first activation.",
+      },
+      {
+        title: "Device limits",
+        body: "Every key supports 1–10,000 unique devices with per-HWID binding and rejection beyond the configured limit.",
       },
       {
         title: "Protected key storage",
-        body: "Validation uses hashes; stored copies for authorized reveals are encrypted.",
+        body: "Validation uses SHA-256 hashes while an AES-256-GCM encrypted copy enables audited reveal. Plaintext is shown once at generation.",
+      },
+      {
+        title: "Atomic billing",
+        body: "Credit debit, ledger entry, and key issuance happen in one database transaction so a failure cannot charge without issuing keys.",
       },
     ],
   },
@@ -62,57 +74,117 @@ export const panelFeatureGroups = [
     features: [
       {
         title: "Single-key controls",
-        body: "Extend or change duration, reset active devices, enable, disable, revoke, or delete.",
+        body: "Reveal, extend, change duration, reset device bindings, enable, disable, revoke, or delete individual keys.",
       },
       {
-        title: "Bulk actions",
-        body: "Owners can extend active keys, reset all device bindings, or delete all keys.",
+        title: "Owner bulk actions",
+        body: "Extend every active key, reset all device bindings, or delete all keys. Bulk and destructive actions are 2FA-gated.",
       },
       {
-        title: "Device binding",
-        body: "Each key allows a configurable number of unique devices. Validations beyond the limit are rejected.",
+        title: "Device activation history",
+        body: "Paginated per-key HWID history with active/inactive state, first/last seen times, and IP addresses for owners and admins.",
       },
       {
-        title: "Expiry starts on activation",
-        body: "Duration begins at first activation, not key generation.",
+        title: "Powerful search and filters",
+        body: "Filter keys by key preview, owner email, HWID, IP, note, application, status, unactivated, or expired.",
+      },
+      {
+        title: "Pricing safeguards",
+        body: "Paid duration changes are owner-only so admins and resellers cannot extend cheap keys for free. Admins cannot lower an application's effective daily rate.",
+      },
+      {
+        title: "Blacklist controls",
+        body: "Block exact IP addresses or HWIDs temporarily or permanently. Enforcement applies across all applications in the workspace.",
       },
     ],
   },
   {
     icon: Wallet,
-    title: "Reseller operations",
+    title: "Resellers and credits",
     features: [
       {
-        title: "Credit balances",
-        body: "Owners set starting credits for admins and resellers and adjust balances; key generation debits the configured per-key price.",
+        title: "Reseller accounts",
+        body: "Invite resellers by email, enable or disable access, and let them generate keys inside your workspace using their own credit balance.",
+      },
+      {
+        title: "Owner-managed credits",
+        body: "Owners assign starting credits and adjust admin or reseller balances. Admins can create resellers with zero credits but cannot mint credits.",
+      },
+      {
+        title: "Admin accounts",
+        body: "Owners add admins with starting credits and can adjust balances. Admins manage applications, licenses, pricing within safeguards, and reseller access.",
+      },
+      {
+        title: "Credit enforcement",
+        body: "Key generation is blocked when a reseller or admin lacks enough credits. Lifetime keys are blocked for non-owners on paid applications.",
+      },
+      {
+        title: "Ledger history",
+        body: "Every top-up, adjustment, and key-generation debit is recorded in role-specific ledgers with balance-after snapshots.",
       },
       {
         title: "Referral tracking",
-        body: "Owner and admin invitations are attributed and counted in Team; payouts are not automatic.",
+        body: "Admin and reseller invitations record who invited them. Team analytics count owner-attributed and admin-attributed referrals; rewards stay manual.",
       },
     ],
   },
   {
-    icon: Palette,
-    title: "Owner controls",
+    icon: Shield,
+    title: "Security and operations",
     features: [
       {
-        title: "Custom panel name",
-        body: "Owners can change the name shown across the workspace.",
+        title: "Email verification and password reset",
+        body: "Panel access requires a verified email. Email-code verification and password reset flows are built in.",
+      },
+      {
+        title: "2FA-gated destructive actions",
+        body: "Deleting all keys, resetting all devices, large key batches, long bulk extensions, deleting applications, and removing team members require 2FA.",
+      },
+      {
+        title: "DDoS and abuse protection",
+        body: "Edge rate limiting, per-IP and per-key API throttling, real request-body byte caps, origin checks, and optional Upstash Redis for distributed limits.",
+      },
+      {
+        title: "Hardened web responses",
+        body: "Nonce-based CSP with strict-dynamic, security headers, XSS/control-character sanitization, safe error messages, and protected auth routes.",
       },
       {
         title: "Audit trail",
-        body: "Key reveals, device resets, license changes, balance activity, and validation failures are recorded.",
+        body: "Owner-only paginated log of admin actions, key reveals, device resets, balance changes, validation failures, and configuration updates, retained for 30 days.",
+      },
+      {
+        title: "Discord notifications",
+        body: "Configure a Discord webhook in Settings and send key generation, activation, revocation, and test events; delivery outcomes are recorded.",
       },
     ],
   },
   {
     icon: Code2,
-    title: "App integration",
+    title: "Applications and API",
     features: [
       {
-        title: "License validation API",
-        body: "Apps validate keys and device fingerprints through one rate-limited endpoint. Resellers get no separate API.",
+        title: "Application management",
+        body: "Create multiple applications with names, descriptions, API slugs, default durations, and enable/disable controls.",
+      },
+      {
+        title: "Service status controls",
+        body: "Set applications online, in maintenance, or offline with a custom maintenance message, force-update URL, and current/minimum version gates.",
+      },
+      {
+        title: "Version and heartbeat rules",
+        body: "Require minimum app versions, configure heartbeat interval, and deliver per-application remote configuration after validation.",
+      },
+      {
+        title: "Public license API",
+        body: "Validate and heartbeat endpoints per workspace and per application, plus legacy Kuro-compatible `/connect`; responses cover expiry, revocation, version, device, and blacklist states.",
+      },
+      {
+        title: "API request protection",
+        body: "Optional HMAC-SHA256 signatures, AES-256-GCM encrypted requests/responses, replay-safe nonces, and app-derived credentials separated from key encryption secrets.",
+      },
+      {
+        title: "SDK generator and live tester",
+        body: "Generate downloadable C++ (ImGui/Android) and cURL examples for each application, with a live API tester to validate test keys.",
       },
     ],
   },

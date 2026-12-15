@@ -1,7 +1,6 @@
 const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 const ALL_CONTROL_CHARS = /[\u0000-\u001F\u007F]/g;
 
-/** Strip control characters and normalize whitespace for single-line stored text. */
 export function cleanText(value: unknown, maxLength = 500): string {
   return String(value ?? "")
     .normalize("NFKC")
@@ -11,7 +10,6 @@ export function cleanText(value: unknown, maxLength = 500): string {
     .slice(0, maxLength);
 }
 
-/** Strip control characters while preserving intentional line breaks. */
 export function cleanMultiline(value: unknown, maxLength = 10_000): string {
   return String(value ?? "")
     .normalize("NFKC")
@@ -45,7 +43,6 @@ export function isSafeUuid(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 }
 
-/** Recursively remove control characters from JSON strings while preserving structure/types. */
 export function sanitizeJsonStrings(value: unknown, depth = 0): unknown {
   if (depth > 12) return null;
   if (typeof value === "string") {

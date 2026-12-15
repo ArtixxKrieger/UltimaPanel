@@ -354,7 +354,6 @@ async function parseProtectedResponse(response: Response, product: ProductOption
   if (!product.requireEncryption) return parsed;
   const envelope = parsed as { v?: number; iv?: string; ciphertext?: string; tag?: string };
   if (envelope.v !== 1 || !envelope.iv || !envelope.ciphertext || !envelope.tag) {
-    // Early errors (rate limit, invalid route) are plaintext; surface them instead of a decrypt error.
     return parsed;
   }
   const key = await crypto.subtle.importKey("raw", hexToBytes(product.encryptionKey), "AES-GCM", false, ["decrypt"]);

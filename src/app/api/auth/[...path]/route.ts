@@ -99,7 +99,6 @@ async function prepareRequest(
           return { request: null, response: emailChangeBlocked() };
         }
       } catch {
-        // Let the auth handler report malformed JSON normally.
       }
     }
     return { request: rebuilt, response: null };

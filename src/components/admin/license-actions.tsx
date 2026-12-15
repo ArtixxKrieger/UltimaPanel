@@ -29,6 +29,7 @@ type Props = {
   role: "owner" | "admin" | "reseller";
   deviceLimit: number;
   activeDevices: number;
+  canManageDuration: boolean;
 };
 
 type ConfirmableIntent = "revoke" | "delete" | "extend" | "change_duration";
@@ -41,6 +42,7 @@ export function LicenseActions({
   role,
   deviceLimit,
   activeDevices,
+  canManageDuration,
 }: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -387,6 +389,11 @@ export function LicenseActions({
               )}
             </div>
 
+            {!canManageDuration ? (
+              <p className="text-[11px] leading-relaxed text-muted">
+                Duration changes for paid keys are owner-only. Generate a new key for the desired duration.
+              </p>
+            ) : null}
             <div className="grid gap-2 sm:grid-cols-2">
               {isRevoked ? (
                 <Button variant="secondary" disabled>
@@ -408,29 +415,33 @@ export function LicenseActions({
                 <RotateCcw className="size-4" />
                 Reset devices
               </Button>
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setExtendAmount("30");
-                  setExtendUnit("days");
-                  setExtendEditorOpen(true);
-                }}
-                disabled={pending}
-              >
-                <CalendarPlus className="size-4" />
-                Extend
-              </Button>
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setDays(String(durationDays));
-                  setDurationEditorOpen(true);
-                }}
-                disabled={pending}
-              >
-                <Pencil className="size-4" />
-                Change duration
-              </Button>
+              {canManageDuration ? (
+                <>
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setExtendAmount("30");
+                      setExtendUnit("days");
+                      setExtendEditorOpen(true);
+                    }}
+                    disabled={pending}
+                  >
+                    <CalendarPlus className="size-4" />
+                    Extend
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setDays(String(durationDays));
+                      setDurationEditorOpen(true);
+                    }}
+                    disabled={pending}
+                  >
+                    <Pencil className="size-4" />
+                    Change duration
+                  </Button>
+                </>
+              ) : null}
               <Button variant="danger" onClick={() => setConfirmation({ intent: "revoke" })} disabled={pending}>
                 <Ban className="size-4" />
                 Revoke

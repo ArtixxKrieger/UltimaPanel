@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import type { ActionResult } from "@/lib/action-shared";
 import {
   deleteProductAction,
-  setProductKeyPriceAction,
+  setProductPricingAction,
   toggleProductAction,
   upsertProductAction,
 } from "@/actions/product-actions";
@@ -17,6 +17,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { formatNumber } from "@/lib/utils";
+import { keyPriceForDuration, priceUnitLabel, type PriceUnit } from "@/lib/pricing";
 
 const initial: ActionResult = { ok: false };
 
@@ -36,7 +37,8 @@ export type ProductRecord = {
   allowLegacyConnect: boolean;
   remoteConfig: Record<string, unknown>;
   defaultDurationDays: number;
-  keyPriceCredits: number;
+  priceCredits: number;
+  priceUnit: PriceUnit;
   active: boolean;
 };
 
@@ -200,15 +202,18 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
 export function ApplicationPricingDialog({
   id,
   name,
-  keyPriceCredits,
+  priceCredits,
+  priceUnit,
 }: {
   id: string;
   name: string;
-  keyPriceCredits: number;
+  priceCredits: number;
+  priceUnit: PriceUnit;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [state, formAction] = useActionState(setProductKeyPriceAction, initial);
+  const [state, formAction] = useActionState(setProductPricingAction, initial);
+  const exampleCost = keyPriceForDuration(priceCredits, priceUnit, 30);
 
   useEffect(() => {
     if (!state.message) return;
@@ -224,20 +229,43 @@ export function ApplicationPricingDialog({
     <>
       <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
         <Wallet className="size-3.5" />
-        Key price
+        Pricing
       </Button>
-      <Modal open={open} onClose={() => setOpen(false)} title="Key pricing" description={`Set the credit cost for generating each ${name} key.`}>
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Application pricing"
+        description={`Set how many credits each ${name} key costs per hour or per day.`}
+      >
         <form action={formAction} className="space-y-4">
           <input type="hidden" name="id" value={id} />
-          <Field label="Credits per generated key" hint="Charged to admins and resellers at key generation. Owners are unlimited.">
-            <Input name="keyPriceCredits" type="number" min={0} max={1_000_000} defaultValue={keyPriceCredits} required />
-          </Field>
-          <div className="rounded-lg border border-line-soft bg-ink-2 px-3 py-2 text-xs text-muted">
-            Current rate: <span className="mono text-fg">{formatNumber(keyPriceCredits)} credits per key</span>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Credits per unit" hint="Charged per hour or day of the key duration.">
+              <Input name="priceCredits" type="number" min={0} max={1_000_000} defaultValue={priceCredits} required />
+            </Field>
+            <Field label="Billing unit">
+              <Select name="priceUnit" defaultValue={priceUnit}>
+                <option value="hour">Per hour</option>
+                <option value="day">Per day</option>
+              </Select>
+            </Field>
           </div>
+          <div className="rounded-lg border border-line-soft bg-ink-2 px-3 py-2 text-xs text-muted">
+            Current rate:{" "}
+            <span className="mono text-fg">
+              {formatNumber(priceCredits)} credits per {priceUnitLabel(priceUnit, 1)}
+            </span>
+            <br />
+            Example: a 30-day key costs{" "}
+            <span className="mono text-fg">{formatNumber(exampleCost)} credits</span>.
+          </div>
+          <p className="text-[11px] leading-relaxed text-muted">
+            Admins and resellers pay this rate multiplied by each key&apos;s duration. Owners generate unlimited keys.
+            Lifetime keys are not sold to admins or resellers when the rate is above zero.
+          </p>
           <div className="flex justify-end gap-2 border-t border-line-soft pt-4">
             <Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
-            <SubmitButton pendingText="Saving…">Save key price</SubmitButton>
+            <SubmitButton pendingText="Saving…">Save pricing</SubmitButton>
           </div>
         </form>
       </Modal>

@@ -21,7 +21,6 @@ export type IssueInput = {
   workspaceId: string;
   productId: string | null;
   quantity: number;
-  /** 0 means lifetime */
   durationDays: number;
   note?: string | null;
   resellerId?: string | null;

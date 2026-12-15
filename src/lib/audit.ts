@@ -13,7 +13,6 @@ type AuditInput = {
   ip?: string | null;
 };
 
-/** Best-effort audit write: never let logging break the primary operation. */
 export async function logAudit(input: AuditInput): Promise<void> {
   try {
     await db.insert(auditLogs).values({

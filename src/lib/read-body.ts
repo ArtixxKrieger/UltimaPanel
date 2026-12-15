@@ -1,4 +1,3 @@
-/** Read a request body as UTF-8 while enforcing a real byte cap (including chunked requests). */
 export async function readTextLimited(
   request: Request,
   maxBytes: number,

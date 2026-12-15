@@ -8,7 +8,7 @@ no customer login or customer dashboard: customer apps validate license keys thr
 
 - Owner/admin/reseller access with verified-email account invitations, one active panel session per account, password reset/change, QR-based TOTP 2FA with one-time recovery codes, and 2FA-gated bulk/destructive actions.
 - Separate owner workspaces with isolated applications, licenses, settings, audit history, and application-specific API URLs.
-- Owner, admin, and reseller management with role-specific credits and per-application key pricing.
+- Owner, admin, and reseller management with role-specific credits and per-application per-hour/day key pricing.
 - Application service status, version gates, heartbeat settings, remote config, HMAC request signing, and optional AES-GCM payload encryption.
 - Random or custom key generation, bulk CSV export, reveal-on-demand, and encrypted key recovery.
 - Single-key and owner-only bulk reset, extend (hours or days), edit-duration, delete, revoke, and enable/disable actions. Extensions on expired keys continue from the current time.
@@ -68,11 +68,12 @@ the API; clients must submit the exact generated key.
 
 ## Reseller credits
 
-Owners have unlimited key generation. Admins and resellers pay the selected application's price for
-each generated key; application creation and key extensions/duration changes are free. Owners can
-assign starting credits and adjust admin/reseller balances; admins can create resellers but only the
-owner can mint or change reseller credits. Charges and balance adjustments are recorded in
-role-specific ledgers and key issuance uses a single atomic database operation.
+Owners have unlimited key generation. Admins and resellers pay the selected application's
+per-hour or per-day rate multiplied by the key duration; application creation and key
+extensions/duration changes are free. Owners can assign starting credits and adjust admin/reseller
+balances; admins can create resellers but only the owner can mint or change reseller credits.
+Charges and balance adjustments are recorded in role-specific ledgers and key issuance uses a single
+atomic database operation.
 
 ## Development checks
 

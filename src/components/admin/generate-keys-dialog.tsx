@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { SubmitButton } from "@/components/ui/submit-button";
-import { asCsv } from "@/lib/utils";
+import { asCsv, formatNumber } from "@/lib/utils";
+import { keyPriceForDuration, MAX_KEY_COST_CREDITS, priceUnitsForDuration, priceUnitLabel, type PriceUnit } from "@/lib/pricing";
 import Link from "next/link";
 import { requiresTwoFactorForKeyBatch, TWO_FACTOR_LARGE_BATCH_THRESHOLD } from "@/lib/two-factor-policy";
 
@@ -19,7 +20,8 @@ type ProductOption = {
   id: string;
   name: string;
   defaultDurationDays: number;
-  keyPriceCredits: number;
+  priceCredits: number;
+  priceUnit: PriceUnit;
 };
 
 export function GenerateKeysDialog({
@@ -85,18 +87,34 @@ function GenerateKeysSession({
   const [productId, setProductId] = useState(products[0]?.id ?? "none");
   const [quantity, setQuantity] = useState(1);
   const [deviceLimit, setDeviceLimit] = useState(1);
+  const [durationDays, setDurationDays] = useState(String(products[0]?.defaultDurationDays ?? 30));
   const [customKeysText, setCustomKeysText] = useState("");
 
   const selected = products.find((product) => product.id === productId);
-  const durationDefault = selected?.defaultDurationDays ?? 30;
+  const durationValue = Math.max(0, Math.trunc(Number(durationDays) || 0));
   const customKeyCount = customKeysText.split(/\r?\n/).map((value) => value.trim()).filter(Boolean).length;
   const chargeCount = customKeyCount || quantity;
   const noAvailableApplication = products.length === 0 && hasApplications;
-  const pricePerKey = selected?.keyPriceCredits ?? (products.length === 0 && !hasApplications ? 1 : 0);
+  const pricePerKey = selected
+    ? keyPriceForDuration(selected.priceCredits, selected.priceUnit, durationValue)
+    : products.length === 0 && !hasApplications
+      ? 1
+      : 0;
+  const pricingUnits = selected ? priceUnitsForDuration(durationValue, selected.priceUnit) : 0;
   const estimatedCost = pricePerKey * chargeCount;
   const needsCredits = role !== "owner";
+  const insufficientCredits = needsCredits && availableCredits !== null && estimatedCost > availableCredits;
+  const costTooHigh = estimatedCost > MAX_KEY_COST_CREDITS;
+  const lifetimeBlocked =
+    selected !== undefined && durationValue === 0 && role !== "owner" && selected.priceCredits > 0;
   const needsTwoFactor = requiresTwoFactorForKeyBatch(chargeCount);
   const twoFactorBlocked = needsTwoFactor && !twoFactorEnabled;
+  const submitBlocked =
+    twoFactorBlocked ||
+    noAvailableApplication ||
+    insufficientCredits ||
+    costTooHigh ||
+    lifetimeBlocked;
   const keys = state.ok ? (state.keys ?? []) : [];
 
   useEffect(() => {
@@ -183,7 +201,16 @@ function GenerateKeysSession({
                 All applications are disabled. Enable one in Applications before generating keys.
               </p>
             ) : (
-              <Select name="productId" value={productId} onChange={(event) => setProductId(event.target.value)}>
+              <Select
+                name="productId"
+                value={productId}
+                onChange={(event) => {
+                  const nextId = event.target.value;
+                  setProductId(nextId);
+                  const nextProduct = products.find((product) => product.id === nextId);
+                  if (nextProduct) setDurationDays(String(nextProduct.defaultDurationDays));
+                }}
+              >
                 {products.length === 0 ? <option value="none">No application</option> : null}
                 {products.map((product) => (
                   <option key={product.id} value={product.id}>
@@ -208,12 +235,12 @@ function GenerateKeysSession({
             </Field>
             <Field label="Duration (days)" hint="0 = lifetime.">
               <Input
-                key={durationDefault}
                 name="durationDays"
                 type="number"
                 min={0}
                 max={36500}
-                defaultValue={durationDefault}
+                value={durationDays}
+                onChange={(event) => setDurationDays(event.target.value)}
                 required
               />
             </Field>
@@ -258,7 +285,17 @@ function GenerateKeysSession({
           <div className="rounded-lg border border-line-soft bg-ink-2 px-3 py-3 text-xs">
             <div className="flex items-center justify-between gap-3">
               <span className="text-muted">Key price</span>
-              <span className="mono text-fg">{pricePerKey} credits × {chargeCount} = {estimatedCost} credits</span>
+              <span className="mono text-fg">
+                {selected
+                  ? `${formatNumber(selected.priceCredits)} credits/${priceUnitLabel(selected.priceUnit, 1)} × ${formatNumber(pricingUnits)} ${priceUnitLabel(selected.priceUnit, pricingUnits)} = ${formatNumber(pricePerKey)} credits/key`
+                  : `${formatNumber(pricePerKey)} credits/key`}
+              </span>
+            </div>
+            <div className="mt-1.5 flex items-center justify-between gap-3">
+              <span className="text-muted">Batch total</span>
+              <span className="mono text-fg">
+                {formatNumber(pricePerKey)} × {chargeCount} = {formatNumber(estimatedCost)} credits
+              </span>
             </div>
             {needsCredits ? (
               <div className="mt-1.5 flex items-center justify-between gap-3">
@@ -268,11 +305,19 @@ function GenerateKeysSession({
             ) : (
               <p className="mt-1.5 text-muted">Owner generation is unlimited.</p>
             )}
-            {needsCredits && availableCredits !== null && estimatedCost > availableCredits ? (
+            {lifetimeBlocked ? (
+              <p className="mt-2 text-warning">
+                Lifetime keys are not available for paid applications. Choose a duration in days.
+              </p>
+            ) : null}
+            {insufficientCredits ? (
               <p className="mt-2 text-warning">This batch exceeds your balance. Ask the owner to add credits.</p>
             ) : null}
+            {costTooHigh ? (
+              <p className="mt-2 text-warning">This batch exceeds the maximum allowed credit cost.</p>
+            ) : null}
             <p className="mt-2 text-[10px] leading-relaxed text-muted">
-              Credits are charged only when keys are generated. Extending or changing an existing key does not use this key-creation price.
+              Credits are charged at generation using the application rate multiplied by the key duration. Extending or changing an existing key does not use this price.
             </p>
           </div>
 
@@ -289,7 +334,7 @@ function GenerateKeysSession({
             <Button variant="secondary" onClick={onClose}>
               Cancel
             </Button>
-            <SubmitButton pendingText="Generating…" disabled={twoFactorBlocked || noAvailableApplication}>
+            <SubmitButton pendingText="Generating…" disabled={submitBlocked}>
               <Sparkles className="size-4" />
               Generate
             </SubmitButton>

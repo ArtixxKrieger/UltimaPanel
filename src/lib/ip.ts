@@ -1,6 +1,5 @@
 import { isIP } from "node:net";
 
-/** Normalize a trusted-proxy IP header value; returns null for non-IP input. */
 export function normalizeIpAddress(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const value = raw.trim().replace(/[\u0000-\u001F\u007F]/g, "");

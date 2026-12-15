@@ -353,7 +353,8 @@ async function ResellerOverview({
         id: productsTable.id,
         name: productsTable.name,
         defaultDurationDays: productsTable.defaultDurationDays,
-        keyPriceCredits: productsTable.keyPriceCredits,
+        priceCredits: productsTable.priceCredits,
+        priceUnit: productsTable.priceUnit,
         active: productsTable.active,
       })
       .from(productsTable)

@@ -8,7 +8,6 @@ export type EdgeRateLimitResult = {
   retryAfterSeconds: number;
 };
 
-/** Lightweight per-edge-instance limiter. It is the first layer in front of DB-backed limits. */
 export function edgeRateLimit(key: string, limit: number, windowMs: number): EdgeRateLimitResult {
   const now = Date.now();
   let bucket = buckets.get(key);

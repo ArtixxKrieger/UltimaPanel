@@ -15,6 +15,7 @@ import { requirePanelAccessPage } from "@/lib/admin";
 import { dbRead } from "@/lib/db";
 import { licenses, products } from "@/lib/db/schema";
 import { formatNumber } from "@/lib/utils";
+import { priceUnitLabel } from "@/lib/pricing";
 
 export const metadata = { title: "Applications" };
 
@@ -39,7 +40,8 @@ export default async function ProductsPage() {
       allowLegacyConnect: products.allowLegacyConnect,
       remoteConfig: products.remoteConfig,
       defaultDurationDays: products.defaultDurationDays,
-      keyPriceCredits: products.keyPriceCredits,
+      priceCredits: products.priceCredits,
+      priceUnit: products.priceUnit,
       active: products.active,
       licenseCount: sql<number>`count(${licenses.id})::int`,
       activeLicenses: sql<number>`(count(${licenses.id}) filter (where ${licenses.status} = 'active'))::int`,
@@ -78,7 +80,7 @@ export default async function ProductsPage() {
                 <TH>Service</TH>
                 <TH>Version</TH>
                 <TH>Heartbeat</TH>
-                <TH>Key price</TH>
+                <TH>Pricing</TH>
                 <TH>Keys</TH>
                 <TH>Availability</TH>
                 <TH className="text-right">Actions</TH>
@@ -102,7 +104,8 @@ export default async function ProductsPage() {
                   allowLegacyConnect: product.allowLegacyConnect,
                   remoteConfig: product.remoteConfig,
                   defaultDurationDays: product.defaultDurationDays,
-                  keyPriceCredits: product.keyPriceCredits,
+                  priceCredits: product.priceCredits,
+                  priceUnit: product.priceUnit,
                   active: product.active,
                 };
                 return (
@@ -127,7 +130,9 @@ export default async function ProductsPage() {
                       <p className="text-[10px] text-muted">minimum {product.minimumVersion}</p>
                     </TD>
                     <TD className="mono text-xs text-muted">{product.heartbeatIntervalSeconds}s</TD>
-                    <TD className="mono text-xs text-muted">{formatNumber(product.keyPriceCredits)} credits/key</TD>
+                    <TD className="mono text-xs text-muted">
+                      {formatNumber(product.priceCredits)} credits/{priceUnitLabel(product.priceUnit, 1)}
+                    </TD>
                     <TD className="text-muted">
                       {formatNumber(product.activeLicenses)} active / {formatNumber(product.licenseCount)} total
                     </TD>
@@ -139,7 +144,8 @@ export default async function ProductsPage() {
                         <ApplicationPricingDialog
                           id={product.id}
                           name={product.name}
-                          keyPriceCredits={product.keyPriceCredits}
+                          priceCredits={product.priceCredits}
+                          priceUnit={product.priceUnit}
                         />
                         <ProductDialog product={record} />
                         {role === "owner" ? <ProductDeleteButton id={product.id} name={product.name} /> : null}

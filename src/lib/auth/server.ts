@@ -14,7 +14,6 @@ export type SessionUser = {
   image?: string | null;
 };
 
-/** Request-scoped cache so layout, page, and server actions share one auth lookup. */
 export const getAuthSession = cache(async () => auth.getSession());
 
 export const getSessionUser = cache(async (): Promise<SessionUser | null> => {

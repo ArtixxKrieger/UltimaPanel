@@ -23,6 +23,7 @@ import {
 import { notifyDiscord } from "@/lib/discord";
 import { decryptSecret } from "@/lib/keys";
 import { issueLicenses, type IssuedKey } from "@/lib/license";
+import { keyPriceForDuration, MAX_KEY_COST_CREDITS } from "@/lib/pricing";
 import { addDays } from "@/lib/utils";
 import {
   requiresTwoFactorForBulkAction,
@@ -82,18 +83,30 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
     if (productId) {
       const product = await dbRead.query.products.findFirst({
         where: and(eq(products.id, productId), eq(products.workspaceId, workspaceId)),
-        columns: { id: true, name: true, keyPriceCredits: true, active: true },
+        columns: { id: true, name: true, priceCredits: true, priceUnit: true, active: true },
       });
       if (!product) return { ok: false, message: "Application not found." };
       if (!product.active) return { ok: false, message: "Application is disabled." };
-      salePriceCredits = product.keyPriceCredits;
+      if (parsed.data.durationDays === 0 && role !== "owner" && product.priceCredits > 0) {
+        return {
+          ok: false,
+          message: "Lifetime keys are not available for paid applications. Choose a duration in days.",
+        };
+      }
+      salePriceCredits = keyPriceForDuration(product.priceCredits, product.priceUnit, parsed.data.durationDays);
     }
 
+    if (salePriceCredits > MAX_KEY_COST_CREDITS) {
+      return { ok: false, message: "This key duration exceeds the maximum allowed credit cost." };
+    }
     const quantity = customKeys?.length ?? parsed.data.quantity;
     if (requiresTwoFactorForKeyBatch(quantity)) {
       await requireTwoFactorEnabled(user.id);
     }
     const totalCost = salePriceCredits * quantity;
+    if (totalCost > MAX_KEY_COST_CREDITS) {
+      return { ok: false, message: "This batch exceeds the maximum allowed credit cost." };
+    }
     let wallet: { type: "admin" | "reseller"; id: string; cost: number } | null = null;
 
     if (role === "reseller") {
@@ -149,6 +162,8 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
         deviceLimit: parsed.data.deviceLimit,
         productId,
         resellerId,
+        costPerKey: salePriceCredits,
+        totalCost,
       },
     });
 
@@ -224,6 +239,7 @@ export async function licenseCommand(input: {
         salePriceCredits: true,
         hwid: true,
         hwidResets: true,
+        productId: true,
         resellerId: true,
       },
     });
@@ -236,6 +252,21 @@ export async function licenseCommand(input: {
       });
       if (!resellerAccount?.active || resellerAccount.id !== license.resellerId) {
         return { ok: false, message: "License not found on your reseller account." };
+      }
+    }
+
+    if ((input.intent === "extend" || input.intent === "change_duration") && role !== "owner") {
+      const product = license.productId
+        ? await dbRead.query.products.findFirst({
+            where: and(eq(products.id, license.productId), eq(products.workspaceId, workspaceId)),
+            columns: { priceCredits: true },
+          })
+        : null;
+      if (!product || product.priceCredits > 0) {
+        return {
+          ok: false,
+          message: "Only the owner can extend or change the duration of paid keys. Generate a new key for the desired duration.",
+        };
       }
     }
 

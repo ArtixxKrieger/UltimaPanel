@@ -9,6 +9,7 @@ import { logAudit } from "@/lib/audit";
 import { databaseErrorText, db, dbRead } from "@/lib/db";
 import { licenses, products } from "@/lib/db/schema";
 import { slugify } from "@/lib/utils";
+import { PRICE_UNITS } from "@/lib/pricing";
 import { cleanMultiline, cleanText, isSafeHttpUrl, isSafeUuid, sanitizeJsonStrings } from "@/lib/sanitize";
 
 const applicationSchema = z.object({
@@ -161,7 +162,7 @@ function compareVersions(left: string, right: string): number {
   return 0;
 }
 
-export async function setProductKeyPriceAction(
+export async function setProductPricingAction(
   _prev: ActionResult,
   formData: FormData,
 ): Promise<ActionResult> {
@@ -169,16 +170,36 @@ export async function setProductKeyPriceAction(
     const admin = await requireAdmin();
     const parsed = z.object({
       id: z.string().uuid(),
-      keyPriceCredits: z.coerce.number().int().min(0).max(1_000_000),
+      priceCredits: z.coerce.number().int().min(0).max(1_000_000),
+      priceUnit: z.enum(PRICE_UNITS),
     }).safeParse({
       id: formData.get("id"),
-      keyPriceCredits: formData.get("keyPriceCredits"),
+      priceCredits: formData.get("priceCredits"),
+      priceUnit: formData.get("priceUnit"),
     });
     if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid price." };
 
+    const existing = await dbRead.query.products.findFirst({
+      where: and(eq(products.id, parsed.data.id), eq(products.workspaceId, admin.workspaceId)),
+      columns: { priceCredits: true, priceUnit: true },
+    });
+    if (!existing) return { ok: false, message: "Application not found." };
+
+    if (admin.role !== "owner") {
+      const currentDaily = existing.priceCredits * (existing.priceUnit === "hour" ? 24 : 1);
+      const nextDaily = parsed.data.priceCredits * (parsed.data.priceUnit === "hour" ? 24 : 1);
+      if (nextDaily < currentDaily) {
+        return { ok: false, message: "Only the owner can lower application pricing." };
+      }
+    }
+
     const [updated] = await db
       .update(products)
-      .set({ keyPriceCredits: parsed.data.keyPriceCredits, updatedAt: new Date() })
+      .set({
+        priceCredits: parsed.data.priceCredits,
+        priceUnit: parsed.data.priceUnit,
+        updatedAt: new Date(),
+      })
       .where(and(eq(products.id, parsed.data.id), eq(products.workspaceId, admin.workspaceId)))
       .returning({ id: products.id, name: products.name });
     if (!updated) return { ok: false, message: "Application not found." };
@@ -188,14 +209,18 @@ export async function setProductKeyPriceAction(
       actorType: "admin",
       actorId: admin.id,
       actorLabel: admin.email,
-      action: "application.key_price.updated",
+      action: "application.pricing.updated",
       targetType: "application",
       targetId: updated.id,
-      metadata: { keyPriceCredits: parsed.data.keyPriceCredits },
+      metadata: { priceCredits: parsed.data.priceCredits, priceUnit: parsed.data.priceUnit },
     });
     revalidatePath("/admin/products");
     revalidatePath("/admin/licenses");
-    return { ok: true, message: `Key price for ${updated.name} updated.` };
+    revalidatePath("/admin");
+    return {
+      ok: true,
+      message: `Pricing for ${updated.name} set to ${parsed.data.priceCredits} credits per ${parsed.data.priceUnit}.`,
+    };
   } catch (error) {
     return { ok: false, message: errorMessage(error) };
   }

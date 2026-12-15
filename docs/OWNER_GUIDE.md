@@ -18,7 +18,7 @@ server talks to the database. Client apps must never connect to Neon Postgres di
 | Role | Access |
 | --- | --- |
 | Owner | Full access, adds admins, manages team, applications, key batches, panel name, settings, and admin/reseller balances. Owner-only bulk key operations. |
-| Admin | Manages applications and their key prices, all licenses (including key reveal), and reseller accounts. Admins cannot mint reseller credits, manage admins, change panel settings, run bulk license operations, or view the audit log. |
+| Admin | Manages applications and their key pricing (cannot lower the effective daily rate), all licenses (including key reveal), and reseller accounts. Admins cannot mint reseller credits, manage admins, change panel settings, run bulk license operations, or view the audit log. |
 | Reseller | Works inside the inviting owner's workspace to generate, reveal, and manage only their own keys. Resellers have no API access and cannot see other resellers' data. |
 
 Each new, uninvited signup creates an isolated owner workspace. If an owner or admin has invited
@@ -146,8 +146,9 @@ Auth; that identity can no longer access the panel unless invited again.
 1. Add an application under **Applications**. Creating an application does not cost credits.
    Configure its API slug, status, version requirements, heartbeat interval, security options,
    remote config, and default key duration.
-2. Set its per-key charge separately in **Key pricing**. A price of `0` means admin and reseller key
-   generation for that application is free.
+2. Set its pricing separately in **Pricing**: choose credits per hour or per day. Each generated key
+   costs rate × duration (for example, 2 credits/day and a 30-day key = 60 credits). A rate of `0`
+   makes admin and reseller key generation for that application free.
 3. Open **Licenses → Generate keys**.
 4. Select an application, quantity, duration, devices per key (1–10,000), and optional note/prefix.
 5. To use your own key strings, enter one custom key per line instead of leaving the custom-key
@@ -156,7 +157,7 @@ Auth; that identity can no longer access the panel unless invited again.
 
 Each license has controls to reveal its key, enable/disable/revoke it, reset its device bindings,
 extend it, change its duration (including lifetime), or delete it. Revealing a key is audited.
-Resellers can use these controls only on keys they issued.
+Resellers can use these controls only on keys they issued. Extending or changing the duration of paid keys is owner-only so admins and resellers cannot bypass time-based pricing.
 The **License actions** dialog lists activation records for that license with server-side pagination
 (50 per page). It shows each HWID, whether the device is active or inactive, first/last seen times,
 and (for owners/admins) the latest IP recorded for that device. HWID and IP values have copy buttons.
@@ -175,11 +176,13 @@ Owners can use the bulk controls on the Licenses page:
 
 These are owner-only operations and require confirmation. Review the impact before proceeding.
 
-Owners have unlimited key generation. Admins and resellers pay the selected application's price for
-each generated key, including custom keys. Application creation, extending a key, changing its
-duration, device resets, enable/disable, revoke, and delete actions do not consume credits. When no
-application exists, an unscoped key costs one credit for admins/resellers; once an application
-exists, key generation requires selecting one. Each license stores its original sale price.
+Owners have unlimited key generation. Admins and resellers pay the selected application's
+per-hour or per-day rate multiplied by the key duration, including custom keys. Lifetime keys are
+blocked for admins and resellers when the application rate is above zero. Application creation,
+extending a key, changing its duration, device resets, enable/disable, revoke, and delete actions do
+not consume credits. When no application exists, an unscoped key costs one credit for admins and
+resellers; once an application exists, key generation requires selecting one. Each license stores
+its original sale price.
 Reseller charges and balance adjustments are recorded in the reseller ledger; admin charges and
 owner balance adjustments are recorded in the admin ledger. Removing a panel member disables their
 access without deleting ledger history. Key generation, credit debit, and ledger insertion happen
@@ -445,8 +448,8 @@ secrets does not require re-encrypting stored license keys or 2FA secrets when t
   trusted domains.
 - **Reseller cannot sign in:** verify an active reseller record exists for the exact email and the
   user has completed sign-up.
-- **Reseller has insufficient credits:** the owner can adjust the balance; the selected product's
-  key price is charged per key.
+- **Reseller has insufficient credits:** the owner can adjust the balance; the selected
+  application's per-hour or per-day rate is multiplied by the key duration.
 - **Key cannot be revealed after rotating encryption secret:** restore the previous
   `LICENSE_KEY_ENCRYPTION_SECRET` (or legacy `KEY_ENCRYPTION_SECRET`); do not rotate it casually.
   Keep `APPLICATION_API_SECRET` separate so rotating app API credentials does not affect stored keys.

@@ -16,7 +16,6 @@ const sqlClient = neon(connectionString);
 export const db = drizzle(sqlClient, { schema });
 export type Database = typeof db;
 
-/** Collects messages/details from a wrapped database error chain (Drizzle nests the driver error in `cause`). */
 export function databaseErrorText(error: unknown): string {
   const parts: string[] = [];
   let current: unknown = error;
@@ -29,7 +28,6 @@ export function databaseErrorText(error: unknown): string {
       query?: unknown;
       params?: unknown;
     };
-    // Drizzle's wrapper message includes the SQL params (which may contain user text), so inspect its cause instead.
     const isDrizzleWrapper = typeof detail.query === "string" && Array.isArray(detail.params);
     if (!isDrizzleWrapper) parts.push(current.message);
     if (!isDrizzleWrapper && typeof detail.code === "string") parts.push(detail.code);

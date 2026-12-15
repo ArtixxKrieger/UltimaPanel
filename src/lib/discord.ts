@@ -27,7 +27,6 @@ export async function getWebhookUrl(workspaceId: string): Promise<string | null>
   return workspaceId === DEFAULT_WORKSPACE_ID ? process.env.DISCORD_WEBHOOK_URL?.trim() || null : null;
 }
 
-/** Fire a Discord webhook notification. Never throws; records delivery outcome. */
 export async function notifyDiscord(embed: DiscordEmbed): Promise<void> {
   const url = await getWebhookUrl(embed.workspaceId);
   if (!url) return;

@@ -5,7 +5,6 @@ const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const GROUPS = 4;
 const GROUP_LENGTH = 5;
 
-/** Cryptographically random, human-transcribable key: PREFIX-XXXXX-XXXXX-XXXXX-XXXXX */
 export function generateLicenseKey(prefix = "ULTA"): string {
   let key = prefix.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8) || "ULTA";
   for (let group = 0; group < GROUPS; group += 1) {
@@ -41,7 +40,6 @@ function encryptionKey(): Buffer {
   return createHash("sha256").update(secret).digest();
 }
 
-/** AES-256-GCM: iv.tag.ciphertext, all base64url. */
 export function encryptSecret(plaintext: string): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", encryptionKey(), iv);

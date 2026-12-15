@@ -1,4 +1,5 @@
 import { relations, sql } from "drizzle-orm";
+import type { PriceUnit } from "@/lib/pricing";
 import {
   bigint,
   boolean,
@@ -24,8 +25,6 @@ export const blacklistType = pgEnum("blacklist_type", ["ip", "hwid"]);
 export const applicationStatus = pgEnum("application_status", ["online", "maintenance", "offline"]);
 export type BlacklistType = (typeof blacklistType.enumValues)[number];
 
-// Workspaces and panel accounts
-
 export const workspaces = pgTable(
   "workspaces",
   {
@@ -37,8 +36,6 @@ export const workspaces = pgTable(
   },
   (t) => [uniqueIndex("workspaces_default_idx").on(t.isDefault).where(sql`${t.isDefault} = true`)],
 );
-
-// Application configuration and per-application pricing
 
 export const products = pgTable("products", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -58,12 +55,14 @@ export const products = pgTable("products", {
   allowLegacyConnect: boolean("allow_legacy_connect").notNull().default(true),
   remoteConfig: jsonb("remote_config").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
   defaultDurationDays: integer("default_duration_days").notNull().default(30),
-  keyPriceCredits: integer("key_price_credits").notNull().default(0),
+  priceCredits: integer("price_credits").notNull().default(0),
+  priceUnit: text("price_unit").$type<PriceUnit>().notNull().default("day"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   uniqueIndex("products_workspace_slug_idx").on(t.workspaceId, t.slug),
-  check("products_key_price_credits_check", sql`${t.keyPriceCredits} >= 0`),
+  check("products_price_credits_check", sql`${t.priceCredits} >= 0`),
+  check("products_price_unit_check", sql`${t.priceUnit} in ('hour', 'day')`),
   check("products_default_duration_days_check", sql`${t.defaultDurationDays} >= 0`),
 ]);
 
@@ -116,8 +115,6 @@ export const resellers = pgTable("resellers", {
   index("resellers_workspace_created_idx").on(t.workspaceId, t.createdAt),
   check("resellers_credit_balance_check", sql`${t.creditBalance} >= 0`),
 ]);
-
-// Licenses and per-key activation history
 
 export const licenses = pgTable(
   "licenses",
@@ -186,8 +183,6 @@ export const activations = pgTable(
   ],
 );
 
-// Credit ledgers
-
 export const adminTransactions = pgTable(
   "admin_transactions",
   {
@@ -231,8 +226,6 @@ export const resellerTransactions = pgTable(
     index("reseller_tx_workspace_created_idx").on(t.workspaceId, t.createdAt),
   ],
 );
-
-// Audit, settings, rate limits, and panel auth state
 
 export const auditLogs = pgTable(
   "audit_logs",
@@ -278,16 +271,12 @@ export const rateLimits = pgTable(
   (t) => [primaryKey({ columns: [t.bucket, t.windowStart] }), index("rate_limits_window_idx").on(t.windowStart)],
 );
 
-// One active panel session per user, plus its 2FA verification state
-
 export const panelSessions = pgTable("panel_sessions", {
   userId: text("user_id").primaryKey(),
   sessionId: text("session_id").notNull(),
   twoFactorVerifiedAt: timestamp("two_factor_verified_at", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
-
-// Encrypted TOTP secrets for panel-level two-factor authentication
 
 export const panelTwoFactor = pgTable("panel_two_factor", {
   userId: text("user_id").primaryKey(),

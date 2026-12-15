@@ -55,11 +55,6 @@ async function dbRateLimit(
   return { allowed: count <= limit, count, limit, resetAt };
 }
 
-/**
- * Fixed-window limiter. Uses Upstash Redis when configured, otherwise the
- * shared Postgres table. Cleanup is handled by the housekeeping cron rather
- * than probabilistic deletes on the request path.
- */
 export async function rateLimit(
   bucket: string,
   limit: number,
@@ -88,11 +83,6 @@ export async function rateLimit(
   return dbRateLimit(bucket, limit, windowStart, resetAt);
 }
 
-/**
- * Atomically consume a one-time token. Returns true only for the first caller.
- * With Redis this is a single SET NX EX; without it, the primary key in
- * rate_limits enforces uniqueness until the housekeeping job removes it.
- */
 export async function consumeOnce(token: string, windowStart: Date, ttlSeconds = 3600): Promise<boolean> {
   const redis = redisConfig();
   if (redis) {
