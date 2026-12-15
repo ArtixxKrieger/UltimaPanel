@@ -44,6 +44,20 @@ Every role gets a dedicated **Analytics** page:
 - **Admin analytics:** workspace key and application performance plus personal issued keys, credits spent, and admin wallet history.
 - **Reseller analytics:** keys issued, active/expired/expiring health, active devices, validations, credit balance, spending, and recent reseller wallet transactions scoped to that reseller account.
 
+## Install the panel as an app (PWA)
+
+Ultima Panel is installable as a Progressive Web App on Android, iOS, Linux, and Windows. It uses
+the browser engine available on that platform; there is no separate app-store build.
+
+- **Android (Chrome/Edge):** open the panel, tap the browser menu, then **Install app** or **Add to Home screen**. An **Install app** button also appears in the panel header when the browser supports it.
+- **iOS/iPadOS (Safari):** open the panel, tap **Share**, then **Add to Home Screen**.
+- **Windows (Edge/Chrome):** open the panel, click the install icon in the address bar or menu, then **Install**.
+- **Linux (Chrome/Chromium/Edge):** use the install icon in the address bar or menu, then **Install**.
+
+The installed app opens directly to the admin console. Static assets and an offline fallback page are
+cached for resilience, but license data, API responses, and authenticated admin pages are never
+stored in the offline cache; the panel requires a network connection for real license operations.
+
 ## Profile and account security
 
 Every panel member can open **Profile** to:

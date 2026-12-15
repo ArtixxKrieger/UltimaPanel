@@ -4,7 +4,7 @@ import { edgeRateLimit } from "@/lib/edge-rate-limit";
 
 const authMiddleware = auth.middleware({
   loginUrl: "/auth/sign-in",
-  publicRoutes: ["/", "/auth", "/api/v1", "/api/health", "/api/cron/prune-audit-logs"],
+  publicRoutes: ["/", "/auth", "/api/v1", "/api/health", "/api/cron/prune-audit-logs", "/offline", "/sw.js", "/manifest.webmanifest", "/icons", "/browserconfig.xml"],
 });
 
 const SECURITY_HEADERS: [string, string][] = [
@@ -72,6 +72,8 @@ function buildContentSecurityPolicy(nonce: string): string {
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
     "connect-src 'self'" + (isDevelopment ? " ws: wss:" : ""),
+    "worker-src 'self'",
+    "manifest-src 'self'",
     "media-src 'none'",
     "object-src 'none'",
     "frame-src 'none'",

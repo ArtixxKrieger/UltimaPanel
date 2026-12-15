@@ -160,6 +160,10 @@ export const panelFeatureGroups = [
         title: "Custom panel branding",
         body: "Owners can change the panel name and accent color, updating buttons, navigation, charts, focus rings, and highlight accents across the admin and reseller panel.",
       },
+      {
+        title: "Installable PWA",
+        body: "Install Ultima Panel as an app on Android, iOS, Linux, and Windows. Includes manifest icons, install prompt, fast loading skeleton, and a safe offline fallback page that never caches license data.",
+      },
     ],
   },
   {

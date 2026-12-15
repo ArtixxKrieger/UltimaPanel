@@ -288,16 +288,139 @@ type PanelAccessState =
   | { kind: "no_membership"; user: SessionUser }
   | { kind: "ok"; context: PanelContext };
 
+type PanelAccessRow = {
+  admin: {
+    id: string;
+    role: "owner" | "admin";
+    workspaceId: string;
+    active: boolean;
+    creditBalance: number;
+    email: string;
+  } | null;
+  reseller: {
+    id: string;
+    name: string;
+    workspaceId: string;
+    active: boolean;
+    creditBalance: number;
+  } | null;
+  session_id: string | null;
+  updated_at: Date | string | null;
+  two_factor_verified_at: Date | string | null;
+  two_factor_enabled: boolean | string | null;
+};
+
+async function readPanelAccessData(user: SessionUser) {
+  if (isAdminEmail(user.email)) {
+    const state = await readPanelSessionState(user.id);
+    return {
+      membership: {
+        role: "owner" as const,
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        memberId: null,
+        creditBalance: null,
+        displayName: user.name ?? user.email,
+      },
+      ...state,
+    };
+  }
+
+  const result = await dbRead.execute<PanelAccessRow>(sql`
+    SELECT
+      (
+        SELECT json_build_object(
+          'id', a.id,
+          'role', a.role,
+          'workspaceId', a.workspace_id,
+          'active', a.active,
+          'creditBalance', a.credit_balance,
+          'email', a.email
+        )
+        FROM ${admins} a
+        WHERE a.user_id = ${user.id}
+        LIMIT 1
+      ) AS admin,
+      (
+        SELECT json_build_object(
+          'id', r.id,
+          'name', r.name,
+          'workspaceId', r.workspace_id,
+          'active', r.active,
+          'creditBalance', r.credit_balance
+        )
+        FROM ${resellers} r
+        WHERE r.user_id = ${user.id}
+        LIMIT 1
+      ) AS reseller,
+      ps.session_id,
+      ps.updated_at,
+      ps.two_factor_verified_at,
+      EXISTS (
+        SELECT 1
+        FROM ${panelTwoFactor} ptf
+        WHERE ptf.user_id = ${user.id}
+          AND ptf.enabled_at IS NOT NULL
+      ) AS two_factor_enabled
+    FROM (SELECT 1) AS singleton
+    LEFT JOIN ${panelSessions} ps ON ps.user_id = ${user.id}
+  `);
+  const row = result.rows[0];
+  const session = row?.session_id
+    ? {
+        sessionId: row.session_id,
+        updatedAt: new Date(row.updated_at ?? 0),
+        twoFactorVerifiedAt: row.two_factor_verified_at ? new Date(row.two_factor_verified_at) : null,
+      }
+    : undefined;
+  const twoFactorEnabled = row?.two_factor_enabled === true || row?.two_factor_enabled === "t";
+
+  if (row?.admin) {
+    return {
+      membership: row.admin.active
+        ? {
+            role: row.admin.role,
+            workspaceId: row.admin.workspaceId,
+            memberId: row.admin.id,
+            creditBalance: row.admin.creditBalance,
+            displayName: row.admin.email,
+          }
+        : null,
+      session,
+      twoFactorEnabled,
+    };
+  }
+  if (row?.reseller) {
+    return {
+      membership: row.reseller.active
+        ? {
+            role: "reseller" as const,
+            workspaceId: row.reseller.workspaceId,
+            memberId: row.reseller.id,
+            creditBalance: row.reseller.creditBalance,
+            displayName: row.reseller.name,
+          }
+        : null,
+      session,
+      twoFactorEnabled,
+    };
+  }
+
+  // First sign-in after an email invitation: link the invited email to this auth user.
+  return {
+    membership: await getPanelMembership(user),
+    session,
+    twoFactorEnabled,
+  };
+}
+
 async function loadPanelAccessState(): Promise<PanelAccessState> {
   const { user, sessionId, sessionCreatedAt } = await getSessionContext();
   if (!user) return { kind: "unauthenticated" };
   if (!user.emailVerified) return { kind: "email_verification_required" };
   if (!sessionId) throw new AuthError("Your login session could not be verified. Sign in again.", 401);
 
-  const [membership, initialState] = await Promise.all([
-    getPanelMembership(user),
-    readPanelSessionState(user.id),
-  ]);
+  const { membership, session: initialStateSession, twoFactorEnabled } =
+    await readPanelAccessData(user);
   if (!membership) return { kind: "no_membership", user };
 
   const readSession = () =>
@@ -306,8 +429,7 @@ async function loadPanelAccessState(): Promise<PanelAccessState> {
       columns: { sessionId: true, updatedAt: true, twoFactorVerifiedAt: true },
     });
 
-  let current = initialState.session;
-  const twoFactorEnabled = initialState.twoFactorEnabled;
+  let current = initialStateSession;
   if (!current) {
     await db
       .insert(panelSessions)

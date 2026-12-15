@@ -17,6 +17,7 @@ no customer login or customer dashboard: customer apps validate license keys thr
 - Configurable panel name and owner-selected accent color, 30-day audit-log retention, per-key device limits (1–10,000 devices), paginated HWID/IP activation history, and expiry on activation.
 - Workspace-wide IP and device-HWID blacklist with temporary or permanent blocks.
 - Public license validation API; resellers use the panel and have no API access.
+- Installable PWA for Android, iOS, Linux, and Windows with manifest icons, install button, and offline fallback page.
 
 ## Setup and owner guide
 

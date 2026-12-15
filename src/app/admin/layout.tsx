@@ -1,4 +1,3 @@
-import { and, eq, inArray } from "drizzle-orm";
 import { ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -7,11 +6,12 @@ import { AccentTheme } from "@/components/accent-theme";
 import { AdminNav } from "@/components/admin-nav";
 import { ClaimAdmin } from "@/components/claim-admin";
 import { Logo } from "@/components/logo";
+import { NavigationProgress } from "@/components/navigation-progress";
+import { PwaInstallButton } from "@/components/pwa-install-button";
 import { SignOutButton } from "@/components/sign-out-button";
-import { accentTokens, DEFAULT_ACCENT_COLOR, normalizeAccentColor } from "@/lib/accent";
+import { accentTokens } from "@/lib/accent";
 import { AuthError, getPanelAccessState } from "@/lib/admin";
-import { dbRead } from "@/lib/db";
-import { appSettings } from "@/lib/db/schema";
+import { getWorkspaceAppearance } from "@/lib/workspace-settings";
 
 export const dynamic = "force-dynamic";
 
@@ -57,15 +57,8 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   }
 
   const { user, role, workspaceId } = access.context;
-  const settings = await dbRead.query.appSettings.findMany({
-    where: and(eq(appSettings.workspaceId, workspaceId), inArray(appSettings.key, ["panel_name", "accent_color"])),
-    columns: { key: true, value: true },
-  });
-  const panelNameSetting = settings.find((setting) => setting.key === "panel_name");
-  const accentSetting = settings.find((setting) => setting.key === "accent_color");
-  const panelName = typeof panelNameSetting?.value === "string" ? panelNameSetting.value : "Ultima";
-  const accentColor = normalizeAccentColor(accentSetting?.value ?? DEFAULT_ACCENT_COLOR);
-  const accent = accentTokens(accentColor);
+  const appearance = await getWorkspaceAppearance(workspaceId);
+  const accent = accentTokens(appearance.accentColor);
 
   return (
     <div
@@ -79,9 +72,10 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
       }
     >
       <AccentTheme accent={accent.accent} accentDim={accent.accentDim} accentInk={accent.accentInk} />
+      <NavigationProgress />
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col border-r border-line-soft bg-ink-2/70 px-4 py-5 lg:flex">
         <Link href="/admin" className="px-2">
-          <Logo name={panelName} />
+          <Logo name={appearance.panelName} />
         </Link>
         <div className="mt-6 flex-1">
           <AdminNav role={role} />
@@ -98,18 +92,19 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
       </aside>
 
       <div className="lg:pl-60">
-        <header className="sticky top-0 z-30 border-b border-line-soft bg-ink/85 backdrop-blur">
+        <header className="sticky top-0 z-30 border-b border-line-soft bg-ink/95">
           <div className="flex h-14 items-center justify-between gap-4 px-4 lg:px-8">
             <div className="flex items-center gap-3 lg:hidden">
               <Link href="/admin">
-                <Logo name={panelName} />
+                <Logo name={appearance.panelName} />
               </Link>
             </div>
             <div className="hidden items-center gap-2 text-[13px] text-muted lg:flex">
               <span className="inline-flex size-1.5 rounded-full bg-accent" />
               Console
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
+              <PwaInstallButton />
               <SignOutButton />
             </div>
           </div>

@@ -1,7 +1,7 @@
 "use server";
 
 import { and, eq } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { z } from "zod";
 import { requireAdmin, requireOwner } from "@/lib/admin";
 import { errorMessage, type ActionResult } from "@/lib/action-shared";
@@ -12,6 +12,7 @@ import { appSettings, blacklistEntries } from "@/lib/db/schema";
 import { durationToMinutes, MAX_DURATION_MINUTES } from "@/lib/duration";
 import { isValidAccentColor, normalizeAccentColor } from "@/lib/accent";
 import { cleanText } from "@/lib/sanitize";
+import { workspaceSettingsTag } from "@/lib/workspace-settings";
 
 const blacklistSchema = z.object({
   type: z.enum(["ip", "hwid"]),
@@ -158,6 +159,7 @@ export async function saveAccentColorAction(_prev: ActionResult, formData: FormD
       targetId: "accent_color",
       metadata: { accentColor },
     });
+    revalidateTag(workspaceSettingsTag(owner.workspaceId), { expire: 0 });
     revalidatePath("/admin", "layout");
     revalidatePath("/admin/settings");
     return { ok: true, message: "Accent color saved." };
@@ -187,7 +189,8 @@ export async function savePanelNameAction(_prev: ActionResult, formData: FormDat
       targetType: "settings",
       targetId: "panel_name",
     });
-    revalidatePath("/", "layout");
+    revalidateTag(workspaceSettingsTag(owner.workspaceId), { expire: 0 });
+    revalidatePath("/admin", "layout");
     revalidatePath("/admin/settings");
     return { ok: true, message: "Panel name saved." };
   } catch (error) {

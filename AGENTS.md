@@ -18,45 +18,133 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 # Ultima Panel — project map
 
-This is a Next.js App Router app (React 19, TypeScript, Drizzle ORM, Neon Postgres, Neon Managed Auth).
-It is an internal license-management panel for owner/admin/reseller staff. There is no customer
-account area; client apps validate keys through the public HTTP API.
+Next.js 16 App Router app (React 19, TypeScript, Drizzle ORM, Neon Postgres, Neon Managed Auth).
+Internal license-management panel for owner/admin/reseller staff. There is no customer account
+area; customer apps validate keys through the public HTTP API.
+
+Read this file before changing auth, billing, database schema, or public APIs. Keep this map current
+when adding routes, actions, tables, settings keys, or shared modules.
+
+## Quick map: where to change what
+
+| Task | Start here |
+| --- | --- |
+| Panel auth, roles, sessions, 2FA guards | `src/lib/admin.ts`, `src/lib/auth/server.ts`, `src/proxy.ts` |
+| Key generation, license commands, bulk actions | `src/actions/license-actions.ts`, `src/lib/license.ts`, `src/lib/pricing.ts` |
+| Applications, pricing, API security settings | `src/actions/product-actions.ts`, `src/components/admin/product-dialog.tsx` |
+| Team, admins, resellers, credits | `src/actions/team-actions.ts`, `src/app/admin/team/page.tsx`, `src/app/admin/resellers/page.tsx` |
+| Panel name, accent color, blacklist | `src/actions/settings-actions.ts`, `src/lib/workspace-settings.ts`, `src/lib/accent.ts` |
+| Analytics | `src/lib/analytics.ts`, `src/app/admin/analytics/page.tsx`, `src/components/admin/analytics/` |
+| SDK generator | `src/lib/sdk-templates.ts`, `src/components/admin/sdk-generator.tsx` |
+| PWA / install / offline | `src/app/manifest.ts`, `public/sw.js`, `src/app/offline/page.tsx`, `src/components/pwa-*.tsx` |
+| Database schema and migrations | `src/lib/db/schema.ts`, `drizzle/` |
+| Public validation API | `src/app/api/v1/`, `src/lib/application-api.ts`, `src/lib/kuro-connect-api.ts` |
 
 ## Directory map
 
 - `src/app/` — routes and pages.
-  - `src/app/admin/` — authenticated staff console. Layout guards access through `requirePanelAccessPage`.
-  - `src/app/auth/` — sign-in/sign-up and the TOTP challenge page `/auth/two-factor`.
+  - `src/app/admin/` — authenticated staff console. Layout and pages use the shared request-cached
+    panel access state (`getPanelAccessState` in `src/lib/admin.ts`).
+  - `src/app/admin/analytics/page.tsx` — role router only. Role views live in
+    `src/components/admin/analytics/`; shared queries/types live in `src/lib/analytics.ts`.
+  - `src/app/admin/loading.tsx` — route-level skeleton for instant navigation.
+  - `src/app/admin/template.tsx` — short page-enter transition.
+  - `src/app/offline/page.tsx` — PWA offline fallback; kept public in `src/proxy.ts`.
+  - `src/app/auth/` — sign-in/sign-up, forgot password, email verification, `/auth/two-factor`.
   - `src/app/api/v1/` — public license validation, heartbeat, and legacy `/connect` endpoints.
   - `src/app/api/auth/[...path]/` — Neon Auth proxy. `change-email` paths and `update-user` email fields are blocked.
+  - `src/app/manifest.ts` — PWA manifest (Android, iOS, Linux, Windows install metadata).
 - `src/actions/` — server actions grouped by domain:
   - `license-actions.ts` — key generation, single license commands, bulk commands, device history, reveal.
   - `product-actions.ts` — application settings, pricing, enable/disable, delete.
   - `team-actions.ts` — admins/resellers, credits, access removal.
-  - `settings-actions.ts` — panel name, Discord webhook, IP/HWID blacklist.
-  - `account-actions.ts` — panel-session binding, passwordless account state, panel-level TOTP 2FA, owner claim.
-  - Shared result type/helpers live in `src/lib/action-shared.ts` (safe to import types into client components).
-- `src/lib/
-  - `admin.ts` — verified-email, panel membership, active-session enforcement, 2FA-verified session check, role guards; request-cached with React `cache()`.
-  - `license.ts` — atomic credit-charged key issuance (`issue_licenses_charged`) and validation; delegates device-slot claims, expiry start, and counters to `claim_license_device`.
+  - `settings-actions.ts` — panel name, accent color, IP/HWID blacklist.
+  - `account-actions.ts` — panel-session binding, panel-level TOTP 2FA, owner claim.
+  - Shared result type/helpers: `src/lib/action-shared.ts` (safe to import types into client components).
+- `src/lib/`
+  - `admin.ts` — verified-email, panel membership, active-session enforcement, 2FA-verified session
+    check, role guards. Request-cached with React `cache()`. `getPanelAccessState()` reads membership
+    and panel session/2FA in one SQL query and is shared by layout and page; `PanelContext` includes
+    `memberId`, `creditBalance`, `displayName`, and `twoFactorEnabled` so pages avoid extra lookups.
   - `auth/server.ts` — request-cached Neon Auth session; `emailVerified` is required for panel access.
-  - `rate-limit.ts` — Upstash Redis REST when configured, Postgres fallback for rate limits and one-time HMAC nonces.
-  - `read-body.ts`, `ip.ts`, `user-error.ts`, `sanitize.ts` — bounded body reads, IP normalization, safe user errors, input sanitization.
+  - `analytics.ts` — shared analytics types and `loadLicenseAnalytics()` parallel query helper.
+  - `accent.ts` — accent validation, presets, and derived CSS tokens.
+  - `workspace-settings.ts` — cached workspace appearance (`panel_name`, `accent_color` via
+    `unstable_cache`). Revalidate `workspaceSettingsTag(workspaceId)` on every settings change.
+  - `license.ts` — atomic credit-charged key issuance (`issue_licenses_charged`) and validation;
+    delegates device-slot claims, expiry start, and counters to `claim_license_device`.
+  - `pricing.ts` — per-hour/per-day duration pricing and `MAX_KEY_COST_CREDITS`.
+  - `rate-limit.ts` — Upstash Redis REST when configured, Postgres fallback for limits and one-time HMAC nonces.
+  - `read-body.ts`, `ip.ts`, `user-error.ts`, `sanitize.ts` — bounded body reads, IP normalization, safe errors, sanitization.
   - `application-api.ts`, `application-security.ts`, `license-api.ts`, `kuro-connect-api.ts` — public API handlers and HMAC/AES helpers.
-  - `totp.ts`, `two-factor-policy.ts` — RFC 6238 TOTP step verification (replay-protected), recovery codes, and which actions require 2FA.
-  - `db/schema.ts` — single Drizzle schema file and inferred row types. Migrations are in `drizzle/`.
-  - `sdk-templates.ts` — generated C++/cURL SDK templates (pure string builders); UI lives in `src/components/admin/sdk-generator.tsx`.
-- `src/components/admin/` — client-side admin UI. Server pages fetch data/auth props and pass them down.
+  - `totp.ts`, `two-factor-policy.ts` — RFC 6238 TOTP step verification (replay-protected), recovery codes, and 2FA-gated actions.
+  - `db/index.ts` — `db` (non-retrying mutations) and `dbRead` (read-only retrying client); never retry mutations.
+  - `db/schema.ts` — single Drizzle schema file and inferred row types. Migrations are in `drizzle/` (`0010`–`0016` cover security/scale fixes, pricing, and automation/Discord removal).
+  - `sdk-templates.ts` — generated C++ / cURL / GameGuardian Lua SDK templates (pure string builders);
+    UI lives in `src/components/admin/sdk-generator.tsx`.
+  - `feature-catalog.ts` — landing-page feature copy.
+- `src/components/admin/` — client/server admin UI. Server pages fetch data and pass props down.
+  - `analytics/` — `owner-analytics.tsx`, `admin-analytics.tsx`, `reseller-analytics.tsx`, `analytics-widgets.tsx`.
+  - `accent-color-form.tsx`, `panel-name-form.tsx`, `sdk-generator.tsx`, `product-dialog.tsx`, etc.
 - `src/components/ui/` — small shared UI primitives.
+- `src/components/pwa-register.tsx`, `pwa-install-button.tsx`, `navigation-progress.tsx`, `accent-theme.tsx`.
+- `public/sw.js` — service worker; caches static assets and `/offline` only. Never cache `/api`, `/auth`, or admin HTML.
+- `public/icons/` — generated PWA icons (192/512/maskable/apple/favicon).
+
+## Auth, session, and performance rules
+
+- `src/proxy.ts` is the Next 16 proxy/middleware. It sets nonce CSP, security headers, edge rate
+  limits, origin checks, and Neon Auth middleware. Public routes are listed there; add new PWA/public
+  assets there when needed.
+- Every admin page must remain server-guarded through `requirePanelAccessPage` / `requireAdminPage` /
+  `requireOwnerPage`. Never rely on client-side role checks for security.
+- One active panel session per user (`panel_sessions`); existing panel-level TOTP (`panel_two_factor`)
+  requires a verified session before protected pages/actions.
+- Avoid sequential `await` chains on page loads. Run independent queries with `Promise.all`; use
+  `getPanelAccessState()`/`requirePanelAccessPage()` once per request and reuse `memberId`,
+  `creditBalance`, `displayName`, and `twoFactorEnabled`.
+- `dbRead` is safe to retry because it runs `READ ONLY` transactions. `db` is for mutations and
+  billing; never add retries to it.
+- Keep animations transform/opacity-based and short (140–180ms). Avoid heavy blur/filter effects on
+  repeated cards; respect `prefers-reduced-motion`.
+- Do not cache auth/session/membership or mutation results. Workspace appearance is the only cached
+  settings read; invalidate its tag in settings actions.
+
+## PWA rules
+
+- `src/app/manifest.ts` defines install metadata; `public/sw.js` handles static caching and offline
+  navigation fallback; `PwaRegister` registers the worker in production only.
+- Do not cache `/api/`, `/auth/`, admin HTML, or RSC payloads in the service worker. License data must
+  not be available offline.
+- Bump `CACHE_NAME` in `public/sw.js` when changing precached assets. Keep `/offline`, manifest, and
+  icons public in `src/proxy.ts` and CSP `worker-src 'self'`.
+- PWA works across Android, iOS (Safari Add to Home Screen), Linux, and Windows Chromium/Edge installs;
+  there is no native store build.
 
 ## Data model conventions
 
 - All tenant data carries `workspace_id` and is always queried with the authenticated workspace.
-- `licenses` stores the hashed key (`key_hash`), encrypted recoverable copy (`key_cipher`), per-key `device_limit` (1–10,000), and vanity fields.
-- `activations` stores one row per `(license_id, hwid)` with `is_active` (currently bound) and `deactivated_at` (reset history). Resets deactivate rows instead of deleting history.
-- Credit movements are append-only in `admin_transactions` and `reseller_transactions`; balances are stored on `admins`/`resellers`.
-- `panel_sessions` enforces one active session per user and tracks whether 2FA was verified for that session. `panel_two_factor` stores an AES-GCM-encrypted TOTP secret.
-- `audit_logs` are append-only and pruned after 30 days by the hourly housekeeping cron, which also prunes stale rate limits, old webhook deliveries, and expired blacklist entries. Migrations `0010`–`0012` add indexes/checks, TOTP recovery columns, and the atomic SQL functions.
+- `licenses` stores `key_hash`, encrypted recoverable `key_cipher`, `device_limit` (1–10,000), duration,
+  pricing snapshot (`sale_price_credits`), owner/reseller attribution, and validation counters.
+- `activations` stores one row per `(license_id, hwid)` with `is_active` and `deactivated_at`; resets
+  deactivate rows instead of deleting history.
+- Credit movements are append-only in `admin_transactions` and `reseller_transactions`; balances live on
+  `admins`/`resellers`. `issue_licenses_charged` performs wallet debit + ledger + license insert atomically.
+- `panel_sessions` enforces one active session per user; `panel_two_factor` stores an AES-GCM TOTP secret.
+- `app_settings` is a per-workspace key/value table (`panel_name`, `accent_color`). Legacy settings from
+  removed features (Discord webhook) have been cleaned up; do not reintroduce removed tables without a migration.
+- `audit_logs` are append-only and pruned after 30 days by the hourly housekeeping cron (`/api/cron/prune-audit-logs`),
+  which also prunes stale rate limits and expired blacklist entries. `vercel.json` has no cron schedule on Hobby.
+- Device activation history is paginated in the license modal; HWID/IP blocks are workspace-scoped.
+
+## Pricing and exploit safeguards
+
+- Application cost = `priceCredits × durationDays` (or × durationDays × 24 for hourly), capped by
+  `MAX_KEY_COST_CREDITS`. Lifetime keys are blocked for non-owners on paid apps.
+- Admins/resellers cannot extend/change duration of paid keys (owner-only). Admins cannot lower an
+  application's effective daily rate. Keep these guards in actions server-side.
+- Key generation cost, wallet identity, and total batch cost are computed server-side from the
+  authenticated panel context; never trust client-supplied wallet/cost fields.
 
 ## Sensitive actions (require 2FA enabled)
 
@@ -69,6 +157,12 @@ account area; client apps validate keys through the public HTTP API.
 
 Keep this list and `src/lib/two-factor-policy.ts` in sync when adding destructive admin operations.
 
+## GameGuardian Lua / AES note
+
+- Lua SDK supports HMAC-SHA256 signing and key/HWID persistence; it does **not** support AES-256-GCM.
+- Product settings and SDK page show a warning when AES is enabled; the Lua format is disabled for
+  AES protected applications. Keep this behavior when editing `product-dialog.tsx` or `sdk-generator.tsx`.
+
 ## Checks
 
 ```bash
@@ -77,3 +171,5 @@ npx tsc --noEmit
 npm run build
 npx drizzle-kit check
 ```
+
+There is no automated test suite; verify auth/security changes manually and keep the change scoped.

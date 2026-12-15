@@ -33,7 +33,7 @@ export function SignOutButton({ className }: { className?: string }) {
       onClick={signOut}
       disabled={pending}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-muted transition-[color,background-color,transform] duration-200 ease-out hover:-translate-y-0.5 hover:bg-panel-2 hover:text-fg active:translate-y-0 active:scale-[0.98] disabled:opacity-50 motion-reduce:transform-none motion-reduce:transition-none",
+        "inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-muted transition-[color,background-color,transform] duration-150 ease-out hover:-translate-y-0.5 hover:bg-panel-2 hover:text-fg active:translate-y-0 active:scale-[0.98] disabled:opacity-50 motion-reduce:transform-none motion-reduce:transition-none",
         className,
       )}
     >

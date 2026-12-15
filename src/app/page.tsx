@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { Logo } from "@/components/logo";
+import { PwaInstallButton } from "@/components/pwa-install-button";
 import { panelFeatureGroups } from "@/lib/feature-catalog";
 
 export default function Home() {
@@ -28,6 +29,7 @@ export default function Home() {
             </a>
           </nav>
           <div className="flex items-center gap-2">
+            <PwaInstallButton />
             <Link href="/auth/sign-in" className="px-2.5 text-[13px] text-muted transition-colors hover:text-fg">
               Sign in
             </Link>
