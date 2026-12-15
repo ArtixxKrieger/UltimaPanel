@@ -1,11 +1,14 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import type { CSSProperties } from "react";
+import { AccentTheme } from "@/components/accent-theme";
 import { AdminNav } from "@/components/admin-nav";
 import { ClaimAdmin } from "@/components/claim-admin";
 import { Logo } from "@/components/logo";
 import { SignOutButton } from "@/components/sign-out-button";
+import { accentTokens, DEFAULT_ACCENT_COLOR, normalizeAccentColor } from "@/lib/accent";
 import { getPanelMembership, requirePanelAccessPage } from "@/lib/admin";
 import { getSessionUser } from "@/lib/auth/server";
 import { dbRead } from "@/lib/db";
@@ -42,13 +45,28 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   }
 
   const { role, workspaceId } = await requirePanelAccessPage();
-  const nameSetting = await dbRead.query.appSettings.findFirst({
-    where: and(eq(appSettings.workspaceId, workspaceId), eq(appSettings.key, "panel_name")),
+  const settings = await dbRead.query.appSettings.findMany({
+    where: and(eq(appSettings.workspaceId, workspaceId), inArray(appSettings.key, ["panel_name", "accent_color"])),
+    columns: { key: true, value: true },
   });
-  const panelName = typeof nameSetting?.value === "string" ? nameSetting.value : "Ultima";
+  const panelNameSetting = settings.find((setting) => setting.key === "panel_name");
+  const accentSetting = settings.find((setting) => setting.key === "accent_color");
+  const panelName = typeof panelNameSetting?.value === "string" ? panelNameSetting.value : "Ultima";
+  const accentColor = normalizeAccentColor(accentSetting?.value ?? DEFAULT_ACCENT_COLOR);
+  const accent = accentTokens(accentColor);
 
   return (
-    <div className="admin-shell-enter min-h-dvh">
+    <div
+      className="admin-shell-enter min-h-dvh"
+      style={
+        {
+          "--color-accent": accent.accent,
+          "--color-accent-dim": accent.accentDim,
+          "--color-accent-ink": accent.accentInk,
+        } as CSSProperties
+      }
+    >
+      <AccentTheme accent={accent.accent} accentDim={accent.accentDim} accentInk={accent.accentInk} />
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col border-r border-line-soft bg-ink-2/70 px-4 py-5 lg:flex">
         <Link href="/admin" className="px-2">
           <Logo name={panelName} />

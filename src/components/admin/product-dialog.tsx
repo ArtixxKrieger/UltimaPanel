@@ -1,6 +1,6 @@
 "use client";
 
-import { AppWindow, Loader2, Pencil, Plus, Trash2, Wallet } from "lucide-react";
+import { AlertTriangle, AppWindow, Loader2, Pencil, Plus, Trash2, Wallet } from "lucide-react";
 import { useActionState, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -132,17 +132,29 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
             </p>
             <div className="mt-3 space-y-2.5">
               <label className="flex items-start gap-2 text-xs text-fg">
-                <input type="checkbox" name="requireHmac" defaultChecked={product?.requireHmac ?? true} className="mt-0.5 size-3.5 accent-[#c8f75a]" />
+                <input type="checkbox" name="requireHmac" defaultChecked={product?.requireHmac ?? true} className="mt-0.5 size-3.5 accent-[var(--color-accent)]" />
                 <span>Require HMAC signatures on API v1 requests</span>
               </label>
               <label className="flex items-start gap-2 text-xs text-fg">
-                <input type="checkbox" name="requireEncryption" defaultChecked={product?.requireEncryption ?? false} className="mt-0.5 size-3.5 accent-[#c8f75a]" />
-                <span>Require AES-256-GCM request and response encryption</span>
+                <input type="checkbox" name="requireEncryption" defaultChecked={product?.requireEncryption ?? false} className="mt-0.5 size-3.5 accent-[var(--color-accent)]" />
+                <span>
+                  Require AES-256-GCM request and response encryption
+                  <span className="mt-1 block text-[11px] leading-relaxed text-warning">
+                    Not supported by GameGuardian Lua scripts. Turning this on disables the Lua (GameGuardian) SDK format for this application.
+                  </span>
+                </span>
               </label>
               <label className="flex items-start gap-2 text-xs text-fg">
-                <input type="checkbox" name="allowLegacyConnect" defaultChecked={product?.allowLegacyConnect ?? true} className="mt-0.5 size-3.5 accent-[#c8f75a]" />
+                <input type="checkbox" name="allowLegacyConnect" defaultChecked={product?.allowLegacyConnect ?? true} className="mt-0.5 size-3.5 accent-[var(--color-accent)]" />
                 <span>Allow the legacy MD5 <code className="mono">/connect</code> endpoint</span>
               </label>
+            </div>
+            <div className="mt-3 flex items-start gap-2 rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-[11px] leading-relaxed text-warning">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+              <p>
+                GameGuardian Lua can sign HMAC requests, but it cannot decrypt AES-256-GCM. If you need Lua scripts,
+                keep encryption off or use the legacy <code className="mono">/connect</code> mode.
+              </p>
             </div>
           </div>
 
@@ -171,7 +183,7 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
                   type="checkbox"
                   name="active"
                   defaultChecked={product?.active ?? true}
-                  className="size-3.5 accent-[#c8f75a]"
+                  className="size-3.5 accent-[var(--color-accent)]"
                 />
                 Application enabled
               </label>

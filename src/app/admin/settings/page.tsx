@@ -1,8 +1,10 @@
 import { and, eq } from "drizzle-orm";
 import { ShieldCheck } from "lucide-react";
+import { AccentColorForm } from "@/components/admin/accent-color-form";
 import { PanelNameForm } from "@/components/admin/panel-name-form";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page";
+import { DEFAULT_ACCENT_COLOR, normalizeAccentColor } from "@/lib/accent";
 import { dbRead } from "@/lib/db";
 import { appSettings, workspaces } from "@/lib/db/schema";
 import { requireOwnerPage } from "@/lib/admin";
@@ -11,19 +13,21 @@ export const metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
   const { workspaceId } = await requireOwnerPage();
-  const [nameSetting, workspace] = await Promise.all([
+  const [nameSetting, accentSetting, workspace] = await Promise.all([
     dbRead.query.appSettings.findFirst({ where: and(eq(appSettings.workspaceId, workspaceId), eq(appSettings.key, "panel_name")) }),
+    dbRead.query.appSettings.findFirst({ where: and(eq(appSettings.workspaceId, workspaceId), eq(appSettings.key, "accent_color")) }),
     dbRead.query.workspaces.findFirst({ where: eq(workspaces.id, workspaceId) }),
   ]);
   if (!workspace) throw new Error("Workspace not found.");
 
   const panelName = typeof nameSetting?.value === "string" ? nameSetting.value : "Ultima Panel";
+  const accentColor = normalizeAccentColor(accentSetting?.value ?? DEFAULT_ACCENT_COLOR);
   const appUrl = (process.env.NEXT_PUBLIC_APP_URL ?? "https://your-app.vercel.app").replace(/\/$/, "");
   const validationEndpoint = `${appUrl}/api/v1/projects/${workspace.publicId}/validate`;
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Settings" description="Panel name, validation endpoint, and the security model." />
+      <PageHeader title="Settings" description="Panel name, accent color, validation endpoint, and the security model." />
 
       <Card>
         <CardHeader>
@@ -34,6 +38,18 @@ export default async function SettingsPage() {
         </CardHeader>
         <CardContent>
           <PanelNameForm panelName={panelName} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>Accent color</CardTitle>
+            <CardDescription>Customize the accent used across the owner, admin, and reseller panel.</CardDescription>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <AccentColorForm accentColor={accentColor} />
         </CardContent>
       </Card>
 

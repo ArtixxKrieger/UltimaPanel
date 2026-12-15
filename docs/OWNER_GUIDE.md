@@ -17,7 +17,7 @@ server talks to the database. Client apps must never connect to Neon Postgres di
 
 | Role | Access |
 | --- | --- |
-| Owner | Full access, adds admins, manages team, applications, key batches, panel name, settings, and admin/reseller balances. Owner-only bulk key operations. |
+| Owner | Full access, adds admins, manages team, applications, key batches, panel name, accent color, settings, and admin/reseller balances. Owner-only bulk key operations. |
 | Admin | Manages applications and their key pricing (cannot lower the effective daily rate), all licenses (including key reveal), and reseller accounts. Admins cannot mint reseller credits, manage admins, change panel settings, run bulk license operations, or view the audit log. |
 | Reseller | Works inside the inviting owner's workspace to generate, reveal, and manage only their own keys. Resellers have no API access and cannot see other resellers' data. |
 
@@ -30,6 +30,19 @@ email address with the person yourself.
 
 The app enforces one active panel session per account. Signing in on another device replaces the
 previous panel session; the old session can no longer use protected panel routes or actions.
+
+## Panel appearance and analytics
+
+Owners control branding in **Settings**:
+
+- **Panel name** changes the name displayed in the admin and reseller sidebar.
+- **Accent color** changes the accent used by buttons, active navigation, charts, focus rings, badges, and highlights. Choose a preset or pick any six-digit hex color. The setting applies to the owner, admin, and reseller console for that workspace.
+
+Every role gets a dedicated **Analytics** page:
+
+- **Owner analytics:** workspace-wide active keys, validation calls, active devices, expiring keys, application performance, issuer performance, validation failures, reseller leaderboard, and reseller/admin credit flow.
+- **Admin analytics:** workspace key and application performance plus personal issued keys, credits spent, and admin wallet history.
+- **Reseller analytics:** keys issued, active/expired/expiring health, active devices, validations, credit balance, spending, and recent reseller wallet transactions scoped to that reseller account.
 
 ## Profile and account security
 
@@ -144,7 +157,9 @@ Auth; that identity can no longer access the panel unless invited again.
 
 1. Add an application under **Applications**. Creating an application does not cost credits.
    Configure its API slug, status, version requirements, heartbeat interval, security options,
-   remote config, and default key duration.
+   remote config, and default key duration. GameGuardian Lua scripts support HMAC signatures but
+   cannot use AES-256-GCM; enabling **Require AES-256-GCM request and response encryption** disables
+   the Lua (GameGuardian) SDK format for that application.
 2. Set its pricing separately in **Pricing**: choose credits per hour or per day. Each generated key
    costs rate × duration (for example, 2 credits/day and a 30-day key = 60 credits). A rate of `0`
    makes admin and reseller key generation for that application free.

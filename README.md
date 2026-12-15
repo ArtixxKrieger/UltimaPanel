@@ -9,11 +9,12 @@ no customer login or customer dashboard: customer apps validate license keys thr
 - Owner/admin/reseller access with verified-email account invitations, one active panel session per account, password reset/change, QR-based TOTP 2FA with one-time recovery codes, and 2FA-gated bulk/destructive actions.
 - Separate owner workspaces with isolated applications, licenses, settings, audit history, and application-specific API URLs.
 - Owner, admin, and reseller management with role-specific credits and per-application per-hour/day key pricing.
-- Application service status, version gates, heartbeat settings, remote config, HMAC request signing, and optional AES-GCM payload encryption.
+- Role-specific analytics pages for owners, admins, and resellers covering keys, validations, devices, application performance, credit usage, issuer performance, and reseller leaderboards.
+- Application service status, version gates, heartbeat settings, remote config, HMAC request signing, and optional AES-GCM payload encryption. GameGuardian Lua supports HMAC but not AES-GCM.
 - Random or custom key generation, bulk CSV export, reveal-on-demand, and encrypted key recovery.
 - Single-key and owner-only bulk reset, extend (hours or days), edit-duration, delete, revoke, and enable/disable actions. Extensions on expired keys continue from the current time.
 - Owner/admin referral attribution for invited admins and resellers; manual reseller credit rewards.
-- Configurable panel name, 30-day audit-log retention, per-key device limits (1–10,000 devices), paginated HWID/IP activation history, and expiry on activation.
+- Configurable panel name and owner-selected accent color, 30-day audit-log retention, per-key device limits (1–10,000 devices), paginated HWID/IP activation history, and expiry on activation.
 - Workspace-wide IP and device-HWID blacklist with temporary or permanent blocks.
 - Public license validation API; resellers use the panel and have no API access.
 

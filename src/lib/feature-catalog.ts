@@ -25,6 +25,10 @@ export const panelFeatureGroups = [
         body: "Role-specific dashboards and permissions. Resellers manage only the keys they issued and have no API access.",
       },
       {
+        title: "Role-specific analytics",
+        body: "Owner, admin, and reseller analytics pages with keys, validations, devices, application performance, credit usage, issuer performance, and reseller leaderboards scoped to each role.",
+      },
+      {
         title: "Password and profile controls",
         body: "Update your display name, change your password (revokes other sessions), and use the email-code password reset flow. Account email stays read-only.",
       },
@@ -152,6 +156,10 @@ export const panelFeatureGroups = [
         title: "Audit trail",
         body: "Owner-only paginated log of admin actions, key reveals, device resets, balance changes, validation failures, and configuration updates, retained for 30 days.",
       },
+      {
+        title: "Custom panel branding",
+        body: "Owners can change the panel name and accent color, updating buttons, navigation, charts, focus rings, and highlight accents across the admin and reseller panel.",
+      },
     ],
   },
   {
@@ -176,7 +184,7 @@ export const panelFeatureGroups = [
       },
       {
         title: "API request protection",
-        body: "Optional HMAC-SHA256 signatures, AES-256-GCM encrypted requests/responses, replay-safe nonces, and app-derived credentials separated from key encryption secrets.",
+        body: "Optional HMAC-SHA256 signatures, AES-256-GCM encrypted requests/responses, replay-safe nonces, and app-derived credentials separated from key encryption secrets. GameGuardian Lua supports HMAC but not AES-GCM.",
       },
       {
         title: "SDK generator and live tester",

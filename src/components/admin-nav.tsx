@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  BarChart3,
   Boxes,
   Code2,
   Gauge,
@@ -21,6 +22,7 @@ export function AdminNav({ variant = "sidebar", role }: { variant?: "sidebar" | 
   const bar = variant === "bar";
   const links = [
     { href: "/admin", label: "Overview", icon: Gauge, exact: true },
+    { href: "/admin/analytics", label: "Analytics", icon: BarChart3 },
     { href: "/admin/licenses", label: "Licenses", icon: KeyRound },
     ...(role === "reseller"
       ? []

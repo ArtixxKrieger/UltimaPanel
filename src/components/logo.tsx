@@ -17,7 +17,8 @@ export function Logo({
         alt=""
         width={48}
         height={48}
-        className="size-12 shrink-0 object-contain drop-shadow-[0_0_5px_rgba(200,247,90,0.16)]"
+        className="size-12 shrink-0 object-contain"
+        style={{ filter: "drop-shadow(0 0 5px color-mix(in srgb, var(--color-accent) 20%, transparent))" }}
       />
       {!compact ? (
         <span className="text-sm font-semibold tracking-[0.14em] text-fg">

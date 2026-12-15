@@ -284,6 +284,15 @@ function CodePanel({
           </Button>
         </div>
       </div>
+      {!luaAllowed ? (
+        <div className="mx-5 mb-3 flex items-start gap-2 rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-[11px] leading-relaxed text-warning">
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+          <p>
+            Lua (GameGuardian) is disabled because this application requires AES-256-GCM encryption. Turn off AES
+            encryption in Applications, or switch SDK type to Kuro-compatible legacy if legacy connect is enabled.
+          </p>
+        </div>
+      ) : null}
       <pre className="code-highlight max-h-[34rem] overflow-auto rounded-b-xl bg-ink-2 p-4 text-[11px] leading-relaxed text-fg/85">
         <code>{typeof highlighted === "string" ? highlighted : renderPrismStream(highlighted, "sdk")}</code>
       </pre>
@@ -541,7 +550,7 @@ function ApiTester({
               type="checkbox"
               checked={confirmed}
               onChange={(event) => setConfirmed(event.target.checked)}
-              className="mt-0.5 size-3.5 shrink-0 accent-[#c8f75a]"
+              className="mt-0.5 size-3.5 shrink-0 accent-[var(--color-accent)]"
             />
             <span>
               I understand a valid request may start the license term and bind this HWID to the key. I am using a

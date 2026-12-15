@@ -10,6 +10,7 @@ import { normalizeBlacklistTarget } from "@/lib/blacklist";
 import { db, dbRead } from "@/lib/db";
 import { appSettings, blacklistEntries } from "@/lib/db/schema";
 import { durationToMinutes, MAX_DURATION_MINUTES } from "@/lib/duration";
+import { isValidAccentColor, normalizeAccentColor } from "@/lib/accent";
 import { cleanText } from "@/lib/sanitize";
 
 const blacklistSchema = z.object({
@@ -127,6 +128,39 @@ export async function removeBlacklistEntryAction(id: string): Promise<ActionResu
     revalidatePath("/admin/security");
     revalidatePath("/admin/audit");
     return { ok: true, message: "Block removed." };
+  } catch (error) {
+    return { ok: false, message: errorMessage(error) };
+  }
+}
+
+export async function saveAccentColorAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  try {
+    const owner = await requireOwner();
+    const rawColor = String(formData.get("accentColor") ?? "").trim();
+    if (!isValidAccentColor(rawColor)) {
+      return { ok: false, message: "Choose a valid six-digit hex color, for example #c8f75a." };
+    }
+    const accentColor = normalizeAccentColor(rawColor);
+    await db
+      .insert(appSettings)
+      .values({ workspaceId: owner.workspaceId, key: "accent_color", value: accentColor, updatedAt: new Date() })
+      .onConflictDoUpdate({
+        target: [appSettings.workspaceId, appSettings.key],
+        set: { value: accentColor, updatedAt: new Date() },
+      });
+    await logAudit({
+      workspaceId: owner.workspaceId,
+      actorType: "admin",
+      actorId: owner.id,
+      actorLabel: owner.email,
+      action: "settings.accent_color.updated",
+      targetType: "settings",
+      targetId: "accent_color",
+      metadata: { accentColor },
+    });
+    revalidatePath("/admin", "layout");
+    revalidatePath("/admin/settings");
+    return { ok: true, message: "Accent color saved." };
   } catch (error) {
     return { ok: false, message: errorMessage(error) };
   }
