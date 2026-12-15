@@ -28,6 +28,7 @@ export type IssueInput = {
   customKeys?: string[];
   salePriceCredits?: number;
   deviceLimit?: number;
+  ownerUserId?: string | null;
 };
 
 /**
@@ -64,6 +65,8 @@ export async function issueLicenses(input: IssueInput): Promise<IssuedKey[]> {
         deviceLimit,
         salePriceCredits: input.salePriceCredits ?? 0,
         expiresAt: null,
+        ownerUserId: input.ownerUserId ?? null,
+        ownerEmail: input.createdBy,
         resellerId: input.resellerId ?? null,
         note: input.note?.trim() || null,
         createdBy: input.createdBy,

@@ -8,14 +8,23 @@ import { GenerateKeysDialog } from "@/components/admin/generate-keys-dialog";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { db } from "@/lib/db";
 import { admins, auditLogs, licenses, products as productsTable, resellers, workspaces } from "@/lib/db/schema";
-import { requirePanelAccessPage } from "@/lib/admin";
+import { isTwoFactorEnabled, requirePanelAccessPage } from "@/lib/admin";
 import { formatNumber, statusTone, timeAgo } from "@/lib/utils";
 
 export const metadata = { title: "Overview" };
 
 export default async function AdminOverviewPage() {
   const { user, role, workspaceId } = await requirePanelAccessPage();
-  if (role === "reseller") return <ResellerOverview userId={user.id} email={user.email} workspaceId={workspaceId} />;
+  if (role === "reseller") {
+    return (
+      <ResellerOverview
+        userId={user.id}
+        email={user.email}
+        workspaceId={workspaceId}
+        twoFactorEnabled={await isTwoFactorEnabled(user.id)}
+      />
+    );
+  }
   const workspace = await db.query.workspaces.findFirst({ where: eq(workspaces.id, workspaceId) });
   if (!workspace) throw new Error("Workspace not found.");
 
@@ -321,7 +330,17 @@ content-type: application/json
   );
 }
 
-async function ResellerOverview({ userId, email, workspaceId }: { userId: string; email: string; workspaceId: string }) {
+async function ResellerOverview({
+  userId,
+  email,
+  workspaceId,
+  twoFactorEnabled,
+}: {
+  userId: string;
+  email: string;
+  workspaceId: string;
+  twoFactorEnabled: boolean;
+}) {
   const reseller = await db.query.resellers.findFirst({
     where: and(eq(resellers.userId, userId), eq(resellers.workspaceId, workspaceId)),
     columns: { id: true, name: true, creditBalance: true },
@@ -358,7 +377,14 @@ async function ResellerOverview({ userId, email, workspaceId }: { userId: string
       <PageHeader
         title={`Welcome, ${reseller.name}`}
         description={`Reseller workspace · ${email}`}
-        actions={<GenerateKeysDialog products={products} role="reseller" availableCredits={reseller.creditBalance} />}
+        actions={
+          <GenerateKeysDialog
+            products={products}
+            role="reseller"
+            availableCredits={reseller.creditBalance}
+            twoFactorEnabled={twoFactorEnabled}
+          />
+        }
       />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <StatCard label="Credits" value={formatNumber(reseller.creditBalance)} sub="For key generation and duration changes" icon={<Wallet className="size-4" />} accent />

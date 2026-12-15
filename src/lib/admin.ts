@@ -156,6 +156,16 @@ export async function isTwoFactorEnabled(userId: string): Promise<boolean> {
   return Boolean(record?.enabledAt);
 }
 
+export async function requireTwoFactorEnabled(userId: string): Promise<void> {
+  if (!(await isTwoFactorEnabled(userId))) {
+    throw new AuthError(
+      "Enable two-factor authentication in Profile before performing this action.",
+      403,
+      "forbidden",
+    );
+  }
+}
+
 export async function requirePanelAccess(): Promise<PanelContext> {
   const user = await getSessionUser();
   if (!user) throw new AuthError("Sign in required", 401);

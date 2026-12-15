@@ -4,13 +4,13 @@ import { AppWindow, Loader2, Pencil, Plus, Trash2, Wallet } from "lucide-react";
 import { useActionState, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import type { ActionResult } from "@/lib/action-shared";
 import {
   deleteProductAction,
   setProductKeyPriceAction,
   toggleProductAction,
   upsertProductAction,
-  type ActionResult,
-} from "@/actions/admin";
+} from "@/actions/product-actions";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";

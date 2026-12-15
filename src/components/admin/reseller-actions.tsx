@@ -4,12 +4,12 @@ import { Loader2, Plus, Store, Wallet } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useState } from "react";
 import { toast } from "sonner";
+import type { ActionResult } from "@/lib/action-shared";
 import {
   createResellerAction,
   toggleResellerAction,
   topupResellerAction,
-  type ActionResult,
-} from "@/actions/admin";
+} from "@/actions/team-actions";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";

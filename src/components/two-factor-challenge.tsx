@@ -4,7 +4,7 @@ import { Loader2, ShieldCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { verifyTwoFactorLoginAction } from "@/actions/admin";
+import { verifyTwoFactorLoginAction } from "@/actions/account-actions";
 import { SignOutButton } from "@/components/sign-out-button";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";

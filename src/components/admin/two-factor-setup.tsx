@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, Copy, Loader2, ShieldCheck, X } from "lucide-react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -8,7 +9,7 @@ import {
   beginTwoFactorSetupAction,
   disableTwoFactorAction,
   enableTwoFactorAction,
-} from "@/actions/admin";
+} from "@/actions/account-actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,6 +24,7 @@ export function TwoFactorSetup({ enabled }: { enabled: boolean }) {
   const [isEnabled, setIsEnabled] = useState(enabled);
   const [secret, setSecret] = useState<string | null>(null);
   const [uri, setUri] = useState<string | null>(null);
+  const [qr, setQr] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [disableMode, setDisableMode] = useState(false);
   const [disableCode, setDisableCode] = useState("");
@@ -41,6 +43,7 @@ export function TwoFactorSetup({ enabled }: { enabled: boolean }) {
       }
       setSecret(result.twoFactorSecret ?? null);
       setUri(result.twoFactorUri ?? null);
+      setQr(result.twoFactorQr ?? null);
       setCode("");
       setCopied(false);
       toast.success(result.message ?? "Secret generated.");
@@ -63,6 +66,7 @@ export function TwoFactorSetup({ enabled }: { enabled: boolean }) {
       setIsEnabled(true);
       setSecret(null);
       setUri(null);
+      setQr(null);
       setCode("");
       toast.success(result.message ?? "Two-factor authentication enabled.");
       router.refresh();
@@ -173,6 +177,25 @@ export function TwoFactorSetup({ enabled }: { enabled: boolean }) {
           </>
         ) : secret ? (
           <>
+            {qr ? (
+              <div className="flex flex-col items-center gap-2 rounded-lg border border-line-soft bg-ink-2 p-4 sm:flex-row sm:items-start">
+                <Image
+                  src={qr}
+                  alt="Scan this QR code with your authenticator app"
+                  width={180}
+                  height={180}
+                  unoptimized
+                  className="rounded-lg bg-white p-2"
+                />
+                <div className="text-xs leading-relaxed text-muted">
+                  <p className="font-medium text-fg">Scan with Google Authenticator or Aegis</p>
+                  <p className="mt-1">
+                    Point your authenticator app at the QR code. If your camera is unavailable, paste the secret
+                    key below instead.
+                  </p>
+                </div>
+              </div>
+            ) : null}
             <Field
               label="Secret Key (enter in your 2FA app)"
               hint="In Google Authenticator or Aegis, add an account manually and paste this secret."
@@ -218,6 +241,7 @@ export function TwoFactorSetup({ enabled }: { enabled: boolean }) {
                 onClick={() => {
                   setSecret(null);
                   setUri(null);
+                  setQr(null);
                   setCode("");
                   setError(null);
                 }}

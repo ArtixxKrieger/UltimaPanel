@@ -3,7 +3,7 @@
 import { Loader2, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { claimAdminAction } from "@/actions/admin";
+import { claimAdminAction } from "@/actions/account-actions";
 import { Button } from "@/components/ui/button";
 
 export function ClaimAdmin() {

@@ -38,10 +38,12 @@ Every panel member can open **Profile** to:
 - Update their display name.
 - View their account email. Email is immutable from the panel and cannot be changed through the profile form or auth proxy.
 - Change their password using the current password.
-- Set up TOTP two-factor authentication with Google Authenticator, Aegis, or another compatible authenticator app. Click **Set Up 2FA**, add the generated secret, enter the 6-digit code, and click **Verify & Enable**. Once enabled, signing in requires a current 6-digit code. Disabling 2FA requires a current code.
+- Set up TOTP two-factor authentication with Google Authenticator, Aegis, or another compatible authenticator app. Click **Set Up 2FA**, scan the QR code (or copy the generated secret), enter the 6-digit code, and click **Verify & Enable**. Once enabled, signing in requires a current 6-digit code. Disabling 2FA requires a current code.
 
 The panel implements the TOTP challenge itself alongside Neon Managed Auth. The 2FA secret is encrypted with
 `KEY_ENCRYPTION_SECRET`, so keep that secret stable and keep a backup of your authenticator entry.
+
+Major actions require 2FA to be enabled on the acting account. This includes deleting all keys, resetting all devices, extending all keys by more than 3 days, generating large batches (100+ keys), deleting an application, and removing a panel member. Enable 2FA in **Profile** first; otherwise these actions are rejected (and the bulk/key-generation controls show a warning).
 
 ## Local setup
 

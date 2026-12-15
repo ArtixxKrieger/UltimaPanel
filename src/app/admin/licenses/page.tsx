@@ -11,7 +11,7 @@ import { Input, Select } from "@/components/ui/input";
 import { EmptyState, PageHeader } from "@/components/ui/page";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { db } from "@/lib/db";
-import { requirePanelAccessPage } from "@/lib/admin";
+import { isTwoFactorEnabled, requirePanelAccessPage } from "@/lib/admin";
 import { activations, admins, licenses, products, resellers } from "@/lib/db/schema";
 import { hashKey } from "@/lib/keys";
 import { formatDay, formatNumber, statusTone, timeAgo } from "@/lib/utils";
@@ -30,6 +30,7 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
   const productId = params.product ?? "all";
   const page = Math.max(1, Number(params.page ?? 1) || 1);
   const now = new Date();
+  const twoFactorEnabled = await isTwoFactorEnabled(user.id);
 
   let availableCredits: number | null = null;
   const conditions: SQL[] = [eq(licenses.workspaceId, workspaceId)];
@@ -134,8 +135,13 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
         description={`${formatNumber(total)} key${total === 1 ? " matches" : "s match"} the current filters.`}
         actions={
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {role === "owner" ? <BulkLicenseActions /> : null}
-            <GenerateKeysDialog products={productOptions} role={role} availableCredits={availableCredits} />
+            {role === "owner" ? <BulkLicenseActions twoFactorEnabled={twoFactorEnabled} /> : null}
+            <GenerateKeysDialog
+              products={productOptions}
+              role={role}
+              availableCredits={availableCredits}
+              twoFactorEnabled={twoFactorEnabled}
+            />
           </div>
         }
       />

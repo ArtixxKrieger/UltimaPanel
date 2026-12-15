@@ -3,12 +3,15 @@
 import { Check, Download, KeyRound, Sparkles } from "lucide-react";
 import { useActionState, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { generateKeysAction, type ActionResult } from "@/actions/admin";
+import type { ActionResult } from "@/lib/action-shared";
+import { generateKeysAction } from "@/actions/license-actions";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { asCsv } from "@/lib/utils";
+import Link from "next/link";
+import { requiresTwoFactorForKeyBatch, TWO_FACTOR_LARGE_BATCH_THRESHOLD } from "@/lib/two-factor-policy";
 
 const initial: ActionResult = { ok: false };
 
@@ -23,10 +26,12 @@ export function GenerateKeysDialog({
   products,
   role,
   availableCredits,
+  twoFactorEnabled,
 }: {
   products: ProductOption[];
   role: "owner" | "admin" | "reseller";
   availableCredits: number | null;
+  twoFactorEnabled: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [session, setSession] = useState(0);
@@ -49,6 +54,7 @@ export function GenerateKeysDialog({
         products={products}
         role={role}
         availableCredits={availableCredits}
+        twoFactorEnabled={twoFactorEnabled}
       />
     </>
   );
@@ -60,12 +66,14 @@ function GenerateKeysSession({
   products,
   role,
   availableCredits,
+  twoFactorEnabled,
 }: {
   open: boolean;
   onClose: () => void;
   products: ProductOption[];
   role: "owner" | "admin" | "reseller";
   availableCredits: number | null;
+  twoFactorEnabled: boolean;
 }) {
   const [state, formAction] = useActionState(generateKeysAction, initial);
   const [copied, setCopied] = useState(false);
@@ -81,6 +89,8 @@ function GenerateKeysSession({
   const pricePerKey = selected?.keyPriceCredits ?? (products.length === 0 ? 1 : 0);
   const estimatedCost = pricePerKey * chargeCount;
   const needsCredits = role !== "owner";
+  const needsTwoFactor = requiresTwoFactorForKeyBatch(chargeCount);
+  const twoFactorBlocked = needsTwoFactor && !twoFactorEnabled;
   const keys = state.ok ? (state.keys ?? []) : [];
 
   useEffect(() => {
@@ -254,11 +264,20 @@ function GenerateKeysSession({
             </p>
           </div>
 
+          {twoFactorBlocked ? (
+            <p className="rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-xs text-warning">
+              Generating {TWO_FACTOR_LARGE_BATCH_THRESHOLD}+ keys requires two-factor authentication.{" "}
+              <Link href="/admin/profile" className="underline">
+                Set up 2FA in Profile
+              </Link>{" "}
+              first.
+            </p>
+          ) : null}
           <div className="flex justify-end gap-2 border-t border-line-soft pt-4">
             <Button variant="secondary" onClick={onClose}>
               Cancel
             </Button>
-            <SubmitButton pendingText="Generating…">
+            <SubmitButton pendingText="Generating…" disabled={twoFactorBlocked}>
               <Sparkles className="size-4" />
               Generate
             </SubmitButton>

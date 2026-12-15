@@ -31,12 +31,7 @@ export function ProfileForm({ name, email }: { name: string; email: string }) {
         <Input name="name" defaultValue={name} minLength={2} maxLength={80} required />
       </Field>
       <Field label="Email" hint="Email changes are not available from this panel.">
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-line bg-ink-2/70 px-3 py-2 text-sm text-fg/80">
-          <span className="break-all">{email}</span>
-          <span className="shrink-0 rounded border border-line px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted">
-            Read-only
-          </span>
-        </div>
+        <Input value={email} readOnly aria-readonly="true" />
       </Field>
       <div className="flex justify-end">
         <Button type="submit" disabled={pending}>

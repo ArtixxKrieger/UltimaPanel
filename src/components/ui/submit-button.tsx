@@ -10,16 +10,18 @@ export function SubmitButton({
   className,
   variant,
   size,
+  disabled,
 }: {
   children: React.ReactNode;
   pendingText?: string;
   className?: string;
   variant?: "primary" | "secondary" | "danger" | "ghost" | "outline";
   size?: "sm" | "md" | "lg";
+  disabled?: boolean;
 }) {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" disabled={pending} className={className} variant={variant} size={size}>
+    <Button type="submit" disabled={pending || disabled} className={className} variant={variant} size={size}>
       {pending ? <Loader2 className="size-4 animate-spin" /> : null}
       {pending ? (pendingText ?? "Working…") : children}
     </Button>

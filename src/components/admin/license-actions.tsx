@@ -10,7 +10,7 @@ import {
   licenseDevicesAction,
   type LicenseDeviceRecord,
   type LicenseIntent,
-} from "@/actions/admin";
+} from "@/actions/license-actions";
 import { CopyButton } from "@/components/copy-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

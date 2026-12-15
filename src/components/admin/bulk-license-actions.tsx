@@ -1,15 +1,20 @@
 "use client";
 
 import { CalendarPlus, RotateCcw, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { bulkLicenseCommand } from "@/actions/admin";
+import { bulkLicenseCommand } from "@/actions/license-actions";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { maxDurationValue } from "@/lib/duration";
+import { durationToMinutes, maxDurationValue } from "@/lib/duration";
+import {
+  requiresTwoFactorForBulkAction,
+  TWO_FACTOR_EXTENSION_LIMIT_MINUTES,
+} from "@/lib/two-factor-policy";
 
-export function BulkLicenseActions() {
+export function BulkLicenseActions({ twoFactorEnabled }: { twoFactorEnabled: boolean }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [amount, setAmount] = useState("30");
@@ -17,6 +22,10 @@ export function BulkLicenseActions() {
   const [intent, setIntent] = useState<"reset_hwid" | "extend" | "delete" | null>(null);
   const numericAmount = Number(amount);
   const validDuration = Number.isInteger(numericAmount) && numericAmount >= 1 && numericAmount <= maxDurationValue(unit);
+  const extensionNeedsTwoFactor =
+    validDuration && requiresTwoFactorForBulkAction("extend", durationToMinutes(numericAmount, unit));
+  const extendBlocked = extensionNeedsTwoFactor && !twoFactorEnabled;
+  const bulkBlocked = !twoFactorEnabled;
 
   function run() {
     if (!intent) return;
@@ -59,20 +68,35 @@ export function BulkLicenseActions() {
           variant="secondary"
           size="sm"
           onClick={() => setIntent("extend")}
-          disabled={pending || !validDuration}
+          disabled={pending || !validDuration || extendBlocked}
         >
           <CalendarPlus className="size-3.5" />
           Extend all
         </Button>
-        <Button variant="secondary" size="sm" onClick={() => setIntent("reset_hwid")} disabled={pending}>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => setIntent("reset_hwid")}
+          disabled={pending || bulkBlocked}
+        >
           <RotateCcw className="size-3.5" />
           Reset all devices
         </Button>
-        <Button variant="danger" size="sm" onClick={() => setIntent("delete")} disabled={pending}>
+        <Button variant="danger" size="sm" onClick={() => setIntent("delete")} disabled={pending || bulkBlocked}>
           <Trash2 className="size-3.5" />
           Delete all keys
         </Button>
       </div>
+      {!twoFactorEnabled ? (
+        <p className="mt-2 text-[11px] leading-relaxed text-warning">
+          Delete all keys, reset all devices, and extending all keys beyond {TWO_FACTOR_EXTENSION_LIMIT_MINUTES / 1440} days
+          require two-factor authentication.{" "}
+          <Link href="/admin/profile" className="underline">
+            Set up 2FA in Profile
+          </Link>
+          .
+        </p>
+      ) : null}
       <ConfirmDialog
         open={intent !== null}
         onClose={() => setIntent(null)}

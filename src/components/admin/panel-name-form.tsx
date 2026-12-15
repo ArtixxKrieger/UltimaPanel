@@ -2,7 +2,8 @@
 
 import { useActionState, useEffect } from "react";
 import { toast } from "sonner";
-import { savePanelNameAction, type ActionResult } from "@/actions/admin";
+import type { ActionResult } from "@/lib/action-shared";
+import { savePanelNameAction } from "@/actions/settings-actions";
 import { Input } from "@/components/ui/input";
 import { SubmitButton } from "@/components/ui/submit-button";
 

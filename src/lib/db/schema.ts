@@ -24,6 +24,8 @@ export const blacklistType = pgEnum("blacklist_type", ["ip", "hwid"]);
 export const applicationStatus = pgEnum("application_status", ["online", "maintenance", "offline"]);
 export type BlacklistType = (typeof blacklistType.enumValues)[number];
 
+// Workspaces and panel accounts
+
 export const workspaces = pgTable(
   "workspaces",
   {
@@ -35,6 +37,8 @@ export const workspaces = pgTable(
   },
   (t) => [uniqueIndex("workspaces_default_idx").on(t.isDefault).where(sql`${t.isDefault} = true`)],
 );
+
+// Application configuration and per-application pricing
 
 export const products = pgTable("products", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -103,6 +107,8 @@ export const resellers = pgTable("resellers", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// Licenses and per-key activation history
+
 export const licenses = pgTable(
   "licenses",
   {
@@ -164,6 +170,8 @@ export const activations = pgTable(
   ],
 );
 
+// Credit ledgers
+
 export const adminTransactions = pgTable(
   "admin_transactions",
   {
@@ -201,6 +209,8 @@ export const resellerTransactions = pgTable(
   },
   (t) => [index("reseller_tx_reseller_idx").on(t.resellerId)],
 );
+
+// Audit, settings, rate limits, and panel auth state
 
 export const auditLogs = pgTable(
   "audit_logs",
@@ -241,12 +251,16 @@ export const rateLimits = pgTable(
   (t) => [primaryKey({ columns: [t.bucket, t.windowStart] }), index("rate_limits_window_idx").on(t.windowStart)],
 );
 
+// One active panel session per user, plus its 2FA verification state
+
 export const panelSessions = pgTable("panel_sessions", {
   userId: text("user_id").primaryKey(),
   sessionId: text("session_id").notNull(),
   twoFactorVerifiedAt: timestamp("two_factor_verified_at", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// Encrypted TOTP secrets for panel-level two-factor authentication
 
 export const panelTwoFactor = pgTable("panel_two_factor", {
   userId: text("user_id").primaryKey(),
@@ -298,10 +312,18 @@ export const activationsRelations = relations(activations, ({ one }) => ({
   license: one(licenses, { fields: [activations.licenseId], references: [licenses.id] }),
 }));
 
+export type Workspace = typeof workspaces.$inferSelect;
 export type Product = typeof products.$inferSelect;
-export type License = typeof licenses.$inferSelect;
+export type Admin = typeof admins.$inferSelect;
 export type Reseller = typeof resellers.$inferSelect;
+export type License = typeof licenses.$inferSelect;
+export type Activation = typeof activations.$inferSelect;
 export type AuditLog = typeof auditLogs.$inferSelect;
+export type AdminTransaction = typeof adminTransactions.$inferSelect;
+export type ResellerTransaction = typeof resellerTransactions.$inferSelect;
+export type BlacklistEntry = typeof blacklistEntries.$inferSelect;
+export type PanelSession = typeof panelSessions.$inferSelect;
+export type PanelTwoFactor = typeof panelTwoFactor.$inferSelect;
 export type LicenseStatus = (typeof licenseStatus.enumValues)[number];
 
 export const DEFAULT_WORKSPACE_ID = "00000000-0000-0000-0000-000000000001";
