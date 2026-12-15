@@ -129,7 +129,7 @@ export default async function AdminOverviewPage() {
         }
       />
 
-      <div className={`grid grid-cols-2 gap-3 ${role === "admin" ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
+      <div className={`grid grid-cols-2 gap-2.5 sm:gap-3 ${role === "admin" ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
         <StatCard
           label="Active keys"
           value={formatNumber(licenseStats?.active ?? 0)}
@@ -168,8 +168,8 @@ export default async function AdminOverviewPage() {
 
       {!hasData ? (
         <Card className="overflow-hidden">
-          <div className="grid gap-6 p-6 md:grid-cols-[1.2fr_1fr] md:p-8">
-            <div>
+          <div className="grid min-w-0 gap-4 p-4 sm:gap-6 sm:p-6 md:grid-cols-[1.2fr_1fr] md:p-8">
+            <div className="min-w-0">
               <p className="text-[11px] font-medium uppercase tracking-widest text-accent">First run</p>
               <h2 className="mt-2 text-lg font-semibold tracking-tight text-fg">Ship your first key in 60 seconds</h2>
               <ol className="mt-4 space-y-3 text-[13px] text-muted">
@@ -195,9 +195,9 @@ export default async function AdminOverviewPage() {
                 </Link>
               </div>
             </div>
-            <div className="rounded-xl border border-line-soft bg-ink-2 p-4">
+            <div className="min-w-0 rounded-xl border border-line-soft bg-ink-2 p-3 sm:p-4">
               <p className="text-[11px] uppercase tracking-wider text-muted">Example request · not executed</p>
-              <pre className="mono mt-2 overflow-x-auto text-[11px] leading-relaxed text-fg/80">
+              <pre className="mono mt-2 max-w-full whitespace-pre-wrap break-all text-[10px] leading-relaxed text-fg/80 sm:text-[11px]">
 {`POST /api/v1/projects/${workspace.publicId}/validate
 content-type: application/json
 
@@ -225,38 +225,58 @@ content-type: application/json
               View all
             </Link>
           </CardHeader>
-          <Table>
-            <THead>
-              <TR>
-                <TH>Key</TH>
-                <TH>Product</TH>
-                <TH>Status</TH>
-                <TH>Created</TH>
-              </TR>
-            </THead>
-            <TBody>
-              {recentLicenses.length === 0 ? (
+          <div className="hidden md:block">
+            <Table>
+              <THead>
                 <TR>
-                  <TD colSpan={4} className="py-8 text-center text-xs text-muted">
-                    No keys yet.
-                  </TD>
+                  <TH>Key</TH>
+                  <TH>Product</TH>
+                  <TH>Status</TH>
+                  <TH>Created</TH>
                 </TR>
-              ) : (
-                recentLicenses.map((license) => (
-                  <TR key={license.id}>
-                    <TD className="mono text-[12px]">{license.keyPreview}</TD>
-                    <TD className="text-xs text-muted">{license.product?.name ?? "—"}</TD>
-                    <TD>
-                      <Badge tone={statusTone(license.status)} className="capitalize">
-                        {license.status}
-                      </Badge>
+              </THead>
+              <TBody>
+                {recentLicenses.length === 0 ? (
+                  <TR>
+                    <TD colSpan={4} className="py-8 text-center text-xs text-muted">
+                      No keys yet.
                     </TD>
-                    <TD className="text-xs text-muted">{timeAgo(license.createdAt)}</TD>
                   </TR>
-                ))
-              )}
-            </TBody>
-          </Table>
+                ) : (
+                  recentLicenses.map((license) => (
+                    <TR key={license.id}>
+                      <TD className="mono text-[12px]">{license.keyPreview}</TD>
+                      <TD className="text-xs text-muted">{license.product?.name ?? "—"}</TD>
+                      <TD>
+                        <Badge tone={statusTone(license.status)} className="capitalize">
+                          {license.status}
+                        </Badge>
+                      </TD>
+                      <TD className="text-xs text-muted">{timeAgo(license.createdAt)}</TD>
+                    </TR>
+                  ))
+                )}
+              </TBody>
+            </Table>
+          </div>
+          <div className="space-y-2 p-3 md:hidden">
+            {recentLicenses.length === 0 ? (
+              <p className="py-4 text-center text-xs text-muted">No keys yet.</p>
+            ) : recentLicenses.map((license) => (
+              <div key={license.id} className="rounded-lg border border-line-soft bg-ink-2 p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="mono min-w-0 break-all text-[11px] text-fg">{license.keyPreview}</span>
+                  <Badge tone={statusTone(license.status)} className="shrink-0 capitalize">
+                    {license.status}
+                  </Badge>
+                </div>
+                <div className="mt-2 flex items-center justify-between gap-3 text-[11px] text-muted">
+                  <span className="truncate">{license.product?.name ?? "—"}</span>
+                  <span className="shrink-0">{timeAgo(license.createdAt)}</span>
+                </div>
+              </div>
+            ))}
+          </div>
         </Card>
 
         <div className="space-y-4">
@@ -403,19 +423,35 @@ async function ResellerOverview({
           </div>
           <Link href="/admin/licenses" className="text-xs text-muted hover:text-fg">Manage keys</Link>
         </CardHeader>
-        <Table>
-          <THead><TR><TH>Key</TH><TH>Product</TH><TH>Status</TH><TH>Created</TH></TR></THead>
-          <TBody>
-            {recent.length ? recent.map((license) => (
-              <TR key={license.id}>
-                <TD className="mono text-[12px]">{license.keyPreview}</TD>
-                <TD className="text-xs text-muted">{license.product?.name ?? "—"}</TD>
-                <TD><Badge tone={statusTone(license.status)} className="capitalize">{license.status}</Badge></TD>
-                <TD className="text-xs text-muted">{timeAgo(license.createdAt)}</TD>
-              </TR>
-            )) : <TR><TD colSpan={4} className="py-8 text-center text-xs text-muted">No keys issued yet.</TD></TR>}
-          </TBody>
-        </Table>
+        <div className="hidden md:block">
+          <Table>
+            <THead><TR><TH>Key</TH><TH>Product</TH><TH>Status</TH><TH>Created</TH></TR></THead>
+            <TBody>
+              {recent.length ? recent.map((license) => (
+                <TR key={license.id}>
+                  <TD className="mono text-[12px]">{license.keyPreview}</TD>
+                  <TD className="text-xs text-muted">{license.product?.name ?? "—"}</TD>
+                  <TD><Badge tone={statusTone(license.status)} className="capitalize">{license.status}</Badge></TD>
+                  <TD className="text-xs text-muted">{timeAgo(license.createdAt)}</TD>
+                </TR>
+              )) : <TR><TD colSpan={4} className="py-8 text-center text-xs text-muted">No keys issued yet.</TD></TR>}
+            </TBody>
+          </Table>
+        </div>
+        <div className="space-y-2 p-3 md:hidden">
+          {recent.length ? recent.map((license) => (
+            <div key={license.id} className="rounded-lg border border-line-soft bg-ink-2 p-3">
+              <div className="flex items-start justify-between gap-2">
+                <span className="mono min-w-0 break-all text-[11px] text-fg">{license.keyPreview}</span>
+                <Badge tone={statusTone(license.status)} className="shrink-0 capitalize">{license.status}</Badge>
+              </div>
+              <div className="mt-2 flex items-center justify-between gap-3 text-[11px] text-muted">
+                <span className="truncate">{license.product?.name ?? "—"}</span>
+                <span className="shrink-0">{timeAgo(license.createdAt)}</span>
+              </div>
+            </div>
+          )) : <p className="py-4 text-center text-xs text-muted">No keys issued yet.</p>}
+        </div>
       </Card>
     </div>
   );

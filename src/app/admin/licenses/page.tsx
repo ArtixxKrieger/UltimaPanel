@@ -130,7 +130,7 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
         title={role === "reseller" ? "My keys" : "Licenses"}
         description={`${formatNumber(total)} key${total === 1 ? " matches" : "s match"} the current filters.`}
         actions={
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="flex w-full flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
             {role === "owner" ? <BulkLicenseActions twoFactorEnabled={twoFactorEnabled} /> : null}
             <GenerateKeysDialog
               products={productOptions.filter((product) => product.active)}
@@ -171,7 +171,7 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
           </Select>
           <button
             type="submit"
-            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-line bg-panel-2 px-3 text-xs font-medium text-fg transition-colors hover:border-[#3a4048]"
+            className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-line bg-panel-2 px-3 text-xs font-medium text-fg transition-colors hover:border-[#3a4048] sm:h-9 sm:w-auto"
           >
             <Filter className="size-3.5" />
             Filter
@@ -179,7 +179,7 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
           {q || status !== "all" || productId !== "all" ? (
             <Link
               href="/admin/licenses"
-              className="inline-flex h-9 items-center justify-center gap-1 rounded-lg px-2 text-xs text-muted hover:text-fg"
+              className="inline-flex h-10 w-full items-center justify-center gap-1 rounded-lg px-2 text-xs text-muted hover:text-fg sm:h-9 sm:w-auto"
             >
               <X className="size-3.5" />
               Clear
@@ -199,6 +199,8 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
             }
           />
         ) : (
+          <>
+          <div className="hidden md:block">
           <Table>
             <THead>
               <TR>
@@ -275,11 +277,81 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
               })}
             </TBody>
           </Table>
+          </div>
+          <div className="space-y-2 p-3 md:hidden">
+            {rows.map((license) => {
+              const expired =
+                license.status === "active" && license.expiresAt !== null && license.expiresAt <= now;
+              const deviceStats = deviceStatsByLicense.get(license.id);
+              const activeDevices = deviceStats?.activeDevices ?? 0;
+              return (
+                <div key={license.id} className="rounded-lg border border-line-soft bg-ink-2 p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="mono block break-all text-[11px] text-fg">{license.keyPreview}</span>
+                      {license.note ? (
+                        <p className="mt-0.5 truncate text-[10px] text-muted">{license.note}</p>
+                      ) : null}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <Badge tone={statusTone(license.status)} className="capitalize">
+                        {license.status}
+                      </Badge>
+                      {expired ? <Badge tone="warning">expired</Badge> : null}
+                      <LicenseActions
+                        licenseId={license.id}
+                        preview={license.keyPreview}
+                        status={license.status}
+                        durationDays={license.durationDays}
+                        role={role}
+                        deviceLimit={license.deviceLimit}
+                        activeDevices={activeDevices}
+                        canManageDuration={role === "owner" || (license.product !== null && license.product.priceCredits === 0)}
+                      />
+                    </div>
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
+                    <div className="min-w-0">
+                      <p className="text-muted">Application</p>
+                      <p className="truncate text-fg">{license.product?.name ?? "—"}</p>
+                    </div>
+                    <div>
+                      <p className="text-muted">Plan</p>
+                      <p className="text-fg">{license.durationDays === 0 ? "Lifetime" : `${license.durationDays}d`}</p>
+                    </div>
+                    <div>
+                      <p className="text-muted">Expires</p>
+                      <p className="text-fg">
+                        {license.expiresAt
+                          ? formatDay(license.expiresAt)
+                          : license.durationDays === 0
+                            ? "Never"
+                            : "On activation"}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-muted">Devices</p>
+                      <p className="mono text-fg">{activeDevices} / {license.deviceLimit}</p>
+                    </div>
+                    <div className="col-span-2 min-w-0">
+                      <p className="text-muted">Owner</p>
+                      <p className="break-all text-fg">{license.ownerEmail ?? "—"}</p>
+                    </div>
+                    <div className="col-span-2 flex items-center justify-between gap-2">
+                      <span className="text-muted">Last check</span>
+                      <span className="text-muted">{timeAgo(license.lastValidatedAt)}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          </>
         )}
       </Card>
 
       {pages > 1 ? (
-        <div className="flex items-center justify-between text-xs text-muted">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
           <span>
             Page {page} of {pages}
           </span>

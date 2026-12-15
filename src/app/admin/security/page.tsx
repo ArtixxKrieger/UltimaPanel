@@ -108,7 +108,7 @@ export default async function SecurityPage({
         <CardContent>
           <BlacklistManager entries={entryViews} />
           {entryPages > 1 ? (
-            <div className="mt-4 flex items-center justify-between text-xs text-muted">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
               <span>
                 Page {page} of {entryPages} · {entryTotal} entries
               </span>
@@ -148,6 +148,8 @@ export default async function SecurityPage({
               No security events recorded yet.
             </div>
           ) : (
+            <>
+            <div className="hidden md:block">
             <Table className="min-w-[700px]">
               <THead>
                 <TR>
@@ -176,6 +178,39 @@ export default async function SecurityPage({
                 ))}
               </TBody>
             </Table>
+            </div>
+            <div className="space-y-2 md:hidden">
+              {recentEvents.map((event) => (
+                <div key={event.id} className="rounded-lg border border-line-soft bg-ink-2 p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <Badge tone={event.action.includes(".blocked_") ? "danger" : "neutral"} className="min-w-0 break-all">
+                      {event.action}
+                    </Badge>
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
+                    <div className="col-span-2">
+                      <p className="text-muted">Time</p>
+                      <p className="text-fg">{formatDate(event.createdAt)}</p>
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-muted">Actor</p>
+                      <p className="break-all text-fg">{event.actorLabel}</p>
+                    </div>
+                    <div>
+                      <p className="text-muted">IP</p>
+                      <p className="mono break-all text-fg">{event.ip ?? "—"}</p>
+                    </div>
+                    <div className="col-span-2 min-w-0">
+                      <p className="text-muted">Device HWID</p>
+                      <p className="mono break-all text-fg">
+                        {typeof event.metadata?.hwid === "string" ? event.metadata.hwid : "—"}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            </>
           )}
         </CardContent>
       </Card>

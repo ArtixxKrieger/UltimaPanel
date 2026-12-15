@@ -99,23 +99,32 @@ export function BlacklistManager({ entries }: { entries: BlacklistEntryView[] })
         {entries.length === 0 ? (
           <EmptyState title="Blacklist is empty" description="Blocked IP addresses and device identifiers will appear here." />
         ) : (
-          <Table className="min-w-[760px]">
-            <THead>
-              <TR>
-                <TH>Type</TH>
-                <TH>Target</TH>
-                <TH>Reason</TH>
-                <TH>Added by</TH>
-                <TH>Expires</TH>
-                <TH className="text-right">Action</TH>
-              </TR>
-            </THead>
-            <TBody>
-              {entries.map((entry) => (
-                <BlacklistRow key={entry.id} entry={entry} />
-              ))}
-            </TBody>
-          </Table>
+          <>
+          <div className="hidden md:block">
+            <Table className="min-w-[760px]">
+              <THead>
+                <TR>
+                  <TH>Type</TH>
+                  <TH>Target</TH>
+                  <TH>Reason</TH>
+                  <TH>Added by</TH>
+                  <TH>Expires</TH>
+                  <TH className="text-right">Action</TH>
+                </TR>
+              </THead>
+              <TBody>
+                {entries.map((entry) => (
+                  <BlacklistRow key={entry.id} entry={entry} />
+                ))}
+              </TBody>
+            </Table>
+          </div>
+          <div className="space-y-2 md:hidden">
+            {entries.map((entry) => (
+              <BlacklistMobileCard key={entry.id} entry={entry} />
+            ))}
+          </div>
+          </>
         )}
       </div>
     </div>
@@ -164,5 +173,52 @@ function BlacklistRow({ entry }: { entry: BlacklistEntryView }) {
         </div>
       </TD>
     </TR>
+  );
+}
+
+
+function BlacklistMobileCard({ entry }: { entry: BlacklistEntryView }) {
+  const [pending, startTransition] = useTransition();
+  const router = useRouter();
+
+  function unblock() {
+    startTransition(async () => {
+      const result = await removeBlacklistEntryAction(entry.id);
+      if (result.ok) {
+        toast.success(result.message);
+        router.refresh();
+      } else {
+        toast.error(result.message ?? "Could not remove the block.");
+      }
+    });
+  }
+
+  return (
+    <div className="rounded-lg border border-line-soft bg-ink-2 p-3">
+      <div className="flex items-start justify-between gap-2">
+        <Badge tone={entry.type === "ip" ? "info" : "neutral"}>{entry.type === "ip" ? "IP address" : "Device HWID"}</Badge>
+        <Button variant="secondary" size="sm" onClick={unblock} disabled={pending} className="shrink-0">
+          {pending ? <Loader2 className="size-3.5 animate-spin" /> : <ShieldOff className="size-3.5" />}
+          Unblock
+        </Button>
+      </div>
+      <code className="mono mt-2 block break-all text-[11px] text-fg">{entry.targetValue}</code>
+      <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
+        <div className="col-span-2">
+          <p className="text-muted">Reason</p>
+          <p className="break-all text-fg">{entry.reason}</p>
+        </div>
+        <div className="min-w-0">
+          <p className="text-muted">Added by</p>
+          <p className="break-all text-fg">{entry.createdBy}</p>
+        </div>
+        <div>
+          <p className="text-muted">Expires</p>
+          <p className="text-fg">
+            {entry.expired ? `Expired · ${entry.expiresAtLabel}` : entry.expiresAtLabel ?? "Permanent"}
+          </p>
+        </div>
+      </div>
+    </div>
   );
 }

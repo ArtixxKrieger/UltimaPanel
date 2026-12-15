@@ -173,7 +173,7 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
             <p className="text-xs font-medium text-fg">License defaults</p>
             <p className="mt-1 text-[11px] text-muted">These apply to keys generated for this application.</p>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Default duration (days)" hint="0 = lifetime.">
               <Input name="defaultDurationDays" type="number" min={0} max={36500} defaultValue={product?.defaultDurationDays ?? 30} required />
             </Field>

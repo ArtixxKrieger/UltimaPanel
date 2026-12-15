@@ -2,14 +2,14 @@ import type { InputHTMLAttributes, LabelHTMLAttributes, SelectHTMLAttributes, Te
 import { cn } from "@/lib/utils";
 
 export const fieldClass =
-  "w-full rounded-lg border border-line bg-ink-2 px-3 py-2 text-sm text-fg placeholder:text-muted/60 transition-colors focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-60";
+  "w-full min-w-0 rounded-lg border border-line bg-ink-2 px-3 py-2.5 text-base text-fg placeholder:text-muted/60 transition-colors focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-60 sm:py-2 sm:text-sm";
 
 export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
   return <input className={cn(fieldClass, className)} {...props} />;
 }
 
 export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea className={cn(fieldClass, "min-h-20 resize-y", className)} {...props} />;
+  return <textarea className={cn(fieldClass, "min-h-24 resize-y sm:min-h-20", className)} {...props} />;
 }
 
 export function Select({ className, children, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {

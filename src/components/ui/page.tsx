@@ -13,12 +13,12 @@ export function PageHeader({
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between", className)}>
+    <div className={cn("flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between", className)}>
       <div>
-        <h1 className="text-xl font-semibold tracking-tight text-fg">{title}</h1>
-        {description ? <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-muted">{description}</p> : null}
+        <h1 className="text-lg font-semibold tracking-tight text-fg sm:text-xl">{title}</h1>
+        {description ? <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted sm:text-[13px]">{description}</p> : null}
       </div>
-      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+      {actions ? <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">{actions}</div> : null}
     </div>
   );
 }
@@ -37,15 +37,15 @@ export function StatCard({
   accent?: boolean;
 }) {
   return (
-    <div className="rounded-xl border border-line-soft bg-panel/70 p-4">
+    <div className="min-w-0 rounded-xl border border-line-soft bg-panel/70 p-3 sm:p-4">
       <div className="flex items-center justify-between">
-        <span className="text-[11px] font-medium uppercase tracking-wider text-muted">{label}</span>
+        <span className="truncate text-[10px] font-medium uppercase tracking-wider text-muted sm:text-[11px]">{label}</span>
         <span className={cn("text-muted/70", accent && "text-accent")}>{icon}</span>
       </div>
-      <div className={cn("mono mt-2 text-2xl font-semibold tracking-tight", accent ? "text-accent" : "text-fg")}>
+      <div className={cn("mono mt-2 truncate text-xl font-semibold tracking-tight sm:text-2xl", accent ? "text-accent" : "text-fg")}>
         {value}
       </div>
-      {sub ? <p className="mt-1 text-[11px] text-muted">{sub}</p> : null}
+      {sub ? <p className="mt-1 text-[10px] leading-snug text-muted sm:text-[11px]">{sub}</p> : null}
     </div>
   );
 }

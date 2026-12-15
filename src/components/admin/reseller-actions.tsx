@@ -162,7 +162,7 @@ export function ResellerRowActions({
           {canManageCredits ? (
             <form action={formAction} className="space-y-3">
               <input type="hidden" name="resellerId" value={id} />
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Adjust credits" hint="Negative removes credits.">
                   <Input name="amount" type="number" defaultValue={50} required />
                 </Field>

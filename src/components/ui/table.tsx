@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 
 export function Table({ className, ...props }: HTMLAttributes<HTMLTableElement>) {
   return (
-    <div className="w-full overflow-x-auto">
+    <div className="max-w-full overflow-x-auto overscroll-x-contain [-webkit-overflow-scrolling:touch]">
       <table className={cn("w-full border-collapse text-left text-sm", className)} {...props} />
     </div>
   );
@@ -24,12 +24,12 @@ export function TR({ className, ...props }: HTMLAttributes<HTMLTableRowElement>)
 export function TH({ className, ...props }: ThHTMLAttributes<HTMLTableCellElement>) {
   return (
     <th
-      className={cn("whitespace-nowrap px-4 py-2.5 text-[11px] font-medium uppercase tracking-wider text-muted", className)}
+      className={cn("whitespace-nowrap px-3 py-2.5 text-[11px] font-medium uppercase tracking-wider text-muted sm:px-4", className)}
       {...props}
     />
   );
 }
 
 export function TD({ className, ...props }: TdHTMLAttributes<HTMLTableCellElement>) {
-  return <td className={cn("whitespace-nowrap px-4 py-3 text-[13px] text-fg/90", className)} {...props} />;
+  return <td className={cn("whitespace-nowrap px-3 py-2.5 text-[12px] text-fg/90 sm:px-4 sm:py-3 sm:text-[13px]", className)} {...props} />;
 }

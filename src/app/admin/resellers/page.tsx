@@ -88,6 +88,8 @@ export default async function ResellersPage({
             description="Create a reseller account and share the sign-in link with the invited email."
           />
         ) : (
+          <>
+          <div className="hidden md:block">
           <Table>
             <THead>
               <TR>
@@ -125,11 +127,47 @@ export default async function ResellersPage({
               ))}
             </TBody>
           </Table>
+          </div>
+          <div className="space-y-2 p-3 md:hidden">
+            {rows.map((row) => (
+              <div key={row.id} className="rounded-lg border border-line-soft bg-ink-2 p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[13px] text-fg">{row.name}</p>
+                    <p className="break-all text-[11px] text-muted">{row.email}</p>
+                  </div>
+                  <Badge tone={row.active ? "success" : "neutral"} dot className="shrink-0">
+                    {row.active ? "Active" : "Disabled"}
+                  </Badge>
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
+                  <div>
+                    <p className="text-muted">Credits</p>
+                    <p className="mono text-fg">{formatNumber(row.creditBalance)}</p>
+                  </div>
+                  <div>
+                    <p className="text-muted">Keys</p>
+                    <p className="mono text-fg">{formatNumber(row.licenseCount)}</p>
+                  </div>
+                </div>
+                <div className="mt-3 flex justify-end border-t border-line-soft pt-3">
+                  <ResellerRowActions
+                    id={row.id}
+                    name={row.name}
+                    active={row.active}
+                    credits={row.creditBalance}
+                    canManageCredits={canManageCredits}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+          </>
         )}
       </Card>
 
       {pages > 1 ? (
-        <div className="flex items-center justify-between text-xs text-muted">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
           <span>Page {page} of {pages}</span>
           <div className="flex gap-2">
             {page > 1 ? (

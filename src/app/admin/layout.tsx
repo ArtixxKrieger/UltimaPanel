@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { CSSProperties } from "react";
 import { AccentTheme } from "@/components/accent-theme";
+import { AdminMobileNav } from "@/components/admin-mobile-nav";
 import { AdminNav } from "@/components/admin-nav";
 import { ClaimAdmin } from "@/components/claim-admin";
 import { Logo } from "@/components/logo";
@@ -91,11 +92,12 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
         </div>
       </aside>
 
-      <div className="lg:pl-60">
+      <div className="min-w-0 lg:pl-60">
         <header className="sticky top-0 z-30 border-b border-line-soft bg-ink/95">
-          <div className="flex h-14 items-center justify-between gap-4 px-4 lg:px-8">
-            <div className="flex items-center gap-3 lg:hidden">
-              <Link href="/admin">
+          <div className="flex h-14 min-w-0 items-center justify-between gap-3 px-3 sm:px-4 lg:gap-4 lg:px-8">
+            <div className="flex min-w-0 items-center gap-2 lg:hidden">
+              <AdminMobileNav role={role} panelName={appearance.panelName} email={user.email} />
+              <Link href="/admin" className="min-w-0">
                 <Logo name={appearance.panelName} />
               </Link>
             </div>
@@ -103,17 +105,14 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
               <span className="inline-flex size-1.5 rounded-full bg-accent" />
               Console
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               <PwaInstallButton />
               <SignOutButton />
             </div>
           </div>
-          <div className="border-t border-line-soft px-2 py-1.5 lg:hidden">
-            <AdminNav variant="bar" role={role} />
-          </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl px-4 py-6 lg:px-8 lg:py-8">{children}</main>
+        <main className="mx-auto w-full min-w-0 max-w-6xl px-3 py-4 pb-8 sm:px-4 sm:py-6 lg:px-8 lg:py-8">{children}</main>
       </div>
     </div>
   );

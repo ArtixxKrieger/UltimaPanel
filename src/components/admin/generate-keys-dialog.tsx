@@ -175,7 +175,7 @@ function GenerateKeysSession({
                 key={key.key}
                 className="flex items-center justify-between gap-2 border-b border-line-soft px-3 py-2 last:border-0"
               >
-                <code className="mono text-[12px] text-fg">{key.key}</code>
+                <code className="mono min-w-0 break-all text-[12px] text-fg">{key.key}</code>
                 <button
                   type="button"
                   className="text-[11px] text-muted hover:text-fg"
@@ -283,7 +283,7 @@ function GenerateKeysSession({
           </Field>
 
           <div className="rounded-lg border border-line-soft bg-ink-2 px-3 py-3 text-xs">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
               <span className="text-muted">Key price</span>
               <span className="mono text-fg">
                 {selected
@@ -291,14 +291,14 @@ function GenerateKeysSession({
                   : `${formatNumber(pricePerKey)} credits/key`}
               </span>
             </div>
-            <div className="mt-1.5 flex items-center justify-between gap-3">
+            <div className="mt-1.5 flex flex-wrap items-start justify-between gap-2">
               <span className="text-muted">Batch total</span>
               <span className="mono text-fg">
                 {formatNumber(pricePerKey)} × {chargeCount} = {formatNumber(estimatedCost)} credits
               </span>
             </div>
             {needsCredits ? (
-              <div className="mt-1.5 flex items-center justify-between gap-3">
+              <div className="mt-1.5 flex flex-wrap items-start justify-between gap-2">
                 <span className="text-muted">Your balance</span>
                 <span className="mono text-fg">{availableCredits ?? 0} credits</span>
               </div>

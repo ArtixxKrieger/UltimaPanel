@@ -138,7 +138,7 @@ export function SdkConsole({
       </div>
 
       <Card>
-        <div className="flex flex-col gap-3 border-b border-line-soft px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 border-b border-line-soft px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <div className="min-w-0">
             <p className="text-sm font-semibold tracking-tight text-fg">Generated endpoint</p>
             <p className="mono mt-1 break-all text-[11px] text-muted">
@@ -293,7 +293,7 @@ function CodePanel({
           </p>
         </div>
       ) : null}
-      <pre className="code-highlight max-h-[34rem] overflow-auto rounded-b-xl bg-ink-2 p-4 text-[11px] leading-relaxed text-fg/85">
+      <pre className="code-highlight max-h-[34rem] max-w-full overflow-auto rounded-b-xl bg-ink-2 p-3 text-[10px] leading-relaxed text-fg/85 sm:p-4 sm:text-[11px]">
         <code>{typeof highlighted === "string" ? highlighted : renderPrismStream(highlighted, "sdk")}</code>
       </pre>
       <div className="flex items-start gap-2 border-t border-line-soft px-5 py-3 text-[11px] leading-relaxed text-muted">
@@ -509,18 +509,18 @@ function ApiTester({
 
   return (
     <Card>
-      <div className="flex items-start justify-between gap-3 border-b border-line-soft px-5 py-4">
-        <div>
+      <div className="flex items-start justify-between gap-3 border-b border-line-soft px-4 py-4 sm:px-5">
+        <div className="min-w-0">
           <h2 className="text-sm font-semibold tracking-tight text-fg">Live API tester</h2>
           <p className="mt-0.5 text-xs text-muted">
             Tests {product.name} using {sdkType === "kuro" ? "Kuro legacy form fields" : "the JSON validation API"}.
           </p>
         </div>
-        <span className="rounded-md border border-warning/25 bg-warning/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-warning">
+        <span className="shrink-0 rounded-md border border-warning/25 bg-warning/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-warning">
           Can activate a key
         </span>
       </div>
-      <div className="grid gap-4 p-5 lg:grid-cols-[minmax(0,1fr)_minmax(280px,0.9fr)]">
+      <div className="grid gap-4 p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_minmax(280px,0.9fr)]">
         <div className="space-y-4">
           <label className="block text-xs font-medium text-muted" htmlFor="sdk-test-key">
             License key
@@ -557,7 +557,7 @@ function ApiTester({
               disposable test key.
             </span>
           </label>
-          <Button onClick={sendRequest} disabled={!key.trim() || !hwid.trim() || !confirmed || pending}>
+          <Button onClick={sendRequest} disabled={!key.trim() || !hwid.trim() || !confirmed || pending} className="w-full sm:w-auto">
             {pending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-3.5" />}
             {pending ? "Sending…" : "Send live request"}
           </Button>

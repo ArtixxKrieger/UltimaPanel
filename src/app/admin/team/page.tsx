@@ -71,6 +71,8 @@ export default async function TeamPage() {
         {visibleAdminRows.length === 0 ? (
           <EmptyState title="No team members" description="Claim owner access to start managing the panel." />
         ) : (
+          <>
+          <div className="hidden md:block">
           <Table>
             <THead>
               <TR>
@@ -107,6 +109,43 @@ export default async function TeamPage() {
               ))}
             </TBody>
           </Table>
+          </div>
+          <div className="space-y-2 p-3 md:hidden">
+            {visibleAdminRows.map((row) => (
+              <div key={row.id} className="rounded-lg border border-line-soft bg-ink-2 p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="min-w-0 break-all text-xs text-fg">{row.email}</p>
+                  <Badge tone={row.role === "owner" ? "success" : "neutral"} className="shrink-0">{row.role}</Badge>
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
+                  <div>
+                    <p className="text-muted">Credits</p>
+                    <div className="mt-0.5">
+                      {row.role === "owner"
+                        ? <Badge tone="neutral">Unlimited</Badge>
+                        : role === "owner"
+                          ? <AdminCreditsDialog id={row.id} email={row.email} balance={row.creditBalance} />
+                          : <span className="mono text-fg">{row.creditBalance}</span>}
+                    </div>
+                  </div>
+                  <div>
+                    <p className="text-muted">Added</p>
+                    <p className="text-fg">{formatDay(row.createdAt)}</p>
+                  </div>
+                  <div className="col-span-2 min-w-0">
+                    <p className="text-muted">Referred by</p>
+                    <p className="break-all text-fg">{row.referrerEmail ?? "—"}</p>
+                  </div>
+                </div>
+                {role === "owner" && row.role !== "owner" ? (
+                  <div className="mt-3 flex justify-end border-t border-line-soft pt-3">
+                    <RemovePanelUserButton id={row.id} kind="admin" label={row.email} />
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+          </>
         )}
       </Card>
 
@@ -120,6 +159,8 @@ export default async function TeamPage() {
         {resellerRows.length === 0 ? (
           <EmptyState title="No resellers yet" description="Add a reseller from the Resellers page." />
         ) : (
+          <>
+          <div className="hidden md:block">
           <Table>
             <THead>
               <TR>
@@ -149,6 +190,42 @@ export default async function TeamPage() {
               ))}
             </TBody>
           </Table>
+          </div>
+          <div className="space-y-2 p-3 md:hidden">
+            {resellerRows.map((row) => (
+              <div key={row.id} className="rounded-lg border border-line-soft bg-ink-2 p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs text-fg">{row.name}</p>
+                    <p className="break-all text-[11px] text-muted">{row.email}</p>
+                  </div>
+                  <Badge tone={row.active ? "success" : "neutral"} className="shrink-0">
+                    {row.active ? "Active" : "Disabled"}
+                  </Badge>
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
+                  <div>
+                    <p className="text-muted">Credits</p>
+                    <p className="mono text-fg">{row.creditBalance}</p>
+                  </div>
+                  <div>
+                    <p className="text-muted">Added</p>
+                    <p className="text-fg">{formatDay(row.createdAt)}</p>
+                  </div>
+                  <div className="col-span-2 min-w-0">
+                    <p className="text-muted">Referred by</p>
+                    <p className="break-all text-fg">{row.referrerEmail ?? "—"}</p>
+                  </div>
+                </div>
+                {row.active ? (
+                  <div className="mt-3 flex justify-end border-t border-line-soft pt-3">
+                    <RemovePanelUserButton id={row.id} kind="reseller" label={row.name} />
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+          </>
         )}
       </Card>
 

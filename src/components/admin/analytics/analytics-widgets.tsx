@@ -125,37 +125,68 @@ export function ApplicationTable({ applications }: { applications: ApplicationPe
         </div>
         <Boxes className="size-4 text-muted" />
       </CardHeader>
-      <Table>
-        <THead>
-          <TR>
-            <TH>Application</TH>
-            <TH>Keys</TH>
-            <TH>Active</TH>
-            <TH>Validations</TH>
-            <TH>Share</TH>
-          </TR>
-        </THead>
-        <TBody>
-          {applications.length === 0 ? (
-            <TR><TD colSpan={5} className="py-8 text-center text-xs text-muted">No applications with keys yet.</TD></TR>
-          ) : applications.map((app) => (
-            <TR key={app.id}>
-              <TD className="text-xs text-fg">{app.name}</TD>
-              <TD className="mono text-xs">{formatNumber(app.keys)}</TD>
-              <TD className="mono text-xs text-muted">{formatNumber(app.active)}</TD>
-              <TD className="mono text-xs text-muted">{formatNumber(app.validations)}</TD>
-              <TD className="w-32">
-                <div className="h-1.5 overflow-hidden rounded-full bg-ink-2">
-                  <div
-                    className="h-full rounded-full bg-accent/70"
-                    style={{ width: `${Math.max(4, (app.keys / max) * 100)}%` }}
-                  />
-                </div>
-              </TD>
+      <div className="hidden md:block">
+        <Table>
+          <THead>
+            <TR>
+              <TH>Application</TH>
+              <TH>Keys</TH>
+              <TH>Active</TH>
+              <TH>Validations</TH>
+              <TH>Share</TH>
             </TR>
-          ))}
-        </TBody>
-      </Table>
+          </THead>
+          <TBody>
+            {applications.length === 0 ? (
+              <TR><TD colSpan={5} className="py-8 text-center text-xs text-muted">No applications with keys yet.</TD></TR>
+            ) : applications.map((app) => (
+              <TR key={app.id}>
+                <TD className="text-xs text-fg">{app.name}</TD>
+                <TD className="mono text-xs">{formatNumber(app.keys)}</TD>
+                <TD className="mono text-xs text-muted">{formatNumber(app.active)}</TD>
+                <TD className="mono text-xs text-muted">{formatNumber(app.validations)}</TD>
+                <TD className="w-32">
+                  <div className="h-1.5 overflow-hidden rounded-full bg-ink-2">
+                    <div
+                      className="h-full rounded-full bg-accent/70"
+                      style={{ width: `${Math.max(4, (app.keys / max) * 100)}%` }}
+                    />
+                  </div>
+                </TD>
+              </TR>
+            ))}
+          </TBody>
+        </Table>
+      </div>
+      <div className="space-y-2 p-3 md:hidden">
+        {applications.length === 0 ? (
+          <p className="py-4 text-center text-xs text-muted">No applications with keys yet.</p>
+        ) : applications.map((app) => (
+          <div key={app.id} className="rounded-lg border border-line-soft bg-ink-2 p-3">
+            <p className="truncate text-xs font-medium text-fg">{app.name}</p>
+            <div className="mt-2 grid grid-cols-3 gap-2 text-[11px]">
+              <div>
+                <p className="text-muted">Keys</p>
+                <p className="mono text-fg">{formatNumber(app.keys)}</p>
+              </div>
+              <div>
+                <p className="text-muted">Active</p>
+                <p className="mono text-fg">{formatNumber(app.active)}</p>
+              </div>
+              <div>
+                <p className="text-muted">Validations</p>
+                <p className="mono text-fg">{formatNumber(app.validations)}</p>
+              </div>
+            </div>
+            <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-panel">
+              <div
+                className="h-full rounded-full bg-accent/70"
+                style={{ width: `${Math.max(4, (app.keys / max) * 100)}%` }}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
     </Card>
   );
 }

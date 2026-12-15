@@ -38,7 +38,7 @@ export default function AuthLayout({ children }: LayoutProps<"/auth">) {
         <p className="text-[11px] text-muted">© {new Date().getFullYear()} Ultima Panel</p>
       </div>
 
-      <div className="flex flex-col items-center justify-center px-6 py-12">
+      <div className="flex min-w-0 flex-col items-center justify-center px-4 py-8 sm:px-6 sm:py-12">
         <div className="mb-8 lg:hidden">
           <Link href="/">
             <Logo />

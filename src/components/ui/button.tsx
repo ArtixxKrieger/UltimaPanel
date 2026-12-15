@@ -14,10 +14,10 @@ export const buttonVariants = cva(
         outline: "border border-line text-fg hover:bg-panel-2",
       },
       size: {
-        sm: "h-8 px-3 text-xs",
-        md: "h-9.5 px-4 text-sm",
+        sm: "h-9 px-3 text-xs sm:h-8",
+        md: "h-10 px-4 text-sm sm:h-9.5",
         lg: "h-11 px-5 text-sm",
-        icon: "h-9 w-9",
+        icon: "h-10 w-10 sm:h-9 sm:w-9",
       },
     },
     defaultVariants: { variant: "primary", size: "md" },

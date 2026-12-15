@@ -241,33 +241,64 @@ export async function OwnerAnalytics({ workspaceId }: { workspaceId: string }) {
             </div>
             <Users className="size-4 text-muted" />
           </CardHeader>
-          <Table>
-            <THead>
-              <TR>
-                <TH>Account</TH>
-                <TH>Role</TH>
-                <TH>Keys</TH>
-                <TH>Active</TH>
-                <TH>Credits</TH>
-              </TR>
-            </THead>
-            <TBody>
-              {issuerRows.length === 0 ? (
-                <TR><TD colSpan={5} className="py-8 text-center text-xs text-muted">No keys generated yet.</TD></TR>
-              ) : issuerRows.map((row) => {
-                const role = issuerRole.get(row.createdBy.toLowerCase()) ?? "unknown";
-                return (
-                  <TR key={row.createdBy}>
-                    <TD className="max-w-48 truncate text-xs text-fg">{row.createdBy}</TD>
-                    <TD><Badge tone={role === "owner" ? "success" : role === "reseller" ? "info" : "neutral"}>{role}</Badge></TD>
-                    <TD className="mono text-xs">{formatNumber(numberFrom(row.keys))}</TD>
-                    <TD className="mono text-xs text-muted">{formatNumber(numberFrom(row.active))}</TD>
-                    <TD className="mono text-xs text-muted">{formatNumber(numberFrom(row.credits))}</TD>
-                  </TR>
-                );
-              })}
-            </TBody>
-          </Table>
+          <div className="hidden md:block">
+            <Table>
+              <THead>
+                <TR>
+                  <TH>Account</TH>
+                  <TH>Role</TH>
+                  <TH>Keys</TH>
+                  <TH>Active</TH>
+                  <TH>Credits</TH>
+                </TR>
+              </THead>
+              <TBody>
+                {issuerRows.length === 0 ? (
+                  <TR><TD colSpan={5} className="py-8 text-center text-xs text-muted">No keys generated yet.</TD></TR>
+                ) : issuerRows.map((row) => {
+                  const role = issuerRole.get(row.createdBy.toLowerCase()) ?? "unknown";
+                  return (
+                    <TR key={row.createdBy}>
+                      <TD className="max-w-48 truncate text-xs text-fg">{row.createdBy}</TD>
+                      <TD><Badge tone={role === "owner" ? "success" : role === "reseller" ? "info" : "neutral"}>{role}</Badge></TD>
+                      <TD className="mono text-xs">{formatNumber(numberFrom(row.keys))}</TD>
+                      <TD className="mono text-xs text-muted">{formatNumber(numberFrom(row.active))}</TD>
+                      <TD className="mono text-xs text-muted">{formatNumber(numberFrom(row.credits))}</TD>
+                    </TR>
+                  );
+                })}
+              </TBody>
+            </Table>
+          </div>
+          <div className="space-y-2 p-3 md:hidden">
+            {issuerRows.length === 0 ? (
+              <p className="py-4 text-center text-xs text-muted">No keys generated yet.</p>
+            ) : issuerRows.map((row) => {
+              const role = issuerRole.get(row.createdBy.toLowerCase()) ?? "unknown";
+              return (
+                <div key={row.createdBy} className="rounded-lg border border-line-soft bg-ink-2 p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="min-w-0 break-all text-xs text-fg">{row.createdBy}</p>
+                    <Badge tone={role === "owner" ? "success" : role === "reseller" ? "info" : "neutral"} className="shrink-0">{role}</Badge>
+                  </div>
+                  <div className="mt-2 grid grid-cols-3 gap-2 text-[11px]">
+                    <div>
+                      <p className="text-muted">Keys</p>
+                      <p className="mono text-fg">{formatNumber(numberFrom(row.keys))}</p>
+                    </div>
+                    <div>
+                      <p className="text-muted">Active</p>
+                      <p className="mono text-fg">{formatNumber(numberFrom(row.active))}</p>
+                    </div>
+                    <div>
+                      <p className="text-muted">Credits</p>
+                      <p className="mono text-fg">{formatNumber(numberFrom(row.credits))}</p>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </Card>
 
         <Card>
@@ -278,26 +309,43 @@ export async function OwnerAnalytics({ workspaceId }: { workspaceId: string }) {
             </div>
             <ShieldCheck className="size-4 text-warning" />
           </CardHeader>
-          <Table>
-            <THead>
-              <TR>
-                <TH>Reason</TH>
-                <TH>Count</TH>
-                <TH>Last seen</TH>
-              </TR>
-            </THead>
-            <TBody>
-              {validationFailures.length === 0 ? (
-                <TR><TD colSpan={3} className="py-8 text-center text-xs text-muted">No validation failures recorded.</TD></TR>
-              ) : validationFailures.map((row) => (
-                <TR key={row.action}>
-                  <TD className="text-xs text-fg">{row.action.replace("license.validate.", "").replaceAll("_", " ")}</TD>
-                  <TD className="mono text-xs">{formatNumber(numberFrom(row.count))}</TD>
-                  <TD className="text-xs text-muted">{row.lastAt ? timeAgo(row.lastAt) : "—"}</TD>
+          <div className="hidden md:block">
+            <Table>
+              <THead>
+                <TR>
+                  <TH>Reason</TH>
+                  <TH>Count</TH>
+                  <TH>Last seen</TH>
                 </TR>
-              ))}
-            </TBody>
-          </Table>
+              </THead>
+              <TBody>
+                {validationFailures.length === 0 ? (
+                  <TR><TD colSpan={3} className="py-8 text-center text-xs text-muted">No validation failures recorded.</TD></TR>
+                ) : validationFailures.map((row) => (
+                  <TR key={row.action}>
+                    <TD className="text-xs text-fg">{row.action.replace("license.validate.", "").replaceAll("_", " ")}</TD>
+                    <TD className="mono text-xs">{formatNumber(numberFrom(row.count))}</TD>
+                    <TD className="text-xs text-muted">{row.lastAt ? timeAgo(row.lastAt) : "—"}</TD>
+                  </TR>
+                ))}
+              </TBody>
+            </Table>
+          </div>
+          <div className="space-y-2 p-3 md:hidden">
+            {validationFailures.length === 0 ? (
+              <p className="py-4 text-center text-xs text-muted">No validation failures recorded.</p>
+            ) : validationFailures.map((row) => (
+              <div key={row.action} className="rounded-lg border border-line-soft bg-ink-2 p-3">
+                <p className="break-all text-xs text-fg">
+                  {row.action.replace("license.validate.", "").replaceAll("_", " ")}
+                </p>
+                <div className="mt-2 flex items-center justify-between text-[11px] text-muted">
+                  <span>Count <span className="mono text-fg">{formatNumber(numberFrom(row.count))}</span></span>
+                  <span>{row.lastAt ? timeAgo(row.lastAt) : "—"}</span>
+                </div>
+              </div>
+            ))}
+          </div>
         </Card>
       </div>
 
@@ -309,35 +357,72 @@ export async function OwnerAnalytics({ workspaceId }: { workspaceId: string }) {
           </div>
           <Store className="size-4 text-muted" />
         </CardHeader>
-        <Table>
-          <THead>
-            <TR>
-              <TH>Reseller</TH>
-              <TH>Status</TH>
-              <TH>Keys</TH>
-              <TH>Active</TH>
-              <TH>Validations</TH>
-              <TH>Credits left</TH>
-            </TR>
-          </THead>
-          <TBody>
-            {resellerLeaderboard.length === 0 ? (
-              <TR><TD colSpan={6} className="py-8 text-center text-xs text-muted">No resellers yet.</TD></TR>
-            ) : resellerLeaderboard.map((row) => (
-              <TR key={row.id}>
-                <TD>
-                  <p className="text-xs text-fg">{row.name}</p>
-                  <p className="text-[11px] text-muted">{row.email}</p>
-                </TD>
-                <TD><Badge tone={row.active ? "success" : "neutral"} dot>{row.active ? "Active" : "Disabled"}</Badge></TD>
-                <TD className="mono text-xs">{formatNumber(numberFrom(row.keys))}</TD>
-                <TD className="mono text-xs text-muted">{formatNumber(numberFrom(row.activeKeys))}</TD>
-                <TD className="mono text-xs text-muted">{formatNumber(numberFrom(row.validations))}</TD>
-                <TD className="mono text-xs text-accent">{formatNumber(numberFrom(row.creditBalance))}</TD>
+        <div className="hidden md:block">
+          <Table>
+            <THead>
+              <TR>
+                <TH>Reseller</TH>
+                <TH>Status</TH>
+                <TH>Keys</TH>
+                <TH>Active</TH>
+                <TH>Validations</TH>
+                <TH>Credits left</TH>
               </TR>
-            ))}
-          </TBody>
-        </Table>
+            </THead>
+            <TBody>
+              {resellerLeaderboard.length === 0 ? (
+                <TR><TD colSpan={6} className="py-8 text-center text-xs text-muted">No resellers yet.</TD></TR>
+              ) : resellerLeaderboard.map((row) => (
+                <TR key={row.id}>
+                  <TD>
+                    <p className="text-xs text-fg">{row.name}</p>
+                    <p className="text-[11px] text-muted">{row.email}</p>
+                  </TD>
+                  <TD><Badge tone={row.active ? "success" : "neutral"} dot>{row.active ? "Active" : "Disabled"}</Badge></TD>
+                  <TD className="mono text-xs">{formatNumber(numberFrom(row.keys))}</TD>
+                  <TD className="mono text-xs text-muted">{formatNumber(numberFrom(row.activeKeys))}</TD>
+                  <TD className="mono text-xs text-muted">{formatNumber(numberFrom(row.validations))}</TD>
+                  <TD className="mono text-xs text-accent">{formatNumber(numberFrom(row.creditBalance))}</TD>
+                </TR>
+              ))}
+            </TBody>
+          </Table>
+        </div>
+        <div className="space-y-2 p-3 md:hidden">
+          {resellerLeaderboard.length === 0 ? (
+            <p className="py-4 text-center text-xs text-muted">No resellers yet.</p>
+          ) : resellerLeaderboard.map((row) => (
+            <div key={row.id} className="rounded-lg border border-line-soft bg-ink-2 p-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs text-fg">{row.name}</p>
+                  <p className="break-all text-[11px] text-muted">{row.email}</p>
+                </div>
+                <Badge tone={row.active ? "success" : "neutral"} dot className="shrink-0">
+                  {row.active ? "Active" : "Disabled"}
+                </Badge>
+              </div>
+              <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
+                <div>
+                  <p className="text-muted">Keys</p>
+                  <p className="mono text-fg">{formatNumber(numberFrom(row.keys))}</p>
+                </div>
+                <div>
+                  <p className="text-muted">Active</p>
+                  <p className="mono text-fg">{formatNumber(numberFrom(row.activeKeys))}</p>
+                </div>
+                <div>
+                  <p className="text-muted">Validations</p>
+                  <p className="mono text-fg">{formatNumber(numberFrom(row.validations))}</p>
+                </div>
+                <div>
+                  <p className="text-muted">Credits left</p>
+                  <p className="mono text-accent">{formatNumber(numberFrom(row.creditBalance))}</p>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
       </Card>
 
       <p className="text-[11px] text-muted">

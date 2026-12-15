@@ -45,6 +45,7 @@ export function BulkLicenseActions({ twoFactorEnabled }: { twoFactorEnabled: boo
 
   return (
     <>
+      <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <input
           aria-label="Extension amount"
@@ -88,7 +89,7 @@ export function BulkLicenseActions({ twoFactorEnabled }: { twoFactorEnabled: boo
         </Button>
       </div>
       {!twoFactorEnabled ? (
-        <p className="mt-2 text-[11px] leading-relaxed text-warning">
+        <p className="text-[11px] leading-relaxed text-warning">
           Delete all keys, reset all devices, and extending all keys beyond {TWO_FACTOR_EXTENSION_LIMIT_MINUTES / 1440} days
           require two-factor authentication.{" "}
           <Link href="/admin/profile" className="underline">
@@ -97,6 +98,7 @@ export function BulkLicenseActions({ twoFactorEnabled }: { twoFactorEnabled: boo
           .
         </p>
       ) : null}
+      </div>
       <ConfirmDialog
         open={intent !== null}
         onClose={() => setIntent(null)}

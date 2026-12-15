@@ -4,14 +4,14 @@ import { cn } from "@/lib/utils";
 export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn("rounded-xl border border-line-soft bg-panel/90", className)}
+      className={cn("min-w-0 rounded-xl border border-line-soft bg-panel/90", className)}
       {...props}
     />
   );
 }
 
 export function CardHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("flex items-start justify-between gap-4 border-b border-line-soft px-5 py-4", className)} {...props} />;
+  return <div className={cn("flex min-w-0 items-start justify-between gap-3 border-b border-line-soft px-4 py-3.5 sm:gap-4 sm:px-5 sm:py-4", className)} {...props} />;
 }
 
 export function CardTitle({ className, ...props }: HTMLAttributes<HTMLHeadingElement>) {
@@ -23,5 +23,5 @@ export function CardDescription({ className, ...props }: HTMLAttributes<HTMLPara
 }
 
 export function CardContent({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("px-5 py-4", className)} {...props} />;
+  return <div className={cn("min-w-0 px-4 py-4 sm:px-5", className)} {...props} />;
 }

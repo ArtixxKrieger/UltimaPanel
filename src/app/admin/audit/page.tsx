@@ -65,7 +65,7 @@ export default async function AuditPage({
           </div>
           <button
             type="submit"
-            className="rounded-lg border border-line bg-panel-2 px-3 text-xs font-medium text-fg hover:border-[#3a4048]"
+            className="h-10 shrink-0 rounded-lg border border-line bg-panel-2 px-3 text-xs font-medium text-fg hover:border-[#3a4048] sm:h-auto"
           >
             Search
           </button>
@@ -77,6 +77,8 @@ export default async function AuditPage({
         {rows.length === 0 ? (
           <EmptyState title="Nothing recorded" description="Generate a key or run a validation to see events here." />
         ) : (
+          <>
+          <div className="hidden md:block">
           <Table>
             <THead>
               <TR>
@@ -112,11 +114,48 @@ export default async function AuditPage({
               ))}
             </TBody>
           </Table>
+          </div>
+          <div className="space-y-2 p-3 md:hidden">
+            {rows.map((row) => (
+              <div key={row.id} className="rounded-lg border border-line-soft bg-ink-2 p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <code className="mono min-w-0 break-all text-[11px] text-fg">{row.action}</code>
+                  <Badge tone={row.actorType === "admin" ? "success" : row.actorType === "api" ? "info" : "neutral"} className="shrink-0">
+                    {row.actorType}
+                  </Badge>
+                </div>
+                <p className="mt-2 break-all text-[11px] text-muted">{row.actorLabel}</p>
+                <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
+                  <div className="col-span-2">
+                    <p className="text-muted">Time</p>
+                    <p className="text-fg">{formatDate(row.createdAt)}</p>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-muted">Target</p>
+                    <p className="break-all text-fg">
+                      {row.targetType ? `${row.targetType}: ${row.targetId ?? "—"}` : "—"}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-muted">IP</p>
+                    <p className="mono break-all text-fg">{row.ip ?? "—"}</p>
+                  </div>
+                  <div className="col-span-2 min-w-0">
+                    <p className="text-muted">Metadata</p>
+                    <p className="mono break-all text-[10px] text-fg/80">
+                      {row.metadata ? JSON.stringify(row.metadata) : "—"}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+          </>
         )}
       </Card>
 
       {pages > 1 ? (
-        <div className="flex items-center justify-between text-xs text-muted">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
           <span>Page {page} of {pages}</span>
           <div className="flex gap-2">
             {page > 1 ? (

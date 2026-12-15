@@ -109,7 +109,7 @@ export default async function SettingsPage() {
           </div>
         </CardHeader>
         <CardContent>
-          <pre className="mono overflow-x-auto rounded-lg border border-line bg-ink-2 p-3 text-[11px] leading-relaxed text-fg/80">
+          <pre className="mono max-w-full overflow-x-auto whitespace-pre-wrap break-all rounded-lg border border-line bg-ink-2 p-3 text-[11px] leading-relaxed text-fg/80">
 {`# Validate (public, rate limited)
 curl -X POST ${validationEndpoint} \\
   -H 'content-type: application/json' \\
