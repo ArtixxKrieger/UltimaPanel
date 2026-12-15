@@ -93,12 +93,15 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
       </aside>
 
       <div className="min-w-0 lg:pl-60">
-        <header className="sticky top-0 z-30 border-b border-line-soft bg-ink/95">
-          <div className="flex h-14 min-w-0 items-center justify-between gap-3 px-3 sm:px-4 lg:gap-4 lg:px-8">
+        <header className="sticky top-0 z-30 border-b border-line-soft bg-ink/95 pt-[env(safe-area-inset-top)]">
+          <div className="flex h-14 min-w-0 items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4 lg:gap-4 lg:px-8">
             <div className="flex min-w-0 items-center gap-2 lg:hidden">
               <AdminMobileNav role={role} panelName={appearance.panelName} email={user.email} />
               <Link href="/admin" className="min-w-0">
-                <Logo name={appearance.panelName} />
+                <Logo
+                  name={appearance.panelName}
+                  className="[&>img]:size-8 sm:[&>img]:size-9 [&>span]:text-[13px] sm:[&>span]:text-sm"
+                />
               </Link>
             </div>
             <div className="hidden items-center gap-2 text-[13px] text-muted lg:flex">
@@ -112,7 +115,9 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
           </div>
         </header>
 
-        <main className="mx-auto w-full min-w-0 max-w-6xl px-3 py-4 pb-8 sm:px-4 sm:py-6 lg:px-8 lg:py-8">{children}</main>
+        <main className="mx-auto w-full min-w-0 max-w-6xl px-3 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-4 sm:px-4 sm:pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pt-6 lg:px-8 lg:pb-[calc(2rem+env(safe-area-inset-bottom))] lg:pt-8">
+          {children}
+        </main>
       </div>
     </div>
   );

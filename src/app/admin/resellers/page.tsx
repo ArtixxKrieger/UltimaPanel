@@ -78,7 +78,12 @@ export default async function ResellersPage({
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <StatCard label="Resellers" value={formatNumber(resellerStats?.total ?? 0)} sub={`${formatNumber(resellerStats?.active ?? 0)} active`} icon={<Store className="size-4" />} accent />
         <StatCard label="Credits held" value={formatNumber(Number(resellerStats?.credits ?? 0))} sub="Unspent across accounts" icon={<Wallet className="size-4" />} />
-        <StatCard label="Keys issued" value={formatNumber(issuedRow?.count ?? 0)} sub="By resellers" />
+        <StatCard
+          label="Keys issued"
+          value={formatNumber(issuedRow?.count ?? 0)}
+          sub="By resellers"
+          className="col-span-2 sm:col-span-1"
+        />
       </div>
 
       <Card>

@@ -29,7 +29,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     title: "Ultima Panel",
-    statusBarStyle: "black-translucent",
+    statusBarStyle: "black",
   },
   formatDetection: { telephone: false },
   other: {

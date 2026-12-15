@@ -62,7 +62,7 @@ export function AdminNav({
             href={href}
             onClick={onNavigate}
             className={cn(
-              "group flex min-h-10 shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium transition-[color,background-color,transform] duration-150 ease-out hover:-translate-y-px active:translate-y-0 active:scale-[0.99] motion-reduce:transform-none motion-reduce:transition-none sm:min-h-0",
+              "group flex min-h-11 shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium transition-[color,background-color,transform] duration-150 ease-out hover:-translate-y-px active:translate-y-0 active:scale-[0.99] motion-reduce:transform-none motion-reduce:transition-none sm:min-h-0",
               active ? "bg-accent/10 text-accent" : "text-muted hover:bg-panel-2 hover:text-fg",
             )}
           >

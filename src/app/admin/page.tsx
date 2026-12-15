@@ -120,7 +120,7 @@ export default async function AdminOverviewPage() {
         actions={
           <Link
             href="/admin/licenses"
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-panel-2 px-3 text-xs font-medium text-fg transition-colors hover:border-[#3a4048]"
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-line bg-panel-2 px-3 text-xs font-medium text-fg transition-colors hover:border-[#3a4048] sm:h-9"
           >
             <KeyRound className="size-3.5" />
             Manage licenses
@@ -163,6 +163,7 @@ export default async function AdminOverviewPage() {
           value={formatNumber(resellerStats?.active ?? 0)}
           sub={`${formatNumber(resellerStats?.total ?? 0)} accounts`}
           icon={<Store className="size-4" />}
+          className={role === "admin" ? "col-span-2 lg:col-span-1" : undefined}
         />
       </div>
 
@@ -187,10 +188,10 @@ export default async function AdminOverviewPage() {
                 </li>
               </ol>
               <div className="mt-5 flex flex-wrap gap-2">
-                <Link href="/admin/products" className="rounded-lg bg-accent px-3 py-2 text-xs font-medium text-accent-ink hover:bg-accent-dim">
+                <Link href="/admin/products" className="inline-flex h-10 items-center justify-center rounded-lg bg-accent px-3 text-xs font-medium text-accent-ink hover:bg-accent-dim">
                   Create an application
                 </Link>
-                <Link href="/admin/licenses" className="rounded-lg border border-line px-3 py-2 text-xs font-medium text-fg hover:bg-panel-2">
+                <Link href="/admin/licenses" className="inline-flex h-10 items-center justify-center rounded-lg border border-line px-3 text-xs font-medium text-fg hover:bg-panel-2">
                   Generate keys
                 </Link>
               </div>
@@ -413,7 +414,13 @@ async function ResellerOverview({
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <StatCard label="Credits" value={formatNumber(creditBalance)} sub="For generating keys" icon={<Wallet className="size-4" />} accent />
         <StatCard label="Active keys" value={formatNumber(stats?.active ?? 0)} sub={`${formatNumber(stats?.total ?? 0)} total`} icon={<KeyRound className="size-4" />} />
-        <StatCard label="Applications" value={formatNumber(products.filter((product) => product.active).length)} sub="Available to your account" icon={<Boxes className="size-4" />} />
+        <StatCard
+          label="Applications"
+          value={formatNumber(products.filter((product) => product.active).length)}
+          sub="Available to your account"
+          icon={<Boxes className="size-4" />}
+          className="col-span-2 lg:col-span-1"
+        />
       </div>
       <Card>
         <CardHeader>

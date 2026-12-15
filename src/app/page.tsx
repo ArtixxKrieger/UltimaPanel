@@ -12,10 +12,10 @@ import { panelFeatureGroups } from "@/lib/feature-catalog";
 export default function Home() {
   return (
     <div className="min-h-dvh overflow-x-hidden">
-      <header className="sticky top-0 z-40 border-b border-line-soft bg-ink/80 backdrop-blur">
-        <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-1.5 px-3 sm:px-5">
+      <header className="sticky top-0 z-40 border-b border-line-soft bg-ink/95 pt-[env(safe-area-inset-top)] sm:bg-ink/80 sm:backdrop-blur">
+        <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-2 px-3 sm:px-5">
           <Link href="/" className="min-w-0 shrink">
-            <Logo className="[&>img]:size-8 sm:[&>img]:size-12 [&>span]:hidden min-[390px]:[&>span]:inline" />
+            <Logo className="[&>img]:size-8 sm:[&>img]:size-10 [&>span]:hidden min-[340px]:[&>span]:inline" />
           </Link>
           <nav className="hidden items-center gap-6 text-[13px] text-muted md:flex">
             <a href="#features" className="transition-colors hover:text-fg">
@@ -30,12 +30,15 @@ export default function Home() {
           </nav>
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <PwaInstallButton />
-            <Link href="/auth/sign-in" className="px-1.5 text-xs text-muted transition-colors hover:text-fg sm:px-2.5 sm:text-[13px]">
+            <Link
+              href="/auth/sign-in"
+              className="inline-flex h-10 items-center whitespace-nowrap px-2 text-xs text-muted transition-colors hover:text-fg sm:px-2.5 sm:text-[13px]"
+            >
               Sign in
             </Link>
             <Link
               href="/auth/sign-up"
-              className="inline-flex h-8.5 items-center gap-1 rounded-lg bg-accent px-2 text-[11px] font-semibold text-accent-ink transition-colors hover:bg-accent-dim sm:h-9 sm:gap-1.5 sm:px-3 sm:text-xs"
+              className="inline-flex h-10 items-center gap-1 whitespace-nowrap rounded-lg bg-accent px-2.5 text-[11px] font-semibold text-accent-ink transition-colors hover:bg-accent-dim sm:gap-1.5 sm:px-3 sm:text-xs"
             >
               Get started
               <ArrowRight className="size-3.5" />
@@ -145,7 +148,7 @@ export default function Home() {
               <span className="size-2 rounded-full bg-[#3a3f46]" />
               <span className="mono ml-2 text-[10px] text-muted">POST /api/v1/projects/&lt;id&gt;/validate</span>
             </div>
-            <pre className="mono max-w-full overflow-x-auto p-3 text-[10px] leading-[1.7] text-fg/80 sm:p-4 sm:text-[11px]">
+            <pre className="mono max-w-full overflow-x-auto whitespace-pre-wrap break-all p-3 text-[10px] leading-[1.7] text-fg/80 sm:whitespace-pre sm:break-normal sm:p-4 sm:text-[11px]">
 {`curl -X POST https://<app>/api/v1/projects/<projectId>/validate \\
   -H 'content-type: application/json' \\
   -d '{
@@ -276,16 +279,16 @@ function ProductMock() {
         <span className="rounded-md bg-accent px-2 py-1 text-[10px] font-semibold text-accent-ink">Generate</span>
       </div>
       <div className="mt-2 overflow-hidden rounded-lg border border-line-soft">
-        <div className="grid grid-cols-[1.5fr_1fr_0.8fr_0.6fr] gap-2 border-b border-line-soft bg-ink-2/60 px-3 py-2 text-[9px] uppercase tracking-wider text-muted">
+        <div className="grid grid-cols-[1.4fr_1fr_0.8fr] gap-2 border-b border-line-soft bg-ink-2/60 px-3 py-2 text-[9px] uppercase tracking-wider text-muted sm:grid-cols-[1.5fr_1fr_0.8fr_0.6fr]">
           <span>Key</span>
           <span>Product</span>
           <span>Status</span>
-          <span>HWID</span>
+          <span className="hidden sm:block">HWID</span>
         </div>
         {rows.map((row) => (
           <div
             key={row.key}
-            className="grid grid-cols-[1.5fr_1fr_0.8fr_0.6fr] items-center gap-2 border-b border-line-soft px-3 py-2.5 text-[10px] last:border-0"
+            className="grid grid-cols-[1.4fr_1fr_0.8fr] items-center gap-2 border-b border-line-soft px-3 py-2.5 text-[10px] last:border-0 sm:grid-cols-[1.5fr_1fr_0.8fr_0.6fr]"
           >
             <span className="mono truncate text-fg/85">{row.key}</span>
             <span className="truncate text-muted">{row.product}</span>
@@ -300,7 +303,7 @@ function ProductMock() {
             >
               {row.state}
             </span>
-            <span className="mono text-muted">{row.device}</span>
+            <span className="mono hidden text-muted sm:block">{row.device}</span>
           </div>
         ))}
       </div>

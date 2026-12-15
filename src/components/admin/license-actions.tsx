@@ -14,7 +14,7 @@ import {
 import { CopyButton } from "@/components/copy-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Field, Input } from "@/components/ui/input";
+import { Field, Input, Select } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { formatDate } from "@/lib/utils";
 import { maxDurationValue } from "@/lib/duration";
@@ -229,15 +229,15 @@ export function LicenseActions({
                   onChange={(event) => setExtendAmount(event.target.value)}
                   required
                 />
-                <select
+                <Select
                   aria-label="Extension unit"
-                  className="h-9 rounded-lg border border-line bg-ink-2 px-2 text-xs text-fg"
+                  className="w-28 shrink-0"
                   value={extendUnit}
                   onChange={(event) => setExtendUnit(event.target.value as "hours" | "days")}
                 >
                   <option value="hours">Hours</option>
                   <option value="days">Days</option>
-                </select>
+                </Select>
               </div>
             </Field>
             <div className="flex justify-end gap-2">

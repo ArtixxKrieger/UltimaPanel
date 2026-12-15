@@ -242,15 +242,16 @@ function CodePanel({
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
-        <div className="flex flex-wrap rounded-lg border border-line bg-ink-2 p-0.5" aria-label="Code format">
+      <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <div className="grid w-full grid-cols-3 rounded-lg border border-line bg-ink-2 p-0.5 sm:inline-flex sm:w-auto" aria-label="Code format">
           <button
             type="button"
             onClick={() => setFormat("cpp")}
             aria-pressed={displayedFormat === "cpp"}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${displayedFormat === "cpp" ? "bg-panel-2 text-fg" : "text-muted hover:text-fg"}`}
+            className={`min-w-0 rounded-md px-2 py-2 text-[11px] font-medium transition-colors sm:px-3 sm:py-1.5 sm:text-xs ${displayedFormat === "cpp" ? "bg-panel-2 text-fg" : "text-muted hover:text-fg"}`}
           >
-            C++ (ImGui / Android)
+            <span className="sm:hidden">C++</span>
+            <span className="hidden sm:inline">C++ (ImGui / Android)</span>
           </button>
           <button
             type="button"
@@ -258,9 +259,10 @@ function CodePanel({
             aria-pressed={displayedFormat === "lua"}
             disabled={!luaAllowed}
             title={!luaAllowed ? "GameGuardian Lua cannot use AES-256-GCM. Disable AES encryption or choose the Kuro-compatible legacy SDK type." : undefined}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${displayedFormat === "lua" ? "bg-panel-2 text-fg" : "text-muted hover:text-fg"} disabled:cursor-not-allowed disabled:opacity-40`}
+            className={`min-w-0 rounded-md px-2 py-2 text-[11px] font-medium transition-colors sm:px-3 sm:py-1.5 sm:text-xs ${displayedFormat === "lua" ? "bg-panel-2 text-fg" : "text-muted hover:text-fg"} disabled:cursor-not-allowed disabled:opacity-40`}
           >
-            Lua (GameGuardian)
+            <span className="sm:hidden">Lua</span>
+            <span className="hidden sm:inline">Lua (GameGuardian)</span>
           </button>
           <button
             type="button"
@@ -268,24 +270,24 @@ function CodePanel({
             aria-pressed={displayedFormat === "curl"}
             disabled={!curlAllowed}
             title={!curlAllowed ? "Use the C++ SDK for protected applications." : undefined}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${displayedFormat === "curl" ? "bg-panel-2 text-fg" : "text-muted hover:text-fg"} disabled:cursor-not-allowed disabled:opacity-40`}
+            className={`min-w-0 rounded-md px-2 py-2 text-[11px] font-medium transition-colors sm:px-3 sm:py-1.5 sm:text-xs ${displayedFormat === "curl" ? "bg-panel-2 text-fg" : "text-muted hover:text-fg"} disabled:cursor-not-allowed disabled:opacity-40`}
           >
             cURL
           </button>
         </div>
-        <div className="flex gap-2">
-          <Button variant="secondary" size="sm" onClick={copyCode}>
+        <div className="grid grid-cols-2 gap-2 sm:flex">
+          <Button variant="secondary" size="sm" onClick={copyCode} className="w-full sm:w-auto">
             <Copy className="size-3.5" />
             Copy
           </Button>
-          <Button variant="secondary" size="sm" onClick={downloadCode}>
+          <Button variant="secondary" size="sm" onClick={downloadCode} className="w-full sm:w-auto">
             <Download className="size-3.5" />
             Download
           </Button>
         </div>
       </div>
       {!luaAllowed ? (
-        <div className="mx-5 mb-3 flex items-start gap-2 rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-[11px] leading-relaxed text-warning">
+        <div className="mx-4 mb-3 flex items-start gap-2 rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-[11px] leading-relaxed text-warning sm:mx-5">
           <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
           <p>
             Lua (GameGuardian) is disabled because this application requires AES-256-GCM encryption. Turn off AES
@@ -293,10 +295,10 @@ function CodePanel({
           </p>
         </div>
       ) : null}
-      <pre className="code-highlight max-h-[34rem] max-w-full overflow-auto rounded-b-xl bg-ink-2 p-3 text-[10px] leading-relaxed text-fg/85 sm:p-4 sm:text-[11px]">
+      <pre className="code-highlight max-h-[34rem] max-w-full overflow-auto whitespace-pre-wrap break-all rounded-b-xl bg-ink-2 p-3 text-[10px] leading-relaxed text-fg/85 sm:whitespace-pre sm:break-normal sm:p-4 sm:text-[11px]">
         <code>{typeof highlighted === "string" ? highlighted : renderPrismStream(highlighted, "sdk")}</code>
       </pre>
-      <div className="flex items-start gap-2 border-t border-line-soft px-5 py-3 text-[11px] leading-relaxed text-muted">
+      <div className="flex items-start gap-2 border-t border-line-soft px-4 py-3 text-[11px] leading-relaxed text-muted sm:px-5">
         {sdkType === "kuro" ? (
           <>
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" />
@@ -326,7 +328,7 @@ function CodePanel({
         )}
       </div>
       {displayedFormat === "lua" ? (
-        <p className="px-5 pb-4 text-[11px] leading-relaxed text-muted">
+        <p className="px-4 pb-4 text-[11px] leading-relaxed text-muted sm:px-5">
           Paste the generated block at the top of your GameGuardian <code className="mono text-fg">.lua</code>{" "}
           script. It validates once at start-up and exposes{" "}
           <code className="mono text-fg">validateUltimaLicense(key, hwid)</code> and{" "}
@@ -334,7 +336,7 @@ function CodePanel({
           AES-256-GCM is not available in GameGuardian Lua; use the C++ SDK for encrypted applications.
         </p>
       ) : displayedFormat === "cpp" ? (
-        <p className="px-5 pb-4 text-[11px] leading-relaxed text-muted">
+        <p className="px-4 pb-4 text-[11px] leading-relaxed text-muted sm:px-5">
           The C++ helper is UI-agnostic: call it from an ImGui/Android worker thread and render its result on the UI
           thread.
           {" It requires libcurl, OpenSSL, and nlohmann/json."}
@@ -571,7 +573,7 @@ function ApiTester({
             ) : null}
           </div>
           {response ? (
-            <pre className="max-h-64 overflow-auto p-3 text-[11px] leading-relaxed text-fg/85">
+            <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all p-3 text-[11px] leading-relaxed text-fg/85">
               {response.error
                 ? `Request error: ${response.error}`
                 : JSON.stringify(response.body, null, 2)}

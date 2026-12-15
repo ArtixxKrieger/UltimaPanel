@@ -1,13 +1,14 @@
 "use client";
 
-import { CalendarPlus, RotateCcw, Trash2 } from "lucide-react";
+import { CalendarPlus, RotateCcw, SlidersHorizontal, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { bulkLicenseCommand } from "@/actions/license-actions";
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Input, Select } from "@/components/ui/input";
+import { Modal } from "@/components/ui/modal";
 import { durationToMinutes, maxDurationValue } from "@/lib/duration";
 import {
   requiresTwoFactorForBulkAction,
@@ -19,6 +20,7 @@ export function BulkLicenseActions({ twoFactorEnabled }: { twoFactorEnabled: boo
   const [pending, startTransition] = useTransition();
   const [amount, setAmount] = useState("30");
   const [unit, setUnit] = useState<"hours" | "days">("days");
+  const [open, setOpen] = useState(false);
   const [intent, setIntent] = useState<"reset_hwid" | "extend" | "delete" | null>(null);
   const numericAmount = Number(amount);
   const validDuration = Number.isInteger(numericAmount) && numericAmount >= 1 && numericAmount <= maxDurationValue(unit);
@@ -35,6 +37,7 @@ export function BulkLicenseActions({ twoFactorEnabled }: { twoFactorEnabled: boo
       );
       if (result.ok) {
         setIntent(null);
+        setOpen(false);
         toast.success(result.message);
         router.refresh();
       } else {
@@ -43,79 +46,122 @@ export function BulkLicenseActions({ twoFactorEnabled }: { twoFactorEnabled: boo
     });
   }
 
+  function close() {
+    if (pending) return;
+    setOpen(false);
+    setIntent(null);
+  }
+
+  const titles = {
+    delete: "Delete all licenses?",
+    extend: "Extend all licenses?",
+    reset_hwid: "Reset all devices?",
+  } as const;
+
   return (
     <>
-      <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          aria-label="Extension amount"
-          className="h-9 w-20 rounded-lg border border-line bg-ink-2 px-2 text-xs text-fg"
-          type="number"
-          min={1}
-          max={maxDurationValue(unit)}
-          value={amount}
-          onChange={(event) => setAmount(event.target.value)}
-        />
-        <select
-          aria-label="Extension unit"
-          className="h-9 rounded-lg border border-line bg-ink-2 px-2 text-xs text-fg"
-          value={unit}
-          onChange={(event) => setUnit(event.target.value as "hours" | "days")}
-        >
-          <option value="hours">Hours</option>
-          <option value="days">Days</option>
-        </select>
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => setIntent("extend")}
-          disabled={pending || !validDuration || extendBlocked}
-        >
-          <CalendarPlus className="size-3.5" />
-          Extend all
-        </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => setIntent("reset_hwid")}
-          disabled={pending || bulkBlocked}
-        >
-          <RotateCcw className="size-3.5" />
-          Reset all devices
-        </Button>
-        <Button variant="danger" size="sm" onClick={() => setIntent("delete")} disabled={pending || bulkBlocked}>
-          <Trash2 className="size-3.5" />
-          Delete all keys
-        </Button>
-      </div>
-      {!twoFactorEnabled ? (
-        <p className="text-[11px] leading-relaxed text-warning">
-          Delete all keys, reset all devices, and extending all keys beyond {TWO_FACTOR_EXTENSION_LIMIT_MINUTES / 1440} days
-          require two-factor authentication.{" "}
-          <Link href="/admin/profile" className="underline">
-            Set up 2FA in Profile
-          </Link>
-          .
-        </p>
-      ) : null}
-      </div>
-      <ConfirmDialog
-        open={intent !== null}
-        onClose={() => setIntent(null)}
-        onConfirm={run}
-        title={intent === "delete" ? "Delete all licenses?" : intent === "extend" ? "Extend all licenses?" : "Reset all devices?"}
+      <Button variant="secondary" onClick={() => setOpen(true)}>
+        <SlidersHorizontal className="size-4" />
+        Bulk actions
+      </Button>
+      <Modal
+        open={open}
+        onClose={close}
+        title={intent ? titles[intent] : "Bulk license actions"}
         description={
-          intent === "delete"
-            ? "Permanently delete every license and activation record? This cannot be undone."
-            : intent === "extend"
-              ? `Extend every active, finite license by ${amount} ${unit === "days" ? "day" : "hour"}${numericAmount === 1 ? "" : "s"}? Lifetime keys will be unchanged. Unactivated keys receive the extension when first validated.`
-              : "Clear all active device bindings from every license? Each key can bind up to its device limit again on future validations. Activation history is kept."
+          intent
+            ? intent === "delete"
+              ? "Permanently delete every license and activation record? This cannot be undone."
+              : intent === "extend"
+                ? `Extend every active, finite license by ${amount} ${unit === "days" ? "day" : "hour"}${numericAmount === 1 ? "" : "s"}? Lifetime keys will be unchanged. Unactivated keys receive the extension when first validated.`
+                : "Clear all active device bindings from every license? Each key can bind up to its device limit again on future validations. Activation history is kept."
+            : "Apply an action to every license in this workspace."
         }
-        confirmLabel={intent === "delete" ? "Delete all keys" : intent === "extend" ? "Extend all" : "Reset all devices"}
-        pending={pending}
-        pendingLabel="Applying…"
-        danger={intent === "delete"}
-      />
+      >
+        {intent ? (
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setIntent(null)} disabled={pending}>
+              Back
+            </Button>
+            <Button variant={intent === "delete" ? "danger" : "primary"} onClick={run} disabled={pending}>
+              {pending
+                ? "Applying…"
+                : intent === "delete"
+                  ? "Delete all keys"
+                  : intent === "extend"
+                    ? "Extend all"
+                    : "Reset all devices"}
+            </Button>
+          </div>
+        ) : (
+          <div className="space-y-5">
+            {!twoFactorEnabled ? (
+              <p className="rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-[11px] leading-relaxed text-warning">
+                Delete all keys, reset all devices, and extending all keys beyond {TWO_FACTOR_EXTENSION_LIMIT_MINUTES / 1440} days
+                require two-factor authentication.{" "}
+                <Link href="/admin/profile" className="underline">
+                  Set up 2FA in Profile
+                </Link>
+                .
+              </p>
+            ) : null}
+
+            <div className="space-y-3 rounded-xl border border-line-soft bg-ink-2 p-3">
+              <p className="text-xs font-medium text-fg">Extend every license</p>
+              <div className="flex gap-2">
+                <Input
+                  aria-label="Extension amount"
+                  type="number"
+                  min={1}
+                  max={maxDurationValue(unit)}
+                  value={amount}
+                  onChange={(event) => setAmount(event.target.value)}
+                  className="min-w-0 flex-1"
+                />
+                <Select
+                  aria-label="Extension unit"
+                  className="w-28 shrink-0"
+                  value={unit}
+                  onChange={(event) => setUnit(event.target.value as "hours" | "days")}
+                >
+                  <option value="hours">Hours</option>
+                  <option value="days">Days</option>
+                </Select>
+              </div>
+              <Button
+                variant="secondary"
+                onClick={() => setIntent("extend")}
+                disabled={pending || !validDuration || extendBlocked}
+                className="w-full"
+              >
+                <CalendarPlus className="size-4" />
+                Extend all keys
+              </Button>
+            </div>
+
+            <div className="space-y-2">
+              <Button
+                variant="secondary"
+                onClick={() => setIntent("reset_hwid")}
+                disabled={pending || bulkBlocked}
+                className="w-full"
+              >
+                <RotateCcw className="size-4" />
+                Reset all devices
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => setIntent("delete")}
+                disabled={pending || bulkBlocked}
+                className="w-full"
+              >
+                <Trash2 className="size-4" />
+                Delete all keys
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </>
   );
 }

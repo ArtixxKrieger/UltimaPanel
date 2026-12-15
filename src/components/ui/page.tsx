@@ -29,18 +29,20 @@ export function StatCard({
   sub,
   icon,
   accent,
+  className,
 }: {
   label: string;
   value: string;
   sub?: string;
   icon?: ReactNode;
   accent?: boolean;
+  className?: string;
 }) {
   return (
-    <div className="min-w-0 rounded-xl border border-line-soft bg-panel/70 p-3 sm:p-4">
-      <div className="flex items-center justify-between">
-        <span className="truncate text-[10px] font-medium uppercase tracking-wider text-muted sm:text-[11px]">{label}</span>
-        <span className={cn("text-muted/70", accent && "text-accent")}>{icon}</span>
+    <div className={cn("min-w-0 rounded-xl border border-line-soft bg-panel/70 p-3 sm:p-4", className)}>
+      <div className="flex items-start justify-between gap-2">
+        <span className="min-w-0 text-[10px] font-medium uppercase leading-tight tracking-wider text-muted sm:text-[11px]">{label}</span>
+        <span className={cn("shrink-0 text-muted/70", accent && "text-accent")}>{icon}</span>
       </div>
       <div className={cn("mono mt-2 truncate text-xl font-semibold tracking-tight sm:text-2xl", accent ? "text-accent" : "text-fg")}>
         {value}
