@@ -31,6 +31,8 @@ const applicationSchema = z.object({
   allowLegacyConnect: z.boolean(),
   remoteConfig: z.record(z.string(), z.unknown()),
   defaultDurationDays: z.coerce.number().int().min(0).max(36_500),
+  priceCredits: z.coerce.number().int().min(0).max(1_000_000),
+  priceUnit: z.enum(PRICE_UNITS),
   apiQuotaPerMinute: z.coerce.number().int().min(60).max(100_000),
   active: z.boolean(),
 });
@@ -65,6 +67,8 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
       allowLegacyConnect: formData.get("allowLegacyConnect") === "on",
       remoteConfig,
       defaultDurationDays: formData.get("defaultDurationDays"),
+      priceCredits: formData.get("priceCredits") ?? 0,
+      priceUnit: formData.get("priceUnit") ?? "day",
       apiQuotaPerMinute: formData.get("apiQuotaPerMinute") ?? 1200,
       active: formData.get("active") === "on",
     });
@@ -92,6 +96,19 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
     if (!slug) return { ok: false, message: "Slug is required." };
 
     if (parsed.data.id) {
+      if (admin.role !== "owner") {
+        const existingPrice = await dbRead.query.products.findFirst({
+          where: and(eq(products.id, parsed.data.id), eq(products.workspaceId, admin.workspaceId)),
+          columns: { priceCredits: true, priceUnit: true },
+        });
+        if (
+          existingPrice &&
+          parsed.data.priceCredits * (parsed.data.priceUnit === "hour" ? 24 : 1) <
+            existingPrice.priceCredits * (existingPrice.priceUnit === "hour" ? 24 : 1)
+        ) {
+          return { ok: false, message: "Only the owner can lower application pricing." };
+        }
+      }
       const [updated] = await db
         .update(products)
         .set({
@@ -109,6 +126,8 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
           allowLegacyConnect: parsed.data.allowLegacyConnect,
           remoteConfig: parsed.data.remoteConfig,
           defaultDurationDays: parsed.data.defaultDurationDays,
+          priceCredits: parsed.data.priceCredits,
+          priceUnit: parsed.data.priceUnit,
           apiQuotaPerMinute: parsed.data.apiQuotaPerMinute,
           active: parsed.data.active,
           updatedAt: new Date(),
@@ -138,6 +157,8 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
         allowLegacyConnect: parsed.data.allowLegacyConnect,
         remoteConfig: parsed.data.remoteConfig,
         defaultDurationDays: parsed.data.defaultDurationDays,
+        priceCredits: parsed.data.priceCredits,
+        priceUnit: parsed.data.priceUnit,
         apiQuotaPerMinute: parsed.data.apiQuotaPerMinute,
         active: parsed.data.active,
       });
@@ -151,7 +172,13 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
       action: parsed.data.id ? "application.updated" : "application.created",
       targetType: "application",
       targetId: parsed.data.id ?? slug,
-      metadata: { name: parsed.data.name, slug },
+      metadata: {
+        name: parsed.data.name,
+        slug,
+        defaultDurationDays: parsed.data.defaultDurationDays,
+        priceCredits: parsed.data.priceCredits,
+        priceUnit: parsed.data.priceUnit,
+      },
     });
 
     revalidateTag(publicProductConfigTag(admin.workspaceId), { expire: 0 });

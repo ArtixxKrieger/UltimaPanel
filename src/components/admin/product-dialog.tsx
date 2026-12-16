@@ -76,7 +76,7 @@ export function ProductDialog({ product, canSetLifetime = true }: { product?: Pr
         open={open}
         onClose={() => setOpen(false)}
         title={editing ? "Application settings" : "New application"}
-        description="Configure the app API, service state, updates, heartbeat, and key defaults."
+        description="Configure the app API, service state, updates, heartbeat, license duration, and pricing."
         wide
       >
         <form action={formAction} className="space-y-4">
@@ -107,6 +107,55 @@ export function ProductDialog({ product, canSetLifetime = true }: { product?: Pr
             <Field label="Heartbeat interval (seconds)" hint="Clients should check again at this interval. 15–3,600 seconds.">
               <Input name="heartbeatIntervalSeconds" type="number" min={15} max={3600} defaultValue={product?.heartbeatIntervalSeconds ?? 60} required />
             </Field>
+          </div>
+
+          <div className="rounded-xl border border-line-soft bg-ink-2 p-4">
+            <p className="text-xs font-medium text-fg">License defaults</p>
+            <p className="mt-1 text-[11px] text-muted">
+              Every key generated for this application receives this fixed duration and credit price.
+            </p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              <Field
+                label="License duration (days)"
+                hint={canSetLifetime
+                  ? "Fixed days each key receives. 0 = lifetime (owner only)."
+                  : "Fixed days each key receives. Lifetime requires the owner."}
+              >
+                <Input
+                  name="defaultDurationDays"
+                  type="number"
+                  min={0}
+                  max={36500}
+                  defaultValue={product?.defaultDurationDays ?? 30}
+                  required
+                />
+              </Field>
+              <Field label="Credits per unit" hint="Credits charged per day or hour.">
+                <Input
+                  name="priceCredits"
+                  type="number"
+                  min={0}
+                  max={1_000_000}
+                  defaultValue={product?.priceCredits ?? 0}
+                  required
+                />
+              </Field>
+              <Field label="Billing unit">
+                <Select name="priceUnit" defaultValue={product?.priceUnit ?? "day"}>
+                  <option value="day">Per day</option>
+                  <option value="hour">Per hour</option>
+                </Select>
+              </Field>
+            </div>
+            <label className="mt-3 flex items-center gap-2 text-xs text-fg">
+              <input
+                type="checkbox"
+                name="active"
+                defaultChecked={product?.active ?? true}
+                className="size-3.5 accent-[var(--color-accent)]"
+              />
+              Application enabled
+            </label>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -188,39 +237,6 @@ export function ProductDialog({ product, canSetLifetime = true }: { product?: Pr
               spellCheck={false}
             />
           </Field>
-
-          <div className="border-t border-line-soft pt-4">
-            <p className="text-xs font-medium text-fg">License defaults</p>
-            <p className="mt-1 text-[11px] text-muted">These apply to keys generated for this application.</p>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field
-              label="License duration (days)"
-              hint={canSetLifetime
-                ? "Fixed days every key generated for this application receives. 0 = lifetime (owner only)."
-                : "Fixed days every key generated for this application receives. Lifetime requires the owner."}
-            >
-              <Input
-                name="defaultDurationDays"
-                type="number"
-                min={0}
-                max={36500}
-                defaultValue={product?.defaultDurationDays ?? 30}
-                required
-              />
-            </Field>
-            <div className="flex items-center pt-6">
-              <label className="flex items-center gap-2 text-xs text-fg">
-                <input
-                  type="checkbox"
-                  name="active"
-                  defaultChecked={product?.active ?? true}
-                  className="size-3.5 accent-[var(--color-accent)]"
-                />
-                Application enabled
-              </label>
-            </div>
-          </div>
 
           {state.ok ? (
             <p className="rounded-lg border border-accent/25 bg-accent/10 px-3 py-2 text-xs text-accent">
