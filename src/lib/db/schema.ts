@@ -50,11 +50,12 @@ export const products = pgTable("products", {
   heartbeatIntervalSeconds: integer("heartbeat_interval_seconds").notNull().default(60),
   forceUpdateUrl: text("force_update_url"),
   maintenanceMessage: text("maintenance_message").notNull().default("Server is under maintenance. Please try again later."),
-  requireHmac: boolean("require_hmac").notNull().default(false),
+  requireHmac: boolean("require_hmac").notNull().default(true),
   requireEncryption: boolean("require_encryption").notNull().default(false),
-  allowLegacyConnect: boolean("allow_legacy_connect").notNull().default(true),
+  allowLegacyConnect: boolean("allow_legacy_connect").notNull().default(false),
   remoteConfig: jsonb("remote_config").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
   defaultDurationDays: integer("default_duration_days").notNull().default(30),
+  apiQuotaPerMinute: integer("api_quota_per_minute").notNull().default(1200),
   priceCredits: integer("price_credits").notNull().default(0),
   priceUnit: text("price_unit").$type<PriceUnit>().notNull().default("day"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -64,6 +65,7 @@ export const products = pgTable("products", {
   check("products_price_credits_check", sql`${t.priceCredits} >= 0`),
   check("products_price_unit_check", sql`${t.priceUnit} in ('hour', 'day')`),
   check("products_default_duration_days_check", sql`${t.defaultDurationDays} >= 0`),
+  check("products_api_quota_per_minute_check", sql`${t.apiQuotaPerMinute} >= 60 and ${t.apiQuotaPerMinute} <= 100000`),
 ]);
 
 export const admins = pgTable(

@@ -110,7 +110,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <PwaInstallButton />
-              <SignOutButton />
+              <SignOutButton className="hidden lg:inline-flex" />
             </div>
           </div>
         </header>

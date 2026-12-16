@@ -1,13 +1,17 @@
-import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { dbRead } from "@/lib/db";
-import { products } from "@/lib/db/schema";
 import { decodeApplicationRequest, applicationResponse } from "@/lib/application-security";
 import { hashKey } from "@/lib/keys";
 import { validateLicense } from "@/lib/license";
-import { rateLimit } from "@/lib/rate-limit";
-import { findWorkspaceByPublicId, LICENSE_API_CORS } from "@/lib/license-api";
+import { fastRateLimit } from "@/lib/rate-limit";
+import {
+  apiLoadSheddingResponse,
+  findWorkspaceByPublicId,
+  invalidProjectResponse,
+  LICENSE_API_CORS,
+} from "@/lib/license-api";
+import { getPublicProductConfig, type ApplicationProductConfig } from "@/lib/public-api-config";
+import { publicApiShouldShed } from "@/lib/public-api-guard";
 import { ipFromHeaders } from "@/lib/utils";
 import { normalizeIpAddress } from "@/lib/ip";
 import { readTextLimited } from "@/lib/read-body";
@@ -29,7 +33,7 @@ function compareVersions(left: string, right: string) {
   return 0;
 }
 
-function publicApplicationSettings(product: typeof products.$inferSelect, includeRemoteConfig: boolean) {
+function publicApplicationSettings(product: ApplicationProductConfig, includeRemoteConfig: boolean) {
   return {
     slug: product.slug,
     status: product.serviceStatus,
@@ -45,7 +49,7 @@ function publicApplicationSettings(product: typeof products.$inferSelect, includ
 export async function applicationDocsResponse(
   endpoint: string,
   heartbeatEndpoint: string,
-  product: typeof products.$inferSelect,
+  product: ApplicationProductConfig,
 ) {
   return NextResponse.json(
     {
@@ -55,9 +59,10 @@ export async function applicationDocsResponse(
         currentVersion: product.currentVersion,
         minimumVersion: product.minimumVersion,
         heartbeatIntervalSeconds: product.heartbeatIntervalSeconds,
-        hmacRequired: product.requireHmac,
+        hmacRequired: true,
         encryptionRequired: product.requireEncryption,
         legacyConnectEnabled: product.allowLegacyConnect,
+        quotaPerMinute: product.apiQuotaPerMinute,
       },
       endpoints: {
         validate: { url: endpoint, method: "POST" },
@@ -70,22 +75,16 @@ export async function applicationDocsResponse(
         appVersion: product.currentVersion,
       },
       security: {
-        signatureHeaders: product.requireHmac
-          ? ["X-Ultima-Timestamp", "X-Ultima-Nonce", "X-Ultima-Signature"]
-          : [],
-        signatureQueryParameters: product.requireHmac
-          ? ["ultima_timestamp", "ultima_nonce", "ultima_signature"]
-          : [],
-        signatureBodyFields: product.requireHmac
-          ? ["ultimaTimestamp", "ultimaNonce", "ultimaSignature"]
-          : [],
-        signature: "HMAC-SHA256 over METHOD, path, timestamp, nonce, and SHA-256 of the transmitted body. Signature fields may be sent in headers, query parameters, or signed JSON body fields for GameGuardian clients.",
+        signatureHeaders: ["X-Ultima-Timestamp", "X-Ultima-Nonce", "X-Ultima-Signature"],
+        signatureQueryParameters: ["ultima_timestamp", "ultima_nonce", "ultima_signature"],
+        signatureBodyFields: ["ultimaTimestamp", "ultimaNonce", "ultimaSignature"],
+        signature: "HMAC-SHA256 over METHOD, path, timestamp, nonce, and SHA-256 of the transmitted body. HMAC is mandatory; fields may be sent in headers, query parameters, or signed JSON body fields for GameGuardian clients.",
         encryption: product.requireEncryption ? "AES-256-GCM envelope for both request and response." : "Not required.",
         note: "Client-embedded API keys can be extracted. HTTPS and server-side authorization remain required.",
       },
       response: {
         valid: "boolean",
-        code: "valid | invalid_key | expired | disabled | revoked | application_offline | application_maintenance | app_version_required | update_required | hwid_required | device_limit_reached",
+        code: "valid | invalid_key | expired | disabled | revoked | application_offline | application_maintenance | app_version_required | update_required | hwid_required | device_limit_reached | replayed_request | rate_limited | api_load_shedding",
         application: "{ status, currentVersion, minimumVersion, heartbeatIntervalSeconds, remoteConfig }",
       },
     },
@@ -106,15 +105,9 @@ export async function handleApplicationRequest(
   applicationSlug: string,
   kind: "validate" | "heartbeat",
 ) {
-  const ip = normalizeIpAddress(ipFromHeaders(request.headers)) ?? "unknown";
-  const ipLimit = await rateLimit(`application:ip:${workspaceId}:${ip}`, 60, 60);
-  if (!ipLimit.allowed) {
-    return plainError("Too many requests. Slow down.", "rate_limited", 429);
-  }
+  if (await publicApiShouldShed(workspaceId)) return apiLoadSheddingResponse();
 
-  const product = await dbRead.query.products.findFirst({
-    where: and(eq(products.workspaceId, workspaceId), eq(products.slug, applicationSlug)),
-  });
+  const product = await getPublicProductConfig(workspaceId, applicationSlug);
   if (!product) {
     return plainError("This application endpoint was not found.", "invalid_application", 404);
   }
@@ -131,6 +124,12 @@ export async function handleApplicationRequest(
       );
     }
   };
+
+  const ip = normalizeIpAddress(ipFromHeaders(request.headers)) ?? "unknown";
+  const ipLimit = await fastRateLimit(`application:ip:${workspaceId}:${ip}`, 60, 60);
+  if (!ipLimit.allowed) {
+    return respond({ valid: false, code: "rate_limited", message: "Too many requests. Slow down." }, 429);
+  }
 
   const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
   if (contentType !== "application/json") {
@@ -174,7 +173,19 @@ export async function handleApplicationRequest(
     );
   }
 
-  const keyLimit = await rateLimit(
+  const quotaLimit = await fastRateLimit(
+    `application:quota:${product.id}`,
+    product.apiQuotaPerMinute,
+    60,
+  );
+  if (!quotaLimit.allowed) {
+    return respond(
+      { valid: false, code: "rate_limited", message: "This application has reached its API quota. Try again shortly." },
+      429,
+    );
+  }
+
+  const keyLimit = await fastRateLimit(
     `application:key:${product.id}:${hashKey(parsed.data.key).slice(0, 24)}`,
     20,
     60,
@@ -218,12 +229,7 @@ export async function handleApplicationRequest(
     compareVersions(parsed.data.appVersion, product.minimumVersion) < 0
   ) {
     return respond(
-      {
-        valid: false,
-        code: "update_required",
-        message: "Update the application before validating this license.",
-        application,
-      },
+      { valid: false, code: "update_required", message: "Update the application before validating this license.", application },
       426,
     );
   }
@@ -253,11 +259,13 @@ export async function getApplicationApiDocs(
   routeCollection: "applications" | "products" = "applications",
 ) {
   const workspace = await findWorkspaceByPublicId(projectId);
-  if (!workspace) return plainError("This application endpoint was not found.", "invalid_project", 404);
-  const product = await dbRead.query.products.findFirst({
-    where: and(eq(products.workspaceId, workspace.id), eq(products.slug, applicationSlug)),
-  });
-  if (!product) return plainError("This application endpoint was not found.", "invalid_application", 404);
+  if (!workspace) return invalidProjectResponse();
+  if (await publicApiShouldShed(workspace.id)) return apiLoadSheddingResponse();
+
+  const product = await getPublicProductConfig(workspace.id, applicationSlug);
+  if (!product) {
+    return plainError("This application endpoint was not found.", "invalid_application", 404);
+  }
 
   const endpointBase = `/api/v1/projects/${projectId}/${routeCollection}/${encodeURIComponent(applicationSlug)}`;
   return applicationDocsResponse(

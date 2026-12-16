@@ -1,5 +1,5 @@
 import { auth } from "@/lib/auth/server";
-import { rateLimit } from "@/lib/rate-limit";
+import { fastRateLimit } from "@/lib/rate-limit";
 import { ipFromHeaders } from "@/lib/utils";
 import { normalizeIpAddress } from "@/lib/ip";
 
@@ -79,7 +79,7 @@ async function prepareRequest(
       return { request: null, response: jsonError("Request body is too large.", 413) };
     }
     const ip = normalizeIpAddress(ipFromHeaders(request.headers)) ?? "unknown";
-    const limit = await rateLimit(`auth:mutate:${ip}`, 20, 60);
+    const limit = await fastRateLimit(`auth:mutate:${ip}`, 20, 60);
     if (!limit.allowed) {
       return {
         request: null,

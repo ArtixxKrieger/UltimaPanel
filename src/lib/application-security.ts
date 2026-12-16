@@ -1,6 +1,6 @@
 import { createCipheriv, createHmac, randomBytes } from "node:crypto";
-import { products } from "@/lib/db/schema";
 import { consumeOnce } from "@/lib/rate-limit";
+import type { ApplicationProductConfig } from "@/lib/public-api-config";
 import { verifyApplicationRequest } from "@/security/application-auth";
 
 const credentialCache = new Map<string, { hmacKey: string; encryptionKey: string }>();
@@ -63,21 +63,19 @@ export type ApplicationSecurityResult =
 
 export async function decodeApplicationRequest(
   request: Request,
-  product: typeof products.$inferSelect,
+  product: ApplicationProductConfig,
   rawBody: string,
 ): Promise<ApplicationSecurityResult> {
-  let credentials: ReturnType<typeof deriveApplicationCredentials> | null = null;
-  if (product.requireHmac || product.requireEncryption) {
-    try {
-      credentials = deriveApplicationCredentials(product.workspaceId, product.id);
-    } catch (error) {
-      return {
-        ok: false,
-        code: "api_protection_unavailable",
-        message: error instanceof Error ? error.message : "Application API protection is unavailable.",
-        status: 503,
-      };
-    }
+  let credentials: ReturnType<typeof deriveApplicationCredentials>;
+  try {
+    credentials = deriveApplicationCredentials(product.workspaceId, product.id);
+  } catch (error) {
+    return {
+      ok: false,
+      code: "api_protection_unavailable",
+      message: error instanceof Error ? error.message : "Application API protection is unavailable.",
+      status: 503,
+    };
   }
 
   const requestUrl = new URL(request.url);
@@ -92,14 +90,14 @@ export async function decodeApplicationRequest(
     headerSignature:
       request.headers.get("x-ultima-signature") ?? requestUrl.searchParams.get("ultima_signature") ?? "",
     rawBody,
-    hmacKey: credentials?.hmacKey ?? "",
-    encryptionKey: credentials?.encryptionKey ?? "",
-    requireHmac: product.requireHmac,
+    hmacKey: credentials.hmacKey,
+    encryptionKey: credentials.encryptionKey,
+    requireHmac: true,
     requireEncryption: product.requireEncryption,
     nowSeconds,
   });
 
-  if (product.requireHmac && result.timestamp && result.nonce) {
+  if (result.timestamp && result.nonce) {
     const claimed = await consumeOnce(
       `application-nonce:${product.id}:${result.nonce}`,
       new Date(Number(result.timestamp) * 1000),
@@ -128,7 +126,7 @@ export async function decodeApplicationRequest(
 
 export function applicationResponse(
   payload: unknown,
-  product: typeof products.$inferSelect,
+  product: ApplicationProductConfig,
   pathname: string,
   status = 200,
 ) {

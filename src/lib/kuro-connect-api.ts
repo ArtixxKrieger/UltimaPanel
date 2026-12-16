@@ -1,13 +1,12 @@
-import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { dbRead } from "@/lib/db";
-import { products } from "@/lib/db/schema";
 import { deriveLegacyKuroSecret, legacyKuroToken } from "@/lib/kuro-legacy";
 import { findWorkspaceByPublicId, LICENSE_API_CORS, optionsResponse } from "@/lib/license-api";
 import { validateLicense } from "@/lib/license";
 import { hashKey } from "@/lib/keys";
-import { rateLimit } from "@/lib/rate-limit";
+import { fastRateLimit } from "@/lib/rate-limit";
+import { getPublicProductConfig } from "@/lib/public-api-config";
+import { publicApiEnvShed, publicApiShouldShed, PUBLIC_API_RETRY_AFTER_SECONDS } from "@/lib/public-api-guard";
 import { ipFromHeaders } from "@/lib/utils";
 import { normalizeIpAddress } from "@/lib/ip";
 import { readTextLimited } from "@/lib/read-body";
@@ -29,7 +28,11 @@ function connectResponse(
     { status, data, code, message },
     {
       status: httpStatus,
-      headers: { ...LICENSE_API_CORS, "cache-control": "no-store" },
+      headers: {
+        ...LICENSE_API_CORS,
+        "cache-control": "no-store",
+        ...(httpStatus === 503 ? { "retry-after": String(PUBLIC_API_RETRY_AFTER_SECONDS) } : {}),
+      },
     },
   );
 }
@@ -44,8 +47,11 @@ export async function kuroConnectGet(
   scopedProductSlug?: string,
   routeCollection: "products" | "applications" = "products",
 ) {
+  if (publicApiEnvShed()) {
+    return connectResponse(false, { token: "" }, "api_load_shedding", "The license API is temporarily shedding load. Try again shortly.", 503);
+  }
   const ip = normalizeIpAddress(ipFromHeaders(request.headers)) ?? "unknown";
-  const globalLimit = await rateLimit(`kuro-connect:get:ip:${ip}`, 120, 60);
+  const globalLimit = await fastRateLimit(`kuro-connect:get:ip:${ip}`, 120, 60);
   if (!globalLimit.allowed) {
     return connectResponse(false, { token: "" }, "rate_limited", "Too many requests. Slow down.", 429);
   }
@@ -53,12 +59,18 @@ export async function kuroConnectGet(
   if (!workspace) {
     return connectResponse(false, { token: "" }, "invalid_project", "This license endpoint was not found.", 404);
   }
+  if (await publicApiShouldShed(workspace.id)) {
+    return connectResponse(
+      false,
+      { token: "" },
+      "api_load_shedding",
+      "The license API is temporarily shedding load. Try again shortly.",
+      503,
+    );
+  }
 
   if (scopedProductSlug) {
-    const product = await dbRead.query.products.findFirst({
-      where: and(eq(products.workspaceId, workspace.id), eq(products.slug, scopedProductSlug)),
-      columns: { id: true, allowLegacyConnect: true },
-    });
+    const product = await getPublicProductConfig(workspace.id, scopedProductSlug);
     if (!product) {
       return connectResponse(false, { token: "" }, "invalid_application", "This application endpoint was not found.", 404);
     }
@@ -84,8 +96,11 @@ export async function kuroConnectGet(
 }
 
 export async function kuroConnectPost(request: Request, projectId: string, scopedProductSlug?: string) {
+  if (publicApiEnvShed()) {
+    return connectResponse(false, { token: "" }, "api_load_shedding", "The license API is temporarily shedding load. Try again shortly.", 503);
+  }
   const ip = normalizeIpAddress(ipFromHeaders(request.headers)) ?? "unknown";
-  const globalLimit = await rateLimit(`kuro-connect:ip:${ip}`, 120, 60);
+  const globalLimit = await fastRateLimit(`kuro-connect:ip:${ip}`, 120, 60);
   if (!globalLimit.allowed) {
     return connectResponse(false, { token: "" }, "rate_limited", "Too many requests. Slow down.", 429);
   }
@@ -93,8 +108,17 @@ export async function kuroConnectPost(request: Request, projectId: string, scope
   if (!workspace) {
     return connectResponse(false, { token: "" }, "invalid_project", "This license endpoint was not found.", 404);
   }
+  if (await publicApiShouldShed(workspace.id)) {
+    return connectResponse(
+      false,
+      { token: "" },
+      "api_load_shedding",
+      "The license API is temporarily shedding load. Try again shortly.",
+      503,
+    );
+  }
 
-  const ipLimit = await rateLimit(`kuro-connect:ip:${workspace.id}:${ip}`, 60, 60);
+  const ipLimit = await fastRateLimit(`kuro-connect:ip:${workspace.id}:${ip}`, 60, 60);
   if (!ipLimit.allowed) {
     return connectResponse(false, { token: "" }, "rate_limited", "Too many requests. Slow down.", 429);
   }
@@ -136,19 +160,8 @@ export async function kuroConnectPost(request: Request, projectId: string, scope
   const productSlug = scopedProductSlug ?? game;
   const key = parsed.data.user_key;
   const serial = parsed.data.serial;
-  const keyLimit = await rateLimit(
-    `kuro-connect:key:${workspace.id}:${hashKey(key).slice(0, 24)}`,
-    20,
-    60,
-  );
-  if (!keyLimit.allowed) {
-    return connectResponse(false, { token: "" }, "rate_limited", "Too many attempts for this key.", 429);
-  }
 
-  const product = await dbRead.query.products.findFirst({
-    where: and(eq(products.workspaceId, workspace.id), eq(products.slug, productSlug)),
-    columns: { id: true, slug: true, allowLegacyConnect: true, serviceStatus: true, active: true, maintenanceMessage: true },
-  });
+  const product = await getPublicProductConfig(workspace.id, productSlug);
   if (!product) {
     return connectResponse(false, { token: "" }, "invalid_application", "This application was not found.", 404);
   }
@@ -160,6 +173,24 @@ export async function kuroConnectPost(request: Request, projectId: string, scope
   }
   if (product.serviceStatus === "maintenance") {
     return connectResponse(false, { token: "" }, "application_maintenance", product.maintenanceMessage, 503);
+  }
+
+  const quotaLimit = await fastRateLimit(
+    `kuro-connect:quota:${product.id}`,
+    product.apiQuotaPerMinute,
+    60,
+  );
+  if (!quotaLimit.allowed) {
+    return connectResponse(false, { token: "" }, "rate_limited", "This application has reached its API quota. Try again shortly.", 429);
+  }
+
+  const keyLimit = await fastRateLimit(
+    `kuro-connect:key:${workspace.id}:${hashKey(key).slice(0, 24)}`,
+    20,
+    60,
+  );
+  if (!keyLimit.allowed) {
+    return connectResponse(false, { token: "" }, "rate_limited", "Too many attempts for this key.", 429);
   }
 
   let compatibilitySecret: string;

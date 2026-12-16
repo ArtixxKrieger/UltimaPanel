@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { after } from "next/server";
-import { logAudit } from "@/lib/audit";
+import { logAudit, shouldAuditRejectedValidation } from "@/lib/audit";
 import { findActiveBlacklistEntry } from "@/lib/blacklist";
 import { databaseErrorText, db, dbRead } from "@/lib/db";
 import { licenses, type Product } from "@/lib/db/schema";
@@ -214,18 +214,30 @@ async function reject(
   targetType = "license",
   message?: string,
 ): Promise<ValidationResponse> {
-  after(() =>
-    logAudit({
+  const hwid = normalizeHwid(args.hwid);
+  const ip = normalizeIpAddress(args.ip);
+  if (
+    shouldAuditRejectedValidation({
       workspaceId: args.workspaceId,
-      actorType: "api",
-      actorLabel: "license-api",
-      action: `license.validate.${code}`,
-      targetType,
-      targetId: targetId ?? null,
-      metadata: { hwid: normalizeHwid(args.hwid) },
-      ip: normalizeIpAddress(args.ip),
-    }),
-  );
+      code,
+      ip,
+      hwid,
+      key: hashKey(args.key),
+    })
+  ) {
+    after(() =>
+      logAudit({
+        workspaceId: args.workspaceId,
+        actorType: "api",
+        actorLabel: "license-api",
+        action: `license.validate.${code}`,
+        targetType,
+        targetId: targetId ?? null,
+        metadata: { hwid },
+        ip,
+      }),
+    );
+  }
   return { valid: false, code, message: message ?? MESSAGES[code] };
 }
 

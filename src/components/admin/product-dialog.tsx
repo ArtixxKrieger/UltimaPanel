@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, AppWindow, Loader2, Pencil, Plus, Trash2, Wallet } from "lucide-react";
+import { AlertTriangle, AppWindow, Check, Loader2, Pencil, Plus, Trash2, Wallet } from "lucide-react";
 import { useActionState, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -34,6 +34,7 @@ export type ProductRecord = {
   maintenanceMessage: string;
   requireHmac: boolean;
   requireEncryption: boolean;
+  apiQuotaPerMinute: number;
   allowLegacyConnect: boolean;
   remoteConfig: Record<string, unknown>;
   defaultDurationDays: number;
@@ -131,10 +132,15 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
               Keys embedded in client apps can be extracted. HMAC and encryption add friction; they do not replace server-side authorization or HTTPS.
             </p>
             <div className="mt-3 space-y-2.5">
-              <label className="flex items-start gap-2 text-xs text-fg">
-                <input type="checkbox" name="requireHmac" defaultChecked={product?.requireHmac ?? true} className="mt-0.5 size-3.5 accent-[var(--color-accent)]" />
-                <span>Require HMAC signatures on API v1 requests</span>
-              </label>
+              <div className="flex items-start gap-2 text-xs text-fg">
+                <Check className="mt-0.5 size-3.5 shrink-0 text-accent" />
+                <span>
+                  HMAC-SHA256 signatures are required on all API v1 requests
+                  <span className="mt-1 block text-[11px] leading-relaxed text-muted">
+                    Unsigned requests are rejected before license validation. Use the SDK generator for signed clients.
+                  </span>
+                </span>
+              </div>
               <label className="flex items-start gap-2 text-xs text-fg">
                 <input type="checkbox" name="requireEncryption" defaultChecked={product?.requireEncryption ?? false} className="mt-0.5 size-3.5 accent-[var(--color-accent)]" />
                 <span>
@@ -145,8 +151,11 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
                 </span>
               </label>
               <label className="flex items-start gap-2 text-xs text-fg">
-                <input type="checkbox" name="allowLegacyConnect" defaultChecked={product?.allowLegacyConnect ?? true} className="mt-0.5 size-3.5 accent-[var(--color-accent)]" />
-                <span>Allow the legacy MD5 <code className="mono">/connect</code> endpoint</span>
+                <input type="checkbox" name="allowLegacyConnect" defaultChecked={product?.allowLegacyConnect ?? false} className="mt-0.5 size-3.5 accent-[var(--color-accent)]" />
+                <span>
+                  Allow the legacy MD5 <code className="mono">/connect</code> endpoint
+                  <span className="mt-1 block text-[11px] leading-relaxed text-warning">Legacy clients are unsigned and exempt from HMAC; use only for old compatibility.</span>
+                </span>
               </label>
             </div>
             <div className="mt-3 flex items-start gap-2 rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-[11px] leading-relaxed text-warning">
@@ -157,6 +166,17 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
               </p>
             </div>
           </div>
+
+          <Field label="API quota (requests per minute)" hint="Per-application cap across all devices. Excess requests are rejected before license validation.">
+            <Input
+              name="apiQuotaPerMinute"
+              type="number"
+              min={60}
+              max={100000}
+              defaultValue={product?.apiQuotaPerMinute ?? 1200}
+              required
+            />
+          </Field>
 
           <Field label="Remote config (JSON)" hint="Delivered to a client only after its license validates. Use an object, for example {&quot;feature_a&quot;: true}.">
             <Textarea

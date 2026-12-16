@@ -2,28 +2,32 @@ import { and, eq } from "drizzle-orm";
 import { ShieldCheck } from "lucide-react";
 import { AccentColorForm } from "@/components/admin/accent-color-form";
 import { PanelNameForm } from "@/components/admin/panel-name-form";
+import { PublicApiModeForm } from "@/components/admin/public-api-mode-form";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page";
 import { DEFAULT_ACCENT_COLOR, normalizeAccentColor } from "@/lib/accent";
 import { dbRead } from "@/lib/db";
 import { appSettings, workspaces } from "@/lib/db/schema";
 import { requireOwnerPage } from "@/lib/admin";
+import { PUBLIC_API_MODE_KEY, publicApiEnvShed } from "@/lib/public-api-guard";
 
 export const metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
   const { workspaceId } = await requireOwnerPage();
-  const [nameSetting, accentSetting, workspace] = await Promise.all([
+  const [nameSetting, accentSetting, apiModeSetting, workspace] = await Promise.all([
     dbRead.query.appSettings.findFirst({ where: and(eq(appSettings.workspaceId, workspaceId), eq(appSettings.key, "panel_name")) }),
     dbRead.query.appSettings.findFirst({ where: and(eq(appSettings.workspaceId, workspaceId), eq(appSettings.key, "accent_color")) }),
+    dbRead.query.appSettings.findFirst({ where: and(eq(appSettings.workspaceId, workspaceId), eq(appSettings.key, PUBLIC_API_MODE_KEY)) }),
     dbRead.query.workspaces.findFirst({ where: eq(workspaces.id, workspaceId) }),
   ]);
   if (!workspace) throw new Error("Workspace not found.");
 
   const panelName = typeof nameSetting?.value === "string" ? nameSetting.value : "Ultima Panel";
   const accentColor = normalizeAccentColor(accentSetting?.value ?? DEFAULT_ACCENT_COLOR);
+  const apiMode = apiModeSetting?.value === "shed" ? "shed" : "normal";
   const appUrl = (process.env.NEXT_PUBLIC_APP_URL ?? "https://your-app.vercel.app").replace(/\/$/, "");
-  const validationEndpoint = `${appUrl}/api/v1/projects/${workspace.publicId}/validate`;
+  const validationEndpoint = `${appUrl}/api/v1/projects/${workspace.publicId}/applications/[applicationSlug]/validate`;
 
   return (
     <div className="space-y-5">
@@ -53,12 +57,24 @@ export default async function SettingsPage() {
         </CardContent>
       </Card>
 
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>Public API load shedding</CardTitle>
+            <CardDescription>Emergency switch that pauses public license API traffic while keeping the admin panel available.</CardDescription>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <PublicApiModeForm mode={apiMode} envOverride={publicApiEnvShed()} />
+        </CardContent>
+      </Card>
+
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <div>
-              <CardTitle>Your validation endpoint</CardTitle>
-              <CardDescription>Use this project-specific URL in the apps connected to this workspace.</CardDescription>
+              <CardTitle>Your validation endpoint pattern</CardTitle>
+              <CardDescription>Replace <code className="mono">[applicationSlug]</code> with the application API ID. HMAC-signed requests are required.</CardDescription>
             </div>
           </CardHeader>
           <CardContent>
@@ -90,7 +106,7 @@ export default async function SettingsPage() {
                 shelf life.
               </li>
               <li>
-                <span className="text-fg">Rate limits:</span> per-IP and per-key throttling across public endpoints, with optional Redis-backed distributed limits and WAF rules recommended for production.
+                <span className="text-fg">Rate limits:</span> mandatory HMAC-SHA256 signatures, per-application quotas, per-IP/per-key throttling, and Vercel WAF/edge rules for production.
               </li>
               <li>
                 <span className="text-fg">Audit trail:</span> admin actions, key reveals, activations, reseller
@@ -110,10 +126,9 @@ export default async function SettingsPage() {
         </CardHeader>
         <CardContent>
           <pre className="mono max-w-full overflow-x-auto whitespace-pre-wrap break-all rounded-lg border border-line bg-ink-2 p-3 text-[11px] leading-relaxed text-fg/80">
-{`# Validate (public, rate limited)
-curl -X POST ${validationEndpoint} \\
-  -H 'content-type: application/json' \\
-  -d '{"key":"YOUR-GENERATED-LICENSE-KEY","hwid":"abc123"}'`}
+{`# Validate (HMAC-signed application endpoint)
+# Generate a ready-to-run client from SDK & API.
+POST ${validationEndpoint}`}
           </pre>
         </CardContent>
       </Card>

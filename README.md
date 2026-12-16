@@ -47,8 +47,9 @@ content-type: application/json
 { "key": "YOUR-GENERATED-LICENSE-KEY", "hwid": "stable-install-id", "appVersion": "1.0.0" }
 ```
 
-New applications require HMAC-SHA256 request signatures by default; optional AES-256-GCM encrypts
-and authenticates request and response bodies. The SDK generator builds the selected application's
+HMAC-SHA256 request signatures are mandatory for all API v1 application endpoints (existing
+applications are migrated to required HMAC); optional AES-256-GCM encrypts and authenticates request
+and response bodies. The SDK generator builds the selected application's
 endpoint and includes validation and heartbeat helpers for C++, cURL, and GameGuardian Lua. The Lua
 client supports HMAC signing with automatic server-time synchronization when the device clock is off,
 falls back to signed query parameters and then signed JSON body fields when GameGuardian drops custom
@@ -63,10 +64,11 @@ boundary. RSA response signing is not implemented.
 
 The matching heartbeat endpoint is
 `POST /api/v1/projects/{projectId}/applications/{applicationSlug}/heartbeat`. Older
-`/products/{productSlug}/...` paths remain aliases. The workspace-wide endpoint is for unscoped
-licenses, and the old `POST /api/v1/validate` route remains restricted to the migrated default
-workspace. The generated legacy `/connect` route uses the Kuro-compatible MD5 protocol and is
-compatibility-only; it can be disabled per application.
+`/products/{productSlug}/...` paths remain aliases. Unsigned `POST /api/v1/validate` and
+`POST /api/v1/projects/{projectId}/validate` are retired (`410 hmac_required`). The generated legacy
+`/connect` route uses the Kuro-compatible MD5 protocol and is compatibility-only; applications
+default to disabled (migration 0017 also disables it for existing applications) and it can be
+re-enabled per application if needed.
 
 Successful checks return `valid: true` and `code: "valid"`, plus `license.deviceLimit` and
 `license.activeDevices`. The endpoint enforces application scope, version minimums, service state,
@@ -99,5 +101,9 @@ starts on first successful activation; `durationDays: 0` means lifetime. Each li
 own device limit. Audit records are retained for 30 days, and an hourly Vercel Cron job prunes audit
 logs, stale rate-limit rows, and expired blacklist entries in bounded
 batches; configure `CRON_SECRET` in the Vercel project for the cleanup endpoint to authenticate.
-For distributed rate limiting and HMAC nonce storage at high traffic, configure
-`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`; otherwise the app falls back to Postgres.
+Public API endpoints use per-application quotas, mandatory HMAC, fast in-memory/Redis rate limits
+(no Postgres amplification on flood traffic), sampled rejection audit logs, and an owner load-shedding
+switch in Settings. For distributed rate limiting and nonce replay protection at high traffic,
+configure `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`; without it public hot paths use
+per-instance memory and only low-volume 2FA limits fall back to Postgres. See
+[docs/ATTACK_PLAYBOOK.md](./docs/ATTACK_PLAYBOOK.md) for Vercel Firewall rules and the incident runbook.

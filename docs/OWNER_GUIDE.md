@@ -100,6 +100,9 @@ Set these values in `.env.local`:
 | `LICENSE_KEY_ENCRYPTION_SECRET` | Independent random secret used to encrypt recoverable license keys and TOTP secrets. Legacy `KEY_ENCRYPTION_SECRET` is still accepted as a fallback. |
 | `APPLICATION_API_SECRET` | Optional separate secret used to derive application HMAC/AES-GCM and legacy Kuro credentials. Falls back to `KEY_ENCRYPTION_SECRET`. |
 | `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Optional Upstash Redis REST credentials for distributed rate limits and nonce replay protection. |
+| `PUBLIC_API_MODE` | Optional emergency override (`shed`) that pauses public API traffic while keeping the panel online. Normally controlled from Settings. |
+| `PUBLIC_API_BREAKER_PER_10S` | Per-instance public API burst threshold before load shedding (default 800). |
+| `AUDIT_REJECTION_LIMIT` | Maximum rejected-validation audit rows per instance per minute (default 300). |
 | `CRON_SECRET` | Header-safe random secret used to authenticate Vercel's hourly housekeeping cron request. |
 | `NEXT_PUBLIC_APP_URL` | Local or deployed app origin, without a trailing slash. |
 | `ADMIN_EMAILS` | Optional comma-separated owner email allowlist for recovery/bootstrap. |
@@ -269,11 +272,12 @@ The modern endpoints are:
 - `POST /api/v1/projects/{projectId}/applications/{applicationSlug}/heartbeat`
 
 For compatibility, the older `/products/{productSlug}/validate` and `/products/{productSlug}/heartbeat`
-paths remain aliases. The workspace-wide endpoint is for unscoped licenses; an application-bound
-key must use its application's endpoint. The old `/api/v1/validate` route remains restricted to
-the migrated default workspace.
+paths remain aliases. Application-bound keys must use their application's endpoint. Unsigned
+`/api/v1/validate` and `/api/v1/projects/{projectId}/validate` are retired and return
+`410 hmac_required`.
 
-New applications require HMAC signatures by default. The SDK generator includes the current
+HMAC-SHA256 signatures are mandatory for all API v1 application endpoints (the migration sets
+existing applications to required HMAC). The SDK generator includes the current
 application URL and request-signing logic. It signs the HTTP method, request path, timestamp, nonce,
 and SHA-256 hash of the transmitted body using the application's derived HMAC key. The server
 rejects stale timestamps, invalid signatures, and replayed requests. If AES-256-GCM is enabled, the
@@ -374,15 +378,16 @@ This mode exists only for compatibility: MD5 is not a modern signature, and its 
 secret is embedded in the client binary and can be extracted. Use the HTTPS/JSON API for new apps.
 The compatibility secret is derived from `APPLICATION_API_SECRET` (falling back to `KEY_ENCRYPTION_SECRET`); keep that server secret stable or
 previously generated Kuro clients will stop verifying responses. The legacy route is controlled by
-the application's **Allow legacy MD5 /connect** setting; it does not use HMAC, AES-GCM, or RSA.
+the application's **Allow legacy MD5 /connect** setting (off by default for new applications and
+disabled for existing applications by migration `0017_public_api_hardening`); it does not use HMAC,
+AES-GCM, or RSA.
 
-### Plain JSON examples (protection disabled only)
+### Plain JSON examples (body shape only)
 
-The following minimal examples do **not** sign requests or encrypt bodies. They work only when both
-**Require HMAC** and **Require AES-256-GCM** are disabled for the application. This is not the
-recommended production configuration. For protected applications, use the generated modern C++
-or GameGuardian Lua SDK, which include validation and heartbeat helpers. The legacy selection
-generates the Kuro-compatible C++/ImGui or Lua protocol.
+The following minimal examples show the request body shape but omit the mandatory HMAC-SHA256
+signature headers; live API v1 requests without a valid signature are rejected. Use the generated
+modern C++ or GameGuardian Lua SDK, which include signing, validation, and heartbeat helpers. The
+legacy selection generates the Kuro-compatible C++/ImGui or Lua protocol.
 
 ```ts
 type Validation = { valid: boolean; code: string; message: string };
@@ -459,8 +464,8 @@ curl -sS -X POST "https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/applic
   -d '{"key":"PASTE-A-KEY-HERE","hwid":"test-install-001","appVersion":"1.0.0"}'
 ```
 
-This example works only when HMAC and encryption are disabled for that application. For protected
-applications, use the SDK generator's API tester or generated client. Use a real test key from the
+This simplistic curl example omits HMAC and will be rejected (`signature_required`). Use the SDK
+generator's API tester or generated client for signed requests. Use a real test key from the
 panel. Every key requires an HWID. The first valid check activates the supplied device; additional
 unique devices are accepted until the key's device limit is reached. A new HWID beyond the limit
 receives `device_limit_reached`.
@@ -471,7 +476,8 @@ The panel applies several defense layers:
 
 - **Security headers:** CSP, frame denial, MIME sniffing protection, referrer policy, permissions policy, HSTS, and disabled X-Powered-By. Panel and API responses are marked noindex.
 - **Edge request throttling:** middleware limits requests per IP for pages, auth, API, admin, health, and cron routes, and blocks common scanner paths such as `.env`, `.git`, and PHP probes.
-- **Rate limits:** auth mutations, public validation/heartbeat endpoints, legacy `/connect`, and 2FA verification attempts are limited across serverless instances. Configure Upstash Redis (`UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`) for low-latency distributed limits; without it the app falls back to Postgres and the hourly cleanup cron.
+- **Rate limits and quotas:** public validation/heartbeat and legacy `/connect` use fast in-memory/Redis limits plus per-application quotas (default 1200 requests/minute, configurable in Applications) and mandatory HMAC, keeping Postgres out of flood hot paths. Auth proxy mutations use fast limits; only low-volume 2FA limits fall back to Postgres when Redis is not configured. Rejected-validation audit rows are deduplicated/capped per instance.
+- **Emergency load shedding:** owner can pause public API traffic from **Settings → Public API load shedding** (or set `PUBLIC_API_MODE=shed`), returning fast `503 api_load_shedding` while admin/login stay available. `PUBLIC_API_BREAKER_PER_10S` provides a per-instance burst breaker.
 - **Payload limits:** public API routes reject wrong content types and oversized bodies before parsing.
 - **CSRF/origin checks:** cookie-authenticated mutation requests must match the panel host; public API endpoints remain CORS-enabled for client apps.
 - **XSS/input safety:** React escapes rendered values, no raw HTML sinks are used, free-text inputs are sanitized, output URLs are restricted to http(s), JSON config strings have control characters stripped, and IDs are UUID-validated.
@@ -479,7 +485,7 @@ The panel applies several defense layers:
 - **Headers:** scripts use a per-request nonce CSP with `strict-dynamic`; style-src still permits inline styles required by the UI.
 - **Housekeeping:** an hourly cron removes audit logs older than 30 days, stale rate-limit rows, and expired blacklist entries in bounded batches.
 
-For production on Vercel, also enable Vercel Firewall/WAF and rate limiting rules for `/api/` and `/auth/` as an outer layer, keep `LICENSE_KEY_ENCRYPTION_SECRET`, `APPLICATION_API_SECRET`, `NEON_AUTH_COOKIE_SECRET`, and `CRON_SECRET` long and secret, and never expose `DATABASE_URL` to the browser. Application-layer limits are not a substitute for a CDN/WAF DDoS provider.
+For production on Vercel, enable Vercel Firewall/WAF rules: challenge `/admin` and `/auth`, rate limit `/api/auth/*` and `/api/v1/*`, and block junk paths. Keep `LICENSE_KEY_ENCRYPTION_SECRET`, `APPLICATION_API_SECRET`, `NEON_AUTH_COOKIE_SECRET`, and `CRON_SECRET` long and secret, and never expose `DATABASE_URL` to the browser. See [ATTACK_PLAYBOOK.md](./ATTACK_PLAYBOOK.md) for the full Vercel setup, monitoring, and incident checklist.
 
 ## Deploy to Vercel
 

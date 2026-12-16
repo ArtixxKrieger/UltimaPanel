@@ -13,6 +13,7 @@ import { durationToMinutes, MAX_DURATION_MINUTES } from "@/lib/duration";
 import { isValidAccentColor, normalizeAccentColor } from "@/lib/accent";
 import { cleanText } from "@/lib/sanitize";
 import { workspaceSettingsTag } from "@/lib/workspace-settings";
+import { PUBLIC_API_MODE_KEY, publicApiModeTag } from "@/lib/public-api-guard";
 
 const blacklistSchema = z.object({
   type: z.enum(["ip", "hwid"]),
@@ -163,6 +164,42 @@ export async function saveAccentColorAction(_prev: ActionResult, formData: FormD
     revalidatePath("/admin", "layout");
     revalidatePath("/admin/settings");
     return { ok: true, message: "Accent color saved." };
+  } catch (error) {
+    return { ok: false, message: errorMessage(error) };
+  }
+}
+
+export async function savePublicApiModeAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  try {
+    const owner = await requireOwner();
+    const mode = formData.get("mode") === "shed" ? "shed" : "normal";
+    await db
+      .insert(appSettings)
+      .values({ workspaceId: owner.workspaceId, key: PUBLIC_API_MODE_KEY, value: mode, updatedAt: new Date() })
+      .onConflictDoUpdate({
+        target: [appSettings.workspaceId, appSettings.key],
+        set: { value: mode, updatedAt: new Date() },
+      });
+    await logAudit({
+      workspaceId: owner.workspaceId,
+      actorType: "admin",
+      actorId: owner.id,
+      actorLabel: owner.email,
+      action: "settings.public_api_mode.updated",
+      targetType: "settings",
+      targetId: PUBLIC_API_MODE_KEY,
+      metadata: { mode },
+    });
+    revalidateTag(workspaceSettingsTag(owner.workspaceId), { expire: 0 });
+    revalidateTag(publicApiModeTag(owner.workspaceId), { expire: 0 });
+    revalidatePath("/admin/settings");
+    return {
+      ok: true,
+      message:
+        mode === "shed"
+          ? "Public API is now shedding load. Admin access remains available."
+          : "Public API is serving traffic normally.",
+    };
   } catch (error) {
     return { ok: false, message: errorMessage(error) };
   }

@@ -120,6 +120,13 @@
       "when": 1797327000000,
       "tag": "0016_drop_webhook_deliveries",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797395591086,
+      "tag": "0017_public_api_hardening",
+      "breakpoints": true
     }
   ]
 }

@@ -1,7 +1,7 @@
 "use server";
 
 import { and, eq, notExists, sql } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { z } from "zod";
 import { requireAdmin, requireOwner, requireTwoFactorEnabled } from "@/lib/admin";
 import { errorMessage, type ActionResult } from "@/lib/action-shared";
@@ -10,6 +10,7 @@ import { databaseErrorText, db, dbRead } from "@/lib/db";
 import { licenses, products } from "@/lib/db/schema";
 import { slugify } from "@/lib/utils";
 import { PRICE_UNITS } from "@/lib/pricing";
+import { publicProductConfigTag } from "@/lib/public-api-config";
 import { cleanMultiline, cleanText, isSafeHttpUrl, isSafeUuid, sanitizeJsonStrings } from "@/lib/sanitize";
 
 const applicationSchema = z.object({
@@ -26,11 +27,11 @@ const applicationSchema = z.object({
     z.string().max(2048).refine(isSafeHttpUrl, "Enter a valid http or https URL."),
   ]).optional(),
   maintenanceMessage: z.string().min(1).max(500),
-  requireHmac: z.boolean(),
   requireEncryption: z.boolean(),
   allowLegacyConnect: z.boolean(),
   remoteConfig: z.record(z.string(), z.unknown()),
   defaultDurationDays: z.coerce.number().int().min(0).max(36_500),
+  apiQuotaPerMinute: z.coerce.number().int().min(60).max(100_000),
   active: z.boolean(),
 });
 
@@ -60,11 +61,11 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
       maintenanceMessage:
         cleanMultiline(formData.get("maintenanceMessage"), 500) ||
         "Server is under maintenance. Please try again later.",
-      requireHmac: formData.get("requireHmac") === "on",
       requireEncryption: formData.get("requireEncryption") === "on",
       allowLegacyConnect: formData.get("allowLegacyConnect") === "on",
       remoteConfig,
       defaultDurationDays: formData.get("defaultDurationDays"),
+      apiQuotaPerMinute: formData.get("apiQuotaPerMinute") ?? 1200,
       active: formData.get("active") === "on",
     });
     if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid input" };
@@ -92,11 +93,12 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
           heartbeatIntervalSeconds: parsed.data.heartbeatIntervalSeconds,
           forceUpdateUrl: parsed.data.forceUpdateUrl || null,
           maintenanceMessage: parsed.data.maintenanceMessage,
-          requireHmac: parsed.data.requireHmac,
+          requireHmac: true,
           requireEncryption: parsed.data.requireEncryption,
           allowLegacyConnect: parsed.data.allowLegacyConnect,
           remoteConfig: parsed.data.remoteConfig,
           defaultDurationDays: parsed.data.defaultDurationDays,
+          apiQuotaPerMinute: parsed.data.apiQuotaPerMinute,
           active: parsed.data.active,
           updatedAt: new Date(),
         })
@@ -120,11 +122,12 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
         heartbeatIntervalSeconds: parsed.data.heartbeatIntervalSeconds,
         forceUpdateUrl: parsed.data.forceUpdateUrl || null,
         maintenanceMessage: parsed.data.maintenanceMessage,
-        requireHmac: parsed.data.requireHmac,
+        requireHmac: true,
         requireEncryption: parsed.data.requireEncryption,
         allowLegacyConnect: parsed.data.allowLegacyConnect,
         remoteConfig: parsed.data.remoteConfig,
         defaultDurationDays: parsed.data.defaultDurationDays,
+        apiQuotaPerMinute: parsed.data.apiQuotaPerMinute,
         active: parsed.data.active,
       });
     }
@@ -140,6 +143,7 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
       metadata: { name: parsed.data.name, slug },
     });
 
+    revalidateTag(publicProductConfigTag(admin.workspaceId), { expire: 0 });
     revalidatePath("/admin/products");
     revalidatePath("/admin/licenses");
     revalidatePath("/admin/sdk");
@@ -287,6 +291,7 @@ export async function deleteProductAction(id: string): Promise<ActionResult> {
       metadata: { name: deleted.name },
     });
 
+    revalidateTag(publicProductConfigTag(owner.workspaceId), { expire: 0 });
     revalidatePath("/admin/products");
     revalidatePath("/admin/licenses");
     revalidatePath("/admin/sdk");
@@ -318,6 +323,7 @@ export async function toggleProductAction(id: string, active: boolean): Promise<
       targetType: "application",
       targetId: id,
     });
+    revalidateTag(publicProductConfigTag(admin.workspaceId), { expire: 0 });
     revalidatePath("/admin/products");
     revalidatePath("/admin/licenses");
     revalidatePath("/admin/sdk");

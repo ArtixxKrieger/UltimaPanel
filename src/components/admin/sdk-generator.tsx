@@ -77,7 +77,7 @@ export function SdkConsole({
   const productBase = `${projectBase}/applications/${encodeURIComponent(product.slug)}`;
   const endpoint = effectiveSdkType === "kuro" ? `${productBase}/connect` : `${productBase}/validate`;
   const heartbeatEndpoint = `${productBase}/heartbeat`;
-  const curlAllowed = effectiveSdkType === "kuro" || (!product.requireHmac && !product.requireEncryption);
+  const curlAllowed = effectiveSdkType === "kuro";
   const luaAllowed = effectiveSdkType === "kuro" || !product.requireEncryption;
   const code = (format: CodeFormat) => {
     if (format === "cpp") {
@@ -397,23 +397,21 @@ async function prepareProtectedRequest(
   }
 
   const headers: Record<string, string> = { "content-type": "application/json" };
-  if (product.requireHmac) {
-    const timestamp = String(Math.floor(Date.now() / 1000));
-    const nonce = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(18)));
-    const bodyHash = bytesToHex(await crypto.subtle.digest("SHA-256", encoder.encode(body)));
-    const canonical = `POST\n${pathname}\n${timestamp}\n${nonce}\n${bodyHash}`;
-    const key = await crypto.subtle.importKey(
-      "raw",
-      hexToBytes(product.hmacKey),
-      { name: "HMAC", hash: "SHA-256" },
-      false,
-      ["sign"],
-    );
-    const signature = bytesToHex(await crypto.subtle.sign("HMAC", key, encoder.encode(canonical)));
-    headers["x-ultima-timestamp"] = timestamp;
-    headers["x-ultima-nonce"] = nonce;
-    headers["x-ultima-signature"] = signature;
-  }
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const nonce = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(18)));
+  const bodyHash = bytesToHex(await crypto.subtle.digest("SHA-256", encoder.encode(body)));
+  const canonical = `POST\n${pathname}\n${timestamp}\n${nonce}\n${bodyHash}`;
+  const key = await crypto.subtle.importKey(
+    "raw",
+    hexToBytes(product.hmacKey),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = bytesToHex(await crypto.subtle.sign("HMAC", key, encoder.encode(canonical)));
+  headers["x-ultima-timestamp"] = timestamp;
+  headers["x-ultima-nonce"] = nonce;
+  headers["x-ultima-signature"] = signature;
   return { body, headers };
 }
 

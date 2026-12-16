@@ -38,7 +38,8 @@ when adding routes, actions, tables, settings keys, or shared modules.
 | SDK generator | `src/lib/sdk-templates.ts`, `src/components/admin/sdk-generator.tsx` |
 | PWA / install / offline | `src/app/manifest.ts`, `public/sw.js`, `src/app/offline/page.tsx`, `src/components/pwa-*.tsx` |
 | Database schema and migrations | `src/lib/db/schema.ts`, `drizzle/` |
-| Public validation API | `src/app/api/v1/`, `src/lib/application-api.ts`, `src/lib/kuro-connect-api.ts` |
+| Public validation API | `src/app/api/v1/`, `src/lib/application-api.ts`, `src/lib/kuro-connect-api.ts`, `src/lib/public-api-config.ts`, `src/lib/public-api-guard.ts` |
+| Load shedding, quotas, attack response | `src/lib/public-api-guard.ts`, `src/actions/settings-actions.ts`, `src/app/admin/settings/page.tsx`, `docs/ATTACK_PLAYBOOK.md` |
 
 ## Directory map
 
@@ -74,12 +75,15 @@ when adding routes, actions, tables, settings keys, or shared modules.
   - `license.ts` — atomic credit-charged key issuance (`issue_licenses_charged`) and validation;
     delegates device-slot claims, expiry start, and counters to `claim_license_device`.
   - `pricing.ts` — per-hour/per-day duration pricing and `MAX_KEY_COST_CREDITS`.
-  - `rate-limit.ts` — Upstash Redis REST when configured, Postgres fallback for limits and one-time HMAC nonces.
+  - `rate-limit.ts` — `fastRateLimit` (Redis or per-instance memory) for public/auth hot paths; durable Postgres fallback only for low-volume admin/2FA `rateLimit`; bounded memory nonce fallback when Redis is absent.
   - `read-body.ts`, `ip.ts`, `user-error.ts`, `sanitize.ts` — bounded body reads, IP normalization, safe errors, sanitization.
-  - `application-api.ts`, `application-security.ts`, `license-api.ts`, `kuro-connect-api.ts` — public API handlers and HMAC/AES helpers.
+  - `application-api.ts`, `application-security.ts`, `license-api.ts`, `kuro-connect-api.ts` — public API handlers and mandatory HMAC/AES helpers.
+  - `public-api-config.ts` — cached application config + negative cache invalidation tag.
+  - `public-api-guard.ts` — owner load-shedding mode cache, env override, burst breaker, and throttled load-shed log.
+  - `audit.ts` — audit writer plus rejected-validation audit sampling (`shouldAuditRejectedValidation`).
   - `totp.ts`, `two-factor-policy.ts` — RFC 6238 TOTP step verification (replay-protected), recovery codes, and 2FA-gated actions.
   - `db/index.ts` — `db` (non-retrying mutations) and `dbRead` (read-only retrying client); never retry mutations.
-  - `db/schema.ts` — single Drizzle schema file and inferred row types. Migrations are in `drizzle/` (`0010`–`0016` cover security/scale fixes, pricing, and automation/Discord removal).
+  - `db/schema.ts` — single Drizzle schema file and inferred row types. Migrations are in `drizzle/` (`0010`–`0017` cover security/scale fixes, pricing, automation/Discord removal, mandatory HMAC, and per-app API quotas).
   - `sdk-templates.ts` — generated C++ / cURL / GameGuardian Lua SDK templates (pure string builders);
     UI lives in `src/components/admin/sdk-generator.tsx`.
   - `feature-catalog.ts` — landing-page feature copy.
@@ -156,6 +160,15 @@ when adding routes, actions, tables, settings keys, or shared modules.
 - deleting an application; removing an admin/reseller.
 
 Keep this list and `src/lib/two-factor-policy.ts` in sync when adding destructive admin operations.
+
+## Public API hardening / DDoS rules
+
+- API v1 application endpoints always require HMAC (`decodeApplicationRequest` passes `requireHmac: true`; products default/backfill `require_hmac = true`). Do not add an unsigned validation path. Legacy `/api/v1/validate` and `/api/v1/projects/{projectId}/validate` return `410 hmac_required`.
+- Every application has `api_quota_per_minute` (default 1200, check 60–100000). Enforce it via `fastRateLimit` before license validation on API v1 and legacy `/connect`; expose it in product settings.
+- Public/auth hot paths must use `fastRateLimit` (never Postgres). Only low-volume 2FA `rateLimit` may use the Postgres fallback. Rejected-validation audit rows are deduplicated/capped; do not remove that guard.
+- Public API handlers must call `publicApiShouldShed(workspaceId)` before product/license DB work and return `apiLoadSheddingResponse()` (503, `retry-after`). Owner switch is `app_settings.public_api_mode` (`normal`/`shed`) with tag invalidation; env override is `PUBLIC_API_MODE=shed`; per-instance breaker is `PUBLIC_API_BREAKER_PER_10S`.
+- Product config cache (`getPublicProductConfig`) is keyed by workspace+slug; call `revalidateTag(publicProductConfigTag(workspaceId), { expire: 0 })` after product create/update/toggle/delete. Keep workspace public-id positive/negative cache bounded.
+- See `docs/ATTACK_PLAYBOOK.md` for Vercel Firewall rules, monitoring, and incident steps. Vercel DDoS mitigation/WAF/Attack Mode/rate limits are available without Cloudflare; Attack Mode may block standalone API clients.
 
 ## GameGuardian Lua / AES note
 

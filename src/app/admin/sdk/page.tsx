@@ -48,12 +48,12 @@ export default async function SdkPage() {
   const projectBase = `${baseUrl}/api/v1/projects/${workspace.publicId}`;
   const legacyConfigured = Boolean(process.env.APPLICATION_API_SECRET || process.env.KEY_ENCRYPTION_SECRET);
   const sdkProducts = productsForSdk.map((product) => {
-    const credentials =
-      legacyConfigured && (product.requireHmac || product.requireEncryption)
-        ? deriveApplicationCredentials(workspaceId, product.id)
-        : { hmacKey: "", encryptionKey: "" };
+    const credentials = legacyConfigured
+      ? deriveApplicationCredentials(workspaceId, product.id)
+      : { hmacKey: "", encryptionKey: "" };
     return {
       ...product,
+      requireHmac: true,
       legacySecret:
         legacyConfigured && product.allowLegacyConnect
           ? deriveLegacyKuroSecret(workspaceId, product.id)
@@ -130,7 +130,7 @@ export default async function SdkPage() {
               Protected application API (HMAC + AES-GCM + heartbeat)
             </p>
             <p>
-              API v1 can require HMAC-SHA256 request signatures and AES-256-GCM encrypted request and response bodies.
+              API v1 requires HMAC-SHA256 request signatures on every validation/heartbeat request, with optional AES-256-GCM encrypted request and response bodies.
               The generated C++ SDK includes validation, heartbeat, HMAC, and AES-GCM helpers. The Lua
               (GameGuardian) SDK supports validation, heartbeat, and HMAC signing, but GameGuardian Lua cannot use
               AES-256-GCM; disable AES or use the C++ SDK for encrypted applications. Embedded key material can still

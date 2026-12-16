@@ -49,7 +49,7 @@ inline constexpr char kClientVersion[] = ${JSON.stringify(product.currentVersion
 inline constexpr char kHmacKeyHex[] = ${JSON.stringify(product.hmacKey)};
 inline constexpr char kEncryptionKeyHex[] = ${JSON.stringify(product.encryptionKey)};
 inline constexpr int kHeartbeatIntervalSeconds = ${product.heartbeatIntervalSeconds};
-inline constexpr bool kRequireHmac = ${product.requireHmac ? "true" : "false"};
+inline constexpr bool kRequireHmac = true;
 inline constexpr bool kRequireEncryption = ${product.requireEncryption ? "true" : "false"};
 
 struct ValidationResult {
@@ -517,7 +517,7 @@ export function luaGameGuardianSdk(
   const heartbeatPath = new URL(heartbeatEndpoint).pathname;
   const game = product.slug.toUpperCase();
   const safeName = product.name.replace(/[\r\n]+/g, " ");
-  const hmacRequired = sdkType === "json" && product.requireHmac;
+  const hmacRequired = sdkType === "json";
 
   const hmacHelpers = hmacRequired
     ? String.raw`

@@ -199,8 +199,11 @@ export default async function AdminOverviewPage() {
             <div className="min-w-0 rounded-xl border border-line-soft bg-ink-2 p-3 sm:p-4">
               <p className="text-[11px] uppercase tracking-wider text-muted">Example request · not executed</p>
               <pre className="mono mt-2 max-w-full whitespace-pre-wrap break-all text-[10px] leading-relaxed text-fg/80 sm:text-[11px]">
-{`POST /api/v1/projects/${workspace.publicId}/validate
+{`POST /api/v1/projects/${workspace.publicId}/applications/YOUR_APPLICATION_SLUG/validate
 content-type: application/json
+x-ultima-timestamp: <unix seconds>
+x-ultima-nonce: <unique nonce>
+x-ultima-signature: <HMAC-SHA256 signature>
 
 {
   "key": "YOUR-ISSUED-KEY",
