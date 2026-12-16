@@ -127,6 +127,13 @@
       "when": 1797395591086,
       "tag": "0017_public_api_hardening",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797406482529,
+      "tag": "0018_product_license_options",
+      "breakpoints": true
     }
   ]
 }

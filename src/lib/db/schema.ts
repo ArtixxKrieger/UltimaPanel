@@ -1,5 +1,6 @@
 import { relations, sql } from "drizzle-orm";
 import type { PriceUnit } from "@/lib/pricing";
+import type { LicenseOption } from "@/lib/license-options";
 import {
   bigint,
   boolean,
@@ -55,6 +56,7 @@ export const products = pgTable("products", {
   allowLegacyConnect: boolean("allow_legacy_connect").notNull().default(false),
   remoteConfig: jsonb("remote_config").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
   defaultDurationDays: integer("default_duration_days").notNull().default(30),
+  licenseOptions: jsonb("license_options").$type<LicenseOption[]>().notNull().default(sql`'[]'::jsonb`),
   apiQuotaPerMinute: integer("api_quota_per_minute").notNull().default(1200),
   priceCredits: integer("price_credits").notNull().default(0),
   priceUnit: text("price_unit").$type<PriceUnit>().notNull().default("day"),

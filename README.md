@@ -8,7 +8,7 @@ no customer login or customer dashboard: customer apps validate license keys thr
 
 - Owner/admin/reseller access with verified-email account invitations, one active panel session per account, password reset/change, QR-based TOTP 2FA with one-time recovery codes, and 2FA-gated bulk/destructive actions.
 - Separate owner workspaces with isolated applications, licenses, settings, audit history, and application-specific API URLs.
-- Owner, admin, and reseller management with role-specific credits and per-application per-hour/day key pricing.
+- Owner, admin, and reseller management with role-specific credits and per-application license duration/credit options.
 - Role-specific analytics pages for owners, admins, and resellers covering keys, validations, devices, application performance, credit usage, issuer performance, and reseller leaderboards.
 - Application service status, version gates, heartbeat settings, remote config, HMAC request signing, and optional AES-GCM payload encryption. GameGuardian Lua supports HMAC but not AES-GCM.
 - Random or custom key generation, bulk CSV export, reveal-on-demand, and encrypted key recovery.
@@ -80,7 +80,7 @@ the API; clients must submit the exact generated key.
 ## Reseller credits
 
 Owners have unlimited key generation. Admins and resellers pay the selected application's
-per-hour or per-day rate multiplied by the application's fixed license duration; application creation and key
+configured license option price (duration + credits); application creation and key
 extensions/duration changes are free. Owners can assign starting credits and adjust admin/reseller
 balances; admins can create resellers but only the owner can mint or change reseller credits.
 Charges and balance adjustments are recorded in role-specific ledgers and key issuance uses a single
@@ -98,7 +98,7 @@ npx drizzle-kit generate
 
 Keys are SHA-256 hashed for lookups and encrypted with AES-256-GCM for authorized reveal. Expiry
 starts on first successful activation; `durationDays: 0` means lifetime and is owner-only to generate or change. Each license records its
-own device limit. Audit records are retained for 30 days, and an hourly Vercel Cron job prunes audit
+own device limit. Applications store multiple license duration/credit options (`products.license_options`). Audit records are retained for 30 days, and an hourly Vercel Cron job prunes audit
 logs, stale rate-limit rows, and expired blacklist entries in bounded
 batches; configure `CRON_SECRET` in the Vercel project for the cleanup endpoint to authenticate.
 Public API endpoints use per-application quotas, mandatory HMAC, fast in-memory/Redis rate limits

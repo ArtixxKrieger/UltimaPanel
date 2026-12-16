@@ -83,7 +83,7 @@ when adding routes, actions, tables, settings keys, or shared modules.
   - `audit.ts` — audit writer plus rejected-validation audit sampling (`shouldAuditRejectedValidation`).
   - `totp.ts`, `two-factor-policy.ts` — RFC 6238 TOTP step verification (replay-protected), recovery codes, and 2FA-gated actions.
   - `db/index.ts` — `db` (non-retrying mutations) and `dbRead` (read-only retrying client); never retry mutations.
-  - `db/schema.ts` — single Drizzle schema file and inferred row types. Migrations are in `drizzle/` (`0010`–`0017` cover security/scale fixes, pricing, automation/Discord removal, mandatory HMAC, and per-app API quotas).
+  - `db/schema.ts` — single Drizzle schema file and inferred row types. Migrations are in `drizzle/` (`0010`–`0018` cover security/scale fixes, pricing, automation/Discord removal, mandatory HMAC, per-app API quotas, and per-application license options).
   - `sdk-templates.ts` — generated C++ / cURL / GameGuardian Lua SDK templates (pure string builders);
     UI lives in `src/components/admin/sdk-generator.tsx`.
   - `feature-catalog.ts` — landing-page feature copy.
@@ -143,10 +143,7 @@ when adding routes, actions, tables, settings keys, or shared modules.
 
 ## Pricing and exploit safeguards
 
-- Application cost = `priceCredits × durationDays` (or × durationDays × 24 for hourly), capped by
-  `MAX_KEY_COST_CREDITS`. Each application has a fixed license duration (`defaultDurationDays`);
-  generated keys use that duration instead of a client-supplied value. Only owners can set a
-  lifetime product duration (0) or generate/change a key to lifetime; admins and resellers are blocked server-side.
+- Application cost comes from the selected entry in `products.license_options` (`{ days, priceCredits }[]`), capped by `MAX_KEY_COST_CREDITS`. The product dialog manages multiple duration/credit tiers; generated keys choose a configured option rather than trusting client-supplied prices. Only owners can generate or change a key to lifetime (0 days); admins/resellers are blocked server-side, and admins cannot lower the minimum per-day option rate. `defaultDurationDays`/`priceCredits`/`priceUnit` are legacy compatibility columns synced from the primary option.
 - Admins/resellers cannot extend/change duration of paid keys (owner-only). Admins cannot lower an
   application's effective daily rate. Keep these guards in actions server-side.
 - Key generation cost, wallet identity, and total batch cost are computed server-side from the
@@ -167,6 +164,7 @@ Keep this list and `src/lib/two-factor-policy.ts` in sync when adding destructiv
 
 - API v1 application endpoints always require HMAC (`decodeApplicationRequest` passes `requireHmac: true`; products default/backfill `require_hmac = true`). Do not add an unsigned validation path. Legacy `/api/v1/validate` and `/api/v1/projects/{projectId}/validate` return `410 hmac_required`.
 - Every application has `api_quota_per_minute` (default 1200, check 60–100000). Enforce it via `fastRateLimit` before license validation on API v1 and legacy `/connect`; expose it in product settings.
+- License duration tiers live in `products.license_options` and are validated with `normalizeLicenseOptions` (`src/lib/license-options.ts`); update `licenseOptions` in product actions and keep the product config cache invalidation tag. Lifetime (0 days) is generated only for owners and is never stored as a product option.
 - Public/auth hot paths must use `fastRateLimit` (never Postgres). Only low-volume 2FA `rateLimit` may use the Postgres fallback. Rejected-validation audit rows are deduplicated/capped; do not remove that guard.
 - Public API handlers must call `publicApiShouldShed(workspaceId)` before product/license DB work and return `apiLoadSheddingResponse()` (503, `retry-after`). Owner switch is `app_settings.public_api_mode` (`normal`/`shed`) with tag invalidation; env override is `PUBLIC_API_MODE=shed`; per-instance breaker is `PUBLIC_API_BREAKER_PER_10S`.
 - Product config cache (`getPublicProductConfig`) is keyed by workspace+slug; call `revalidateTag(publicProductConfigTag(workspaceId), { expire: 0 })` after product create/update/toggle/delete. Keep workspace public-id positive/negative cache bounded.

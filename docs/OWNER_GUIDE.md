@@ -173,14 +173,14 @@ Auth; that identity can no longer access the panel unless invited again.
 
 1. Add an application under **Applications**. Creating an application does not cost credits.
    Configure its API slug, status, version requirements, heartbeat interval, security options,
-   remote config, and fixed license duration in days (`0` = lifetime, owner-only). GameGuardian Lua scripts support HMAC signatures but
+   remote config, and multiple license duration/credit options. Each option sets how many days a key lasts and how many credits it costs; only owners can generate lifetime keys. GameGuardian Lua scripts support HMAC signatures but
    cannot use AES-256-GCM; enabling **Require AES-256-GCM request and response encryption** disables
    the Lua (GameGuardian) SDK format for that application.
-2. Set its pricing separately in **Pricing**: choose credits per hour or per day. Each generated key
-   costs rate × duration (for example, 2 credits/day and a 30-day key = 60 credits). A rate of `0`
-   makes admin and reseller key generation for that application free.
+2. Add one or more **License options** in Application settings: each row is a duration in days and
+   the credits one key costs (for example, 3 days = 15 credits, 30 days = 60 credits). A price of `0`
+   makes that option free for admins and resellers. Only owners can generate lifetime keys.
 3. Open **Licenses → Generate keys**.
-4. Select an application, quantity, devices per key (1–10,000), and optional note/prefix. The key duration is fixed by the application's **License duration (days)** setting; only owners can generate lifetime keys.
+4. Select an application, one of its configured **License options** (duration and credit price), quantity, devices per key (1–10,000), and optional note/prefix. Only owners can select a lifetime key.
 5. To use your own key strings, enter one custom key per line instead of leaving the custom-key
    field blank. Custom keys must contain 12–72 uppercase letters, digits, or hyphens and be unique.
 6. Copy or download the result immediately. Plaintext is only returned at generation time.
@@ -206,9 +206,9 @@ Owners can use the bulk controls on the Licenses page:
 
 These are owner-only operations and require confirmation. Review the impact before proceeding.
 
-Owners have unlimited key generation. Admins and resellers pay the selected application's
-per-hour or per-day rate multiplied by the application's fixed license duration, including custom
-keys. Lifetime keys are owner-only to generate and change for every application. Application creation,
+Owners have unlimited key generation. Admins and resellers pay the selected application option's
+credit price per key, including custom keys. Lifetime keys are owner-only to generate and change for
+every application. Application creation,
 extending a key, changing its duration, device resets, enable/disable, revoke, and delete actions do
 not consume credits. When no application exists, an unscoped key costs one credit for admins and
 resellers; once an application exists, key generation requires selecting one. Each license stores
@@ -524,8 +524,8 @@ secrets does not require re-encrypting stored license keys or 2FA secrets when t
   trusted domains.
 - **Reseller cannot sign in:** verify an active reseller record exists for the exact email and the
   user has completed sign-up.
-- **Reseller has insufficient credits:** the owner can adjust the balance; the selected
-  application's per-hour or per-day rate is multiplied by the key duration.
+- **Reseller has insufficient credits:** the owner can adjust the balance; the selected application
+  license option's fixed credit price is charged per key.
 - **Key cannot be revealed after rotating encryption secret:** restore the previous
   `LICENSE_KEY_ENCRYPTION_SECRET` (or legacy `KEY_ENCRYPTION_SECRET`); do not rotate it casually.
   Keep `APPLICATION_API_SECRET` separate so rotating app API credentials does not affect stored keys.

@@ -1,7 +1,6 @@
 import { desc, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import {
-  ApplicationPricingDialog,
   ProductDeleteButton,
   ProductDialog,
   ProductStateToggle,
@@ -15,7 +14,6 @@ import { requirePanelAccessPage } from "@/lib/admin";
 import { dbRead } from "@/lib/db";
 import { licenses, products } from "@/lib/db/schema";
 import { formatNumber } from "@/lib/utils";
-import { priceUnitLabel } from "@/lib/pricing";
 
 export const metadata = { title: "Applications" };
 
@@ -40,9 +38,7 @@ export default async function ProductsPage() {
       apiQuotaPerMinute: products.apiQuotaPerMinute,
       allowLegacyConnect: products.allowLegacyConnect,
       remoteConfig: products.remoteConfig,
-      defaultDurationDays: products.defaultDurationDays,
-      priceCredits: products.priceCredits,
-      priceUnit: products.priceUnit,
+      licenseOptions: products.licenseOptions,
       active: products.active,
       licenseCount: sql<number>`count(${licenses.id})::int`,
       activeLicenses: sql<number>`(count(${licenses.id}) filter (where ${licenses.status} = 'active'))::int`,
@@ -72,9 +68,7 @@ export default async function ProductsPage() {
     apiQuotaPerMinute: product.apiQuotaPerMinute,
     allowLegacyConnect: product.allowLegacyConnect,
     remoteConfig: product.remoteConfig,
-    defaultDurationDays: product.defaultDurationDays,
-    priceCredits: product.priceCredits,
-    priceUnit: product.priceUnit,
+    licenseOptions: product.licenseOptions,
     active: product.active,
   });
 
@@ -82,8 +76,8 @@ export default async function ProductsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Applications"
-        description="Configure app endpoints, service status, versions, security, and key pricing."
-        actions={<ProductDialog canSetLifetime={role === "owner"} />}
+        description="Configure app endpoints, service status, versions, security, and license options."
+        actions={<ProductDialog />}
       />
 
       {rows.length === 0 ? (
@@ -91,7 +85,7 @@ export default async function ProductsPage() {
           <EmptyState
             title="No applications yet"
             description="Create an application to scope keys and connect its app to a dedicated API endpoint."
-            action={<ProductDialog canSetLifetime={role === "owner"} />}
+            action={<ProductDialog />}
           />
         </Card>
       ) : (
@@ -104,7 +98,7 @@ export default async function ProductsPage() {
                 <TH>Service</TH>
                 <TH>Version</TH>
                 <TH>Heartbeat</TH>
-                <TH>Pricing</TH>
+                <TH>License options</TH>
                 <TH>Keys</TH>
                 <TH>Availability</TH>
                 <TH className="text-right">Actions</TH>
@@ -135,8 +129,8 @@ export default async function ProductsPage() {
                       <p className="text-[10px] text-muted">minimum {product.minimumVersion}</p>
                     </TD>
                     <TD className="mono text-xs text-muted">{product.heartbeatIntervalSeconds}s</TD>
-                    <TD className="mono text-xs text-muted">
-                      {formatNumber(product.priceCredits)} credits/{priceUnitLabel(product.priceUnit, 1)}
+                    <TD className="max-w-64 truncate text-xs text-muted" title={formatLicenseOptions(product.licenseOptions)}>
+                      {formatLicenseOptions(product.licenseOptions)}
                     </TD>
                     <TD className="text-muted">
                       {formatNumber(product.activeLicenses)} active / {formatNumber(product.licenseCount)} total
@@ -146,13 +140,7 @@ export default async function ProductsPage() {
                     </TD>
                     <TD>
                       <div className="flex items-center justify-end gap-1">
-                        <ApplicationPricingDialog
-                          id={product.id}
-                          name={product.name}
-                          priceCredits={product.priceCredits}
-                          priceUnit={product.priceUnit}
-                        />
-                        <ProductDialog product={record} canSetLifetime={role === "owner"} />
+                        <ProductDialog product={record} />
                         {role === "owner" ? <ProductDeleteButton id={product.id} name={product.name} /> : null}
                       </div>
                     </TD>
@@ -194,10 +182,8 @@ export default async function ProductsPage() {
                       <p className="mono text-fg">{product.heartbeatIntervalSeconds}s</p>
                     </div>
                     <div className="min-w-0">
-                      <p className="text-muted">Pricing</p>
-                      <p className="mono break-words text-fg">
-                        {formatNumber(product.priceCredits)} credits/{priceUnitLabel(product.priceUnit, 1)}
-                      </p>
+                      <p className="text-muted">License options</p>
+                      <p className="break-words text-fg">{formatLicenseOptions(product.licenseOptions)}</p>
                     </div>
                     <div>
                       <p className="text-muted">Keys</p>
@@ -209,13 +195,7 @@ export default async function ProductsPage() {
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line-soft pt-3">
                     <ProductStateToggle id={product.id} name={product.name} active={product.active} />
                     <div className="flex flex-wrap items-center justify-end gap-1">
-                      <ApplicationPricingDialog
-                        id={product.id}
-                        name={product.name}
-                        priceCredits={product.priceCredits}
-                        priceUnit={product.priceUnit}
-                      />
-                      <ProductDialog product={record} canSetLifetime={role === "owner"} />
+                      <ProductDialog product={record} />
                       {role === "owner" ? <ProductDeleteButton id={product.id} name={product.name} /> : null}
                     </div>
                   </div>
@@ -227,4 +207,9 @@ export default async function ProductsPage() {
       )}
     </div>
   );
+}
+
+function formatLicenseOptions(options: { days: number; priceCredits: number }[]) {
+  if (options.length === 0) return "No options";
+  return options.map((option) => `${option.days}d: ${formatNumber(option.priceCredits)} cr`).join(" · ");
 }

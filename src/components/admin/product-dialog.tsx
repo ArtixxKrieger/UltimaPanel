@@ -1,13 +1,12 @@
 "use client";
 
-import { AlertTriangle, AppWindow, Check, Loader2, Pencil, Plus, Trash2, Wallet } from "lucide-react";
+import { AlertTriangle, AppWindow, Check, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { useActionState, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { ActionResult } from "@/lib/action-shared";
 import {
   deleteProductAction,
-  setProductPricingAction,
   toggleProductAction,
   upsertProductAction,
 } from "@/actions/product-actions";
@@ -16,8 +15,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { SubmitButton } from "@/components/ui/submit-button";
-import { formatNumber } from "@/lib/utils";
-import { keyPriceForDuration, priceUnitLabel, type PriceUnit } from "@/lib/pricing";
+import { formatLicenseDuration, type LicenseOption } from "@/lib/license-options";
 
 const initial: ActionResult = { ok: false };
 
@@ -37,17 +35,39 @@ export type ProductRecord = {
   apiQuotaPerMinute: number;
   allowLegacyConnect: boolean;
   remoteConfig: Record<string, unknown>;
-  defaultDurationDays: number;
-  priceCredits: number;
-  priceUnit: PriceUnit;
+  licenseOptions: LicenseOption[];
   active: boolean;
 };
 
-export function ProductDialog({ product, canSetLifetime = true }: { product?: ProductRecord; canSetLifetime?: boolean }) {
+function initialLicenseOptions(product?: ProductRecord): LicenseOption[] {
+  const options = product?.licenseOptions?.filter((option) => option.days >= 1 && option.priceCredits >= 0) ?? [];
+  return options.length > 0 ? options : [{ days: 30, priceCredits: 0 }];
+}
+
+export function ProductDialog({ product }: { product?: ProductRecord }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [state, formAction] = useActionState(upsertProductAction, initial);
+  const [licenseOptions, setLicenseOptions] = useState<LicenseOption[]>(() => initialLicenseOptions(product));
   const editing = Boolean(product);
+
+  function updateOption(index: number, patch: Partial<LicenseOption>) {
+    setLicenseOptions((current) =>
+      current.map((option, optionIndex) => (optionIndex === index ? { ...option, ...patch } : option)),
+    );
+  }
+
+  function addOption() {
+    setLicenseOptions((current) => {
+      if (current.length >= 20) return current;
+      const nextDays = Math.min(36_500, Math.max(...current.map((option) => option.days), 0) + 1);
+      return [...current, { days: nextDays, priceCredits: 0 }];
+    });
+  }
+
+  function removeOption(index: number) {
+    setLicenseOptions((current) => (current.length <= 1 ? current : current.filter((_, optionIndex) => optionIndex !== index)));
+  }
 
   useEffect(() => {
     if (!state.message) return;
@@ -76,7 +96,7 @@ export function ProductDialog({ product, canSetLifetime = true }: { product?: Pr
         open={open}
         onClose={() => setOpen(false)}
         title={editing ? "Application settings" : "New application"}
-        description="Configure the app API, service state, updates, heartbeat, license duration, and pricing."
+        description="Configure the app API, service state, updates, heartbeat, license durations, and credit prices."
         wide
       >
         <form action={formAction} className="space-y-4">
@@ -110,52 +130,57 @@ export function ProductDialog({ product, canSetLifetime = true }: { product?: Pr
           </div>
 
           <div className="rounded-xl border border-line-soft bg-ink-2 p-4">
-            <p className="text-xs font-medium text-fg">License defaults</p>
+            <p className="text-xs font-medium text-fg">License options</p>
             <p className="mt-1 text-[11px] text-muted">
-              Every key generated for this application receives this fixed duration and credit price.
+              Add each duration you sell for this application and how many credits one key costs. Keys generated
+              for this application can choose from these options.
             </p>
-            <div className="mt-3 grid gap-3 sm:grid-cols-3">
-              <Field
-                label="License duration (days)"
-                hint={canSetLifetime
-                  ? "Fixed days each key receives. 0 = lifetime (owner only)."
-                  : "Fixed days each key receives. Lifetime requires the owner."}
-              >
-                <Input
-                  name="defaultDurationDays"
-                  type="number"
-                  min={0}
-                  max={36500}
-                  defaultValue={product?.defaultDurationDays ?? 30}
-                  required
-                />
-              </Field>
-              <Field label="Credits per unit" hint="Credits charged per day or hour.">
-                <Input
-                  name="priceCredits"
-                  type="number"
-                  min={0}
-                  max={1_000_000}
-                  defaultValue={product?.priceCredits ?? 0}
-                  required
-                />
-              </Field>
-              <Field label="Billing unit">
-                <Select name="priceUnit" defaultValue={product?.priceUnit ?? "day"}>
-                  <option value="day">Per day</option>
-                  <option value="hour">Per hour</option>
-                </Select>
-              </Field>
+            <input type="hidden" name="licenseOptions" value={JSON.stringify(licenseOptions)} />
+            <div className="mt-3 space-y-3">
+              {licenseOptions.map((option, index) => (
+                <div key={index} className="flex items-end gap-2">
+                  <div className="grid flex-1 gap-3 sm:grid-cols-2">
+                    <Field label="Duration (days)">
+                      <Input
+                        type="number"
+                        min={1}
+                        max={36500}
+                        value={option.days}
+                        onChange={(event) => updateOption(index, { days: Math.trunc(Number(event.target.value) || 0) })}
+                        required
+                      />
+                    </Field>
+                    <Field label="Credits per key">
+                      <Input
+                        type="number"
+                        min={0}
+                        max={1_000_000_000}
+                        value={option.priceCredits}
+                        onChange={(event) =>
+                          updateOption(index, { priceCredits: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })
+                        }
+                        required
+                      />
+                    </Field>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => removeOption(index)}
+                    disabled={licenseOptions.length <= 1}
+                    aria-label={`Remove ${formatLicenseDuration(option.days)} option`}
+                    className="mb-0.5 text-muted hover:bg-danger/10 hover:text-danger"
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
+                </div>
+              ))}
             </div>
-            <label className="mt-3 flex items-center gap-2 text-xs text-fg">
-              <input
-                type="checkbox"
-                name="active"
-                defaultChecked={product?.active ?? true}
-                className="size-3.5 accent-[var(--color-accent)]"
-              />
-              Application enabled
-            </label>
+            <Button type="button" variant="secondary" size="sm" onClick={addOption} disabled={licenseOptions.length >= 20} className="mt-3">
+              <Plus className="size-3.5" />
+              Add duration option
+            </Button>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -252,80 +277,6 @@ export function ProductDialog({ product, canSetLifetime = true }: { product?: Pr
               <AppWindow className="size-4" />
               {editing ? "Save application" : "Create application"}
             </SubmitButton>
-          </div>
-        </form>
-      </Modal>
-    </>
-  );
-}
-
-export function ApplicationPricingDialog({
-  id,
-  name,
-  priceCredits,
-  priceUnit,
-}: {
-  id: string;
-  name: string;
-  priceCredits: number;
-  priceUnit: PriceUnit;
-}) {
-  const router = useRouter();
-  const [open, setOpen] = useState(false);
-  const [state, formAction] = useActionState(setProductPricingAction, initial);
-  const exampleCost = keyPriceForDuration(priceCredits, priceUnit, 30);
-
-  useEffect(() => {
-    if (!state.message) return;
-    if (state.ok) {
-      toast.success(state.message);
-      router.refresh();
-    } else {
-      toast.error(state.message);
-    }
-  }, [state, router]);
-
-  return (
-    <>
-      <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
-        <Wallet className="size-3.5" />
-        Pricing
-      </Button>
-      <Modal
-        open={open}
-        onClose={() => setOpen(false)}
-        title="Application pricing"
-        description={`Set how many credits each ${name} key costs per hour or per day.`}
-      >
-        <form action={formAction} className="space-y-4">
-          <input type="hidden" name="id" value={id} />
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Credits per unit" hint="Charged per hour or day of the key duration.">
-              <Input name="priceCredits" type="number" min={0} max={1_000_000} defaultValue={priceCredits} required />
-            </Field>
-            <Field label="Billing unit">
-              <Select name="priceUnit" defaultValue={priceUnit}>
-                <option value="hour">Per hour</option>
-                <option value="day">Per day</option>
-              </Select>
-            </Field>
-          </div>
-          <div className="rounded-lg border border-line-soft bg-ink-2 px-3 py-2 text-xs text-muted">
-            Current rate:{" "}
-            <span className="mono text-fg">
-              {formatNumber(priceCredits)} credits per {priceUnitLabel(priceUnit, 1)}
-            </span>
-            <br />
-            Example: a 30-day key costs{" "}
-            <span className="mono text-fg">{formatNumber(exampleCost)} credits</span>.
-          </div>
-          <p className="text-[11px] leading-relaxed text-muted">
-            Admins and resellers pay this rate multiplied by the application&apos;s fixed license duration.
-            Owners generate unlimited keys; only owners can generate lifetime keys.
-          </p>
-          <div className="flex justify-end gap-2 border-t border-line-soft pt-4">
-            <Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
-            <SubmitButton pendingText="Saving…">Save pricing</SubmitButton>
           </div>
         </form>
       </Modal>

@@ -21,7 +21,8 @@ import {
 } from "@/lib/db/schema";
 import { decryptSecret } from "@/lib/keys";
 import { issueLicenses, type IssuedKey } from "@/lib/license";
-import { keyPriceForDuration, MAX_KEY_COST_CREDITS } from "@/lib/pricing";
+import { MAX_KEY_COST_CREDITS } from "@/lib/pricing";
+import { normalizeLicenseOptions } from "@/lib/license-options";
 import { addDays } from "@/lib/utils";
 import {
   requiresTwoFactorForBulkAction,
@@ -82,20 +83,30 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
     if (productId) {
       const product = await dbRead.query.products.findFirst({
         where: and(eq(products.id, productId), eq(products.workspaceId, workspaceId)),
-        columns: { id: true, name: true, priceCredits: true, priceUnit: true, active: true, defaultDurationDays: true },
+        columns: { id: true, name: true, active: true, licenseOptions: true },
       });
       if (!product) return { ok: false, message: "Application not found." };
       if (!product.active) return { ok: false, message: "Application is disabled." };
-      const fixedDurationDays = Math.max(0, Math.trunc(product.defaultDurationDays));
-      if (fixedDurationDays === 0) {
+      const options = normalizeLicenseOptions(product.licenseOptions) ?? [];
+      if (parsed.data.durationDays === undefined) {
+        if (options[0]) durationDays = options[0].days;
+        else if (role === "owner") durationDays = 0;
+        else return { ok: false, message: "No license duration options are configured for this application." };
+      } else {
+        durationDays = parsed.data.durationDays;
+      }
+      if (durationDays === 0) {
         if (role !== "owner") {
           return { ok: false, message: "Only the owner can generate lifetime keys." };
         }
-        durationDays = 0;
+        salePriceCredits = 0;
       } else {
-        durationDays = role === "owner" && formData.get("lifetime") === "on" ? 0 : fixedDurationDays;
+        const option = options.find((candidate) => candidate.days === durationDays);
+        if (!option) {
+          return { ok: false, message: "Choose an available duration option for this application." };
+        }
+        salePriceCredits = option.priceCredits;
       }
-      salePriceCredits = keyPriceForDuration(product.priceCredits, product.priceUnit, durationDays);
     } else if (durationDays === 0 && role !== "owner") {
       return { ok: false, message: "Only the owner can generate lifetime keys." };
     }
@@ -254,19 +265,11 @@ export async function licenseCommand(input: {
     if (input.intent === "change_duration" && input.days === 0 && role !== "owner") {
       return { ok: false, message: "Only the owner can change a license to lifetime." };
     }
-    if ((input.intent === "extend" || input.intent === "change_duration") && role !== "owner") {
-      const product = license.productId
-        ? await dbRead.query.products.findFirst({
-            where: and(eq(products.id, license.productId), eq(products.workspaceId, workspaceId)),
-            columns: { priceCredits: true },
-          })
-        : null;
-      if (!product || product.priceCredits > 0) {
-        return {
-          ok: false,
-          message: "Only the owner can extend or change the duration of paid keys. Generate a new key for the desired duration.",
-        };
-      }
+    if ((input.intent === "extend" || input.intent === "change_duration") && role !== "owner" && license.salePriceCredits > 0) {
+      return {
+        ok: false,
+        message: "Only the owner can extend or change the duration of paid keys. Generate a new key for the desired duration.",
+      };
     }
 
     const now = new Date();

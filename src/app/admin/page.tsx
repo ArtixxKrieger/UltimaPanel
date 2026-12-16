@@ -377,9 +377,7 @@ async function ResellerOverview({
       .select({
         id: productsTable.id,
         name: productsTable.name,
-        defaultDurationDays: productsTable.defaultDurationDays,
-        priceCredits: productsTable.priceCredits,
-        priceUnit: productsTable.priceUnit,
+        licenseOptions: productsTable.licenseOptions,
         active: productsTable.active,
       })
       .from(productsTable)

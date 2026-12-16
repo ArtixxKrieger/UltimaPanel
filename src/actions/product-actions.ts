@@ -9,7 +9,7 @@ import { logAudit } from "@/lib/audit";
 import { databaseErrorText, db, dbRead } from "@/lib/db";
 import { licenses, products } from "@/lib/db/schema";
 import { slugify } from "@/lib/utils";
-import { PRICE_UNITS } from "@/lib/pricing";
+import { minimumDailyRate, normalizeLicenseOptions } from "@/lib/license-options";
 import { publicProductConfigTag } from "@/lib/public-api-config";
 import { cleanMultiline, cleanText, isSafeHttpUrl, isSafeUuid, sanitizeJsonStrings } from "@/lib/sanitize";
 
@@ -30,11 +30,7 @@ const applicationSchema = z.object({
   requireEncryption: z.boolean(),
   allowLegacyConnect: z.boolean(),
   remoteConfig: z.record(z.string(), z.unknown()),
-  defaultDurationDays: z.coerce.number().int().min(0).max(36_500),
-  priceCredits: z.coerce.number().int().min(0).max(1_000_000),
-  priceUnit: z.enum(PRICE_UNITS),
   apiQuotaPerMinute: z.coerce.number().int().min(60).max(100_000),
-  active: z.boolean(),
 });
 
 export async function upsertProductAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
@@ -50,6 +46,18 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
     if (!remoteConfig || typeof remoteConfig !== "object" || Array.isArray(remoteConfig)) {
       return { ok: false, message: "Remote configuration must be a JSON object." };
     }
+
+    let rawLicenseOptions: unknown;
+    try {
+      rawLicenseOptions = JSON.parse(String(formData.get("licenseOptions") ?? "[]"));
+    } catch {
+      return { ok: false, message: "License options must be valid JSON." };
+    }
+    const licenseOptions = normalizeLicenseOptions(rawLicenseOptions);
+    if (!licenseOptions || licenseOptions.length === 0) {
+      return { ok: false, message: "Add at least one valid license option: duration in days and credit price." };
+    }
+    const primaryOption = licenseOptions[0];
     const parsed = applicationSchema.safeParse({
       id: formData.get("id") || undefined,
       name: cleanText(formData.get("name"), 80),
@@ -66,27 +74,12 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
       requireEncryption: formData.get("requireEncryption") === "on",
       allowLegacyConnect: formData.get("allowLegacyConnect") === "on",
       remoteConfig,
-      defaultDurationDays: formData.get("defaultDurationDays"),
-      priceCredits: formData.get("priceCredits") ?? 0,
-      priceUnit: formData.get("priceUnit") ?? "day",
       apiQuotaPerMinute: formData.get("apiQuotaPerMinute") ?? 1200,
-      active: formData.get("active") === "on",
     });
     if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid input" };
 
     if (compareVersions(parsed.data.minimumVersion, parsed.data.currentVersion) > 0) {
       return { ok: false, message: "Minimum version cannot be newer than the current version." };
-    }
-    if (parsed.data.defaultDurationDays === 0 && admin.role !== "owner") {
-      const existing = parsed.data.id
-        ? await dbRead.query.products.findFirst({
-            where: and(eq(products.id, parsed.data.id), eq(products.workspaceId, admin.workspaceId)),
-            columns: { defaultDurationDays: true },
-          })
-        : null;
-      if (existing?.defaultDurationDays !== 0) {
-        return { ok: false, message: "Only the owner can set a lifetime license duration." };
-      }
     }
     if (String(JSON.stringify(parsed.data.remoteConfig)).length > 32_768) {
       return { ok: false, message: "Remote configuration cannot exceed 32 KB." };
@@ -97,16 +90,23 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
 
     if (parsed.data.id) {
       if (admin.role !== "owner") {
-        const existingPrice = await dbRead.query.products.findFirst({
+        const existing = await dbRead.query.products.findFirst({
           where: and(eq(products.id, parsed.data.id), eq(products.workspaceId, admin.workspaceId)),
-          columns: { priceCredits: true, priceUnit: true },
+          columns: { licenseOptions: true, priceCredits: true, priceUnit: true, defaultDurationDays: true },
         });
-        if (
-          existingPrice &&
-          parsed.data.priceCredits * (parsed.data.priceUnit === "hour" ? 24 : 1) <
-            existingPrice.priceCredits * (existingPrice.priceUnit === "hour" ? 24 : 1)
-        ) {
-          return { ok: false, message: "Only the owner can lower application pricing." };
+        if (existing) {
+          const existingOptions = normalizeLicenseOptions(existing.licenseOptions) ?? [
+            {
+              days: Math.max(1, existing.defaultDurationDays),
+              priceCredits:
+                existing.priceCredits *
+                Math.max(1, existing.defaultDurationDays) *
+                (existing.priceUnit === "hour" ? 24 : 1),
+            },
+          ];
+          if (minimumDailyRate(licenseOptions) < minimumDailyRate(existingOptions)) {
+            return { ok: false, message: "Only the owner can lower application pricing." };
+          }
         }
       }
       const [updated] = await db
@@ -125,11 +125,11 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
           requireEncryption: parsed.data.requireEncryption,
           allowLegacyConnect: parsed.data.allowLegacyConnect,
           remoteConfig: parsed.data.remoteConfig,
-          defaultDurationDays: parsed.data.defaultDurationDays,
-          priceCredits: parsed.data.priceCredits,
-          priceUnit: parsed.data.priceUnit,
+          defaultDurationDays: primaryOption.days,
+          priceCredits: primaryOption.priceCredits,
+          priceUnit: "day",
+          licenseOptions,
           apiQuotaPerMinute: parsed.data.apiQuotaPerMinute,
-          active: parsed.data.active,
           updatedAt: new Date(),
         })
         .where(and(eq(products.id, parsed.data.id), eq(products.workspaceId, admin.workspaceId)))
@@ -156,11 +156,12 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
         requireEncryption: parsed.data.requireEncryption,
         allowLegacyConnect: parsed.data.allowLegacyConnect,
         remoteConfig: parsed.data.remoteConfig,
-        defaultDurationDays: parsed.data.defaultDurationDays,
-        priceCredits: parsed.data.priceCredits,
-        priceUnit: parsed.data.priceUnit,
+        defaultDurationDays: primaryOption.days,
+        priceCredits: primaryOption.priceCredits,
+        priceUnit: "day",
+        licenseOptions,
         apiQuotaPerMinute: parsed.data.apiQuotaPerMinute,
-        active: parsed.data.active,
+        active: true,
       });
     }
 
@@ -175,9 +176,7 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
       metadata: {
         name: parsed.data.name,
         slug,
-        defaultDurationDays: parsed.data.defaultDurationDays,
-        priceCredits: parsed.data.priceCredits,
-        priceUnit: parsed.data.priceUnit,
+        licenseOptions,
       },
     });
 
@@ -202,70 +201,6 @@ function compareVersions(left: string, right: string): number {
     if (difference !== 0) return difference;
   }
   return 0;
-}
-
-export async function setProductPricingAction(
-  _prev: ActionResult,
-  formData: FormData,
-): Promise<ActionResult> {
-  try {
-    const admin = await requireAdmin();
-    const parsed = z.object({
-      id: z.string().uuid(),
-      priceCredits: z.coerce.number().int().min(0).max(1_000_000),
-      priceUnit: z.enum(PRICE_UNITS),
-    }).safeParse({
-      id: formData.get("id"),
-      priceCredits: formData.get("priceCredits"),
-      priceUnit: formData.get("priceUnit"),
-    });
-    if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid price." };
-
-    const existing = await dbRead.query.products.findFirst({
-      where: and(eq(products.id, parsed.data.id), eq(products.workspaceId, admin.workspaceId)),
-      columns: { priceCredits: true, priceUnit: true },
-    });
-    if (!existing) return { ok: false, message: "Application not found." };
-
-    if (admin.role !== "owner") {
-      const currentDaily = existing.priceCredits * (existing.priceUnit === "hour" ? 24 : 1);
-      const nextDaily = parsed.data.priceCredits * (parsed.data.priceUnit === "hour" ? 24 : 1);
-      if (nextDaily < currentDaily) {
-        return { ok: false, message: "Only the owner can lower application pricing." };
-      }
-    }
-
-    const [updated] = await db
-      .update(products)
-      .set({
-        priceCredits: parsed.data.priceCredits,
-        priceUnit: parsed.data.priceUnit,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(products.id, parsed.data.id), eq(products.workspaceId, admin.workspaceId)))
-      .returning({ id: products.id, name: products.name });
-    if (!updated) return { ok: false, message: "Application not found." };
-
-    await logAudit({
-      workspaceId: admin.workspaceId,
-      actorType: "admin",
-      actorId: admin.id,
-      actorLabel: admin.email,
-      action: "application.pricing.updated",
-      targetType: "application",
-      targetId: updated.id,
-      metadata: { priceCredits: parsed.data.priceCredits, priceUnit: parsed.data.priceUnit },
-    });
-    revalidatePath("/admin/products");
-    revalidatePath("/admin/licenses");
-    revalidatePath("/admin");
-    return {
-      ok: true,
-      message: `Pricing for ${updated.name} set to ${parsed.data.priceCredits} credits per ${parsed.data.priceUnit}.`,
-    };
-  } catch (error) {
-    return { ok: false, message: errorMessage(error) };
-  }
 }
 
 export async function deleteProductAction(id: string): Promise<ActionResult> {

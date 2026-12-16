@@ -10,7 +10,8 @@ import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { asCsv, formatNumber } from "@/lib/utils";
-import { keyPriceForDuration, MAX_KEY_COST_CREDITS, priceUnitsForDuration, priceUnitLabel, type PriceUnit } from "@/lib/pricing";
+import { MAX_KEY_COST_CREDITS } from "@/lib/pricing";
+import { formatLicenseDuration, type LicenseOption } from "@/lib/license-options";
 import Link from "next/link";
 import { requiresTwoFactorForKeyBatch, TWO_FACTOR_LARGE_BATCH_THRESHOLD } from "@/lib/two-factor-policy";
 
@@ -19,10 +20,15 @@ const initial: ActionResult = { ok: false };
 type ProductOption = {
   id: string;
   name: string;
-  defaultDurationDays: number;
-  priceCredits: number;
-  priceUnit: PriceUnit;
+  licenseOptions: LicenseOption[];
 };
+
+function initialDurationFor(product: ProductOption | undefined, role: "owner" | "admin" | "reseller") {
+  const first = product?.licenseOptions[0];
+  if (first) return String(first.days);
+  if (product) return role === "owner" ? "0" : "";
+  return "30";
+}
 
 export function GenerateKeysDialog({
   products,
@@ -87,36 +93,42 @@ function GenerateKeysSession({
   const [productId, setProductId] = useState(products[0]?.id ?? "none");
   const [quantity, setQuantity] = useState(1);
   const [deviceLimit, setDeviceLimit] = useState(1);
-  const [durationDays, setDurationDays] = useState(String(products[0]?.defaultDurationDays ?? 30));
-  const [lifetime, setLifetime] = useState(false);
+  const [durationDays, setDurationDays] = useState(() => initialDurationFor(products[0], role));
   const [customKeysText, setCustomKeysText] = useState("");
 
   const selected = products.find((product) => product.id === productId);
-  const durationValue = Math.max(0, Math.trunc(Number(durationDays) || 0));
-  const effectiveDuration = selected
-    ? role === "owner" && lifetime && selected.defaultDurationDays > 0
-      ? 0
-      : Math.max(0, Math.trunc(selected.defaultDurationDays))
-    : durationValue;
+  const durationChoices: LicenseOption[] = selected
+    ? [
+        ...selected.licenseOptions,
+        ...(role === "owner" ? [{ days: 0, priceCredits: 0 }] : []),
+      ]
+    : [];
+  const selectedOption = selected
+    ? durationChoices.find((option) => String(option.days) === durationDays) ?? durationChoices[0]
+    : undefined;
+  const durationValue = selected
+    ? (selectedOption?.days ?? 0)
+    : Math.max(0, Math.trunc(Number(durationDays) || 0));
+  const noDurationOption = Boolean(selected && durationChoices.length === 0);
   const customKeyCount = customKeysText.split(/\r?\n/).map((value) => value.trim()).filter(Boolean).length;
   const chargeCount = customKeyCount || quantity;
   const noAvailableApplication = products.length === 0 && hasApplications;
   const pricePerKey = selected
-    ? keyPriceForDuration(selected.priceCredits, selected.priceUnit, effectiveDuration)
+    ? (selectedOption?.priceCredits ?? 0)
     : products.length === 0 && !hasApplications
       ? 1
       : 0;
-  const pricingUnits = selected ? priceUnitsForDuration(effectiveDuration, selected.priceUnit) : 0;
   const estimatedCost = pricePerKey * chargeCount;
   const needsCredits = role !== "owner";
   const insufficientCredits = needsCredits && availableCredits !== null && estimatedCost > availableCredits;
   const costTooHigh = estimatedCost > MAX_KEY_COST_CREDITS;
-  const lifetimeBlocked = effectiveDuration === 0 && role !== "owner";
+  const lifetimeBlocked = durationValue === 0 && role !== "owner";
   const needsTwoFactor = requiresTwoFactorForKeyBatch(chargeCount);
   const twoFactorBlocked = needsTwoFactor && !twoFactorEnabled;
   const submitBlocked =
     twoFactorBlocked ||
     noAvailableApplication ||
+    noDurationOption ||
     insufficientCredits ||
     costTooHigh ||
     lifetimeBlocked;
@@ -212,9 +224,8 @@ function GenerateKeysSession({
                 onChange={(event) => {
                   const nextId = event.target.value;
                   setProductId(nextId);
-                  setLifetime(false);
                   const nextProduct = products.find((product) => product.id === nextId);
-                  if (nextProduct) setDurationDays(String(nextProduct.defaultDurationDays));
+                  setDurationDays(initialDurationFor(nextProduct, role));
                 }}
               >
                 {products.length === 0 ? <option value="none">No application</option> : null}
@@ -241,29 +252,28 @@ function GenerateKeysSession({
             </Field>
             <Field
               label="Duration"
-              hint={selected ? "Fixed by the selected application." : "Days for the generated keys."}
+              hint={selected ? "Choose a configured duration option." : role === "owner" ? "0 = lifetime." : "Days for the generated keys."}
             >
               {selected ? (
-                <div className="space-y-2">
-                  <input type="hidden" name="durationDays" value={String(effectiveDuration)} />
-                  <div className="flex h-10 items-center rounded-lg border border-line bg-ink-2 px-3 text-xs text-fg">
-                    {effectiveDuration === 0
-                      ? "Lifetime (never expires)"
-                      : `${effectiveDuration} day${effectiveDuration === 1 ? "" : "s"}`}
-                  </div>
-                  {role === "owner" && selected.defaultDurationDays > 0 ? (
-                    <label className="flex items-start gap-2 text-[11px] text-muted">
-                      <input
-                        type="checkbox"
-                        name="lifetime"
-                        checked={lifetime}
-                        onChange={(event) => setLifetime(event.target.checked)}
-                        className="mt-0.5 size-3.5 shrink-0 accent-[var(--color-accent)]"
-                      />
-                      <span>Generate lifetime keys (owner only)</span>
-                    </label>
-                  ) : null}
-                </div>
+                durationChoices.length > 0 ? (
+                  <Select
+                    name="durationDays"
+                    value={String(selectedOption?.days ?? "")}
+                    onChange={(event) => setDurationDays(event.target.value)}
+                    required
+                  >
+                    {durationChoices.map((option) => (
+                      <option key={option.days} value={String(option.days)}>
+                        {formatLicenseDuration(option.days)}
+                        {option.days > 0 ? ` — ${formatNumber(option.priceCredits)} credits` : " (never expires)"}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (
+                  <p className="rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-xs text-warning">
+                    No duration options configured for this application.
+                  </p>
+                )
               ) : (
                 <Input
                   name="durationDays"
@@ -318,9 +328,8 @@ function GenerateKeysSession({
             <div className="flex flex-wrap items-start justify-between gap-2">
               <span className="text-muted">Key price</span>
               <span className="mono text-fg">
-                {selected
-                  ? `${formatNumber(selected.priceCredits)} credits/${priceUnitLabel(selected.priceUnit, 1)} × ${formatNumber(pricingUnits)} ${priceUnitLabel(selected.priceUnit, pricingUnits)} = ${formatNumber(pricePerKey)} credits/key`
-                  : `${formatNumber(pricePerKey)} credits/key`}
+                {formatNumber(pricePerKey)} credits/key
+                {selectedOption ? ` · ${formatLicenseDuration(selectedOption.days)}` : ""}
               </span>
             </div>
             <div className="mt-1.5 flex flex-wrap items-start justify-between gap-2">
@@ -337,6 +346,11 @@ function GenerateKeysSession({
             ) : (
               <p className="mt-1.5 text-muted">Owner generation is unlimited.</p>
             )}
+            {noDurationOption ? (
+              <p className="mt-2 text-warning">
+                No license duration options are configured for this application. Ask the owner to add options.
+              </p>
+            ) : null}
             {lifetimeBlocked ? (
               <p className="mt-2 text-warning">Only the owner can generate lifetime keys.</p>
             ) : null}
@@ -347,7 +361,7 @@ function GenerateKeysSession({
               <p className="mt-2 text-warning">This batch exceeds the maximum allowed credit cost.</p>
             ) : null}
             <p className="mt-2 text-[10px] leading-relaxed text-muted">
-              Credits are charged at generation using the application rate multiplied by the key duration. Extending or changing an existing key does not use this price.
+              Credits are charged at generation using the selected duration option&apos;s price. Extending or changing an existing key does not use this price.
             </p>
           </div>
 

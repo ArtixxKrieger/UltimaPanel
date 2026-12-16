@@ -73,7 +73,7 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
   const [rows, [countRow], productOptions] = await Promise.all([
     dbRead.query.licenses.findMany({
       where,
-      with: { product: { columns: { name: true, priceCredits: true } }, reseller: { columns: { name: true } } },
+      with: { product: { columns: { name: true } }, reseller: { columns: { name: true } } },
       orderBy: [desc(licenses.createdAt)],
       limit: PAGE_SIZE,
       offset: (page - 1) * PAGE_SIZE,
@@ -83,9 +83,7 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
       .select({
         id: products.id,
         name: products.name,
-        defaultDurationDays: products.defaultDurationDays,
-        priceCredits: products.priceCredits,
-        priceUnit: products.priceUnit,
+        licenseOptions: products.licenseOptions,
         active: products.active,
       })
       .from(products)
@@ -269,7 +267,7 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
                         role={role}
                         deviceLimit={license.deviceLimit}
                         activeDevices={activeDevices}
-                        canManageDuration={role === "owner" || (license.product !== null && license.product.priceCredits === 0)}
+                        canManageDuration={role === "owner" || license.salePriceCredits === 0}
                       />
                     </TD>
                   </TR>
@@ -306,7 +304,7 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
                         role={role}
                         deviceLimit={license.deviceLimit}
                         activeDevices={activeDevices}
-                        canManageDuration={role === "owner" || (license.product !== null && license.product.priceCredits === 0)}
+                        canManageDuration={role === "owner" || license.salePriceCredits === 0}
                       />
                     </div>
                   </div>
