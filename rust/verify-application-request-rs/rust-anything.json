@@ -1,0 +1,30 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "/home/artixkrieger/Downloads/Ultima Panel",
+  "unit": "src/security/application-auth.ts",
+  "language": "ts",
+  "kind": "napi",
+  "crate_name": "verify-application-request-rs",
+  "exports": [
+    {
+      "name": "verifyApplicationRequest",
+      "file": "src/security/application-auth.ts",
+      "line": 148,
+      "params": [
+        {
+          "name": "input",
+          "ts_type": "{\n  method: string;\n  pathname: string;\n  headerTimestamp: string;\n  headerNonce: string;\n  headerSignature: string;\n  rawBody: string;\n  hmacKey: string;\n  encryptionKey: string;\n  requireHmac: boolean;\n  requireEncryption: boolean;\n  nowSeconds: number;\n}",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "(| { ok: true; payload: unknown; timestamp: string; nonce: string }\n  | {\n      ok: false;\n      code: string;\n      message: string;\n      status: number;\n      serverTime?: number;\n      timestamp?: string;\n      nonce?: string;\n    })",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": []
+}

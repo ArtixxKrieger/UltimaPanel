@@ -174,6 +174,12 @@ Keep this list and `src/lib/two-factor-policy.ts` in sync when adding destructiv
 - Product settings and SDK page show a warning when AES is enabled; the Lua format is disabled for
   AES protected applications. Keep this behavior when editing `product-dialog.tsx` or `sdk-generator.tsx`.
 
+## Rust fast path
+
+- `src/security/application-auth.ts` holds the pure request-authentication core (`verifyApplicationRequest`): HMAC verification, canonical field signing, AES-256-GCM decryption, and JSON parsing. Keep it free of UI/React imports so rust-anything keeps the unit portable.
+- `verifyApplicationRequest` is ported to Rust in `rust/verify-application-request-rs` (napi-rs, `sha2`/`hmac`/`aes-gcm`) and enabled in place. Recorded differential cases live in `rust/verify-application-request-rs/cases.jsonl`; `rust/PORT_MAP.md` tracks the port.
+- Build the native module before `next build`/`next start`: `rust-anything build rust/verify-application-request-rs` (`.node` is gitignored). If the module is missing, the enabled block falls back to the TypeScript implementation; `RUST_ANYTHING_MODE=new` makes load failures fatal, and `RUST_ANYTHING_MODE=old` or `RUST_ANYTHING_UNIT_VERIFY_APPLICATION_REQUEST=original` runs the original TypeScript.
+
 ## Checks
 
 ```bash
@@ -181,6 +187,7 @@ npm run lint
 npx tsc --noEmit
 npm run build
 npx drizzle-kit check
+rust-anything gate rust/verify-application-request-rs
 ```
 
 There is no automated test suite; verify auth/security changes manually and keep the change scoped.

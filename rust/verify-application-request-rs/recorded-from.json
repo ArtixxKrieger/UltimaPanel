@@ -1,0 +1,17 @@
+{
+  "unit": "src/security/application-auth.ts",
+  "files": 1,
+  "fingerprint": "cc3a7a2a88943f49",
+  "coverage": {
+    "lines": 224,
+    "reached": 224,
+    "files": [
+      {
+        "file": "src/security/application-auth.ts",
+        "lines": 224,
+        "reached": 224,
+        "missed": ""
+      }
+    ]
+  }
+}
