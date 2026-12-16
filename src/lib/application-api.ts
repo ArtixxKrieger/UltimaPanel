@@ -107,6 +107,21 @@ export async function handleApplicationRequest(
 ) {
   if (await publicApiShouldShed(workspaceId)) return apiLoadSheddingResponse();
 
+  const ip = normalizeIpAddress(ipFromHeaders(request.headers)) ?? "unknown";
+  const ipLimit = await fastRateLimit(`application:ip:${workspaceId}:${ip}`, 60, 60);
+  if (!ipLimit.allowed) {
+    return plainError("Too many requests. Slow down.", "rate_limited", 429);
+  }
+
+  const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+  if (contentType !== "application/json") {
+    return plainError("Expected application/json.", "unsupported_media_type", 415);
+  }
+  const contentLength = Number(request.headers.get("content-length"));
+  if (Number.isFinite(contentLength) && contentLength > 49_152) {
+    return plainError("Request body cannot exceed 48 KB.", "request_too_large", 413);
+  }
+
   const product = await getPublicProductConfig(workspaceId, applicationSlug);
   if (!product) {
     return plainError("This application endpoint was not found.", "invalid_application", 404);
@@ -124,21 +139,6 @@ export async function handleApplicationRequest(
       );
     }
   };
-
-  const ip = normalizeIpAddress(ipFromHeaders(request.headers)) ?? "unknown";
-  const ipLimit = await fastRateLimit(`application:ip:${workspaceId}:${ip}`, 60, 60);
-  if (!ipLimit.allowed) {
-    return respond({ valid: false, code: "rate_limited", message: "Too many requests. Slow down." }, 429);
-  }
-
-  const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
-  if (contentType !== "application/json") {
-    return respond({ valid: false, code: "unsupported_media_type", message: "Expected application/json." }, 415);
-  }
-  const contentLength = Number(request.headers.get("content-length"));
-  if (Number.isFinite(contentLength) && contentLength > 49_152) {
-    return respond({ valid: false, code: "request_too_large", message: "Request body cannot exceed 48 KB." }, 413);
-  }
 
   const rawBodyResult = await readTextLimited(request, 49_152);
   if (!rawBodyResult.ok) {

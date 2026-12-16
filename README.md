@@ -80,7 +80,7 @@ the API; clients must submit the exact generated key.
 ## Reseller credits
 
 Owners have unlimited key generation. Admins and resellers pay the selected application's
-per-hour or per-day rate multiplied by the key duration; application creation and key
+per-hour or per-day rate multiplied by the application's fixed license duration; application creation and key
 extensions/duration changes are free. Owners can assign starting credits and adjust admin/reseller
 balances; admins can create resellers but only the owner can mint or change reseller credits.
 Charges and balance adjustments are recorded in role-specific ledgers and key issuance uses a single
@@ -97,7 +97,7 @@ npx drizzle-kit generate
 ```
 
 Keys are SHA-256 hashed for lookups and encrypted with AES-256-GCM for authorized reveal. Expiry
-starts on first successful activation; `durationDays: 0` means lifetime. Each license records its
+starts on first successful activation; `durationDays: 0` means lifetime and is owner-only to generate or change. Each license records its
 own device limit. Audit records are retained for 30 days, and an hourly Vercel Cron job prunes audit
 logs, stale rate-limit rows, and expired blacklist entries in bounded
 batches; configure `CRON_SECRET` in the Vercel project for the cleanup endpoint to authenticate.

@@ -47,13 +47,12 @@ function logRedisFallback(error: unknown) {
 }
 
 async function redisRateLimit(
+  redis: { url: string; token: string },
   bucket: string,
   limit: number,
   windowSeconds: number,
   resetAt: Date,
 ): Promise<RateLimitResult> {
-  const redis = redisConfig();
-  if (!redis) throw new Error("redis is not configured");
   const windowStartMs = resetAt.getTime() - windowSeconds * 1000;
   const key = `ultima:rl:${bucket}:${windowStartMs}`;
   const results = await redisPipeline(redis, [
@@ -153,9 +152,10 @@ export async function fastRateLimit(
   const windowStart = Math.floor(now / windowMs) * windowMs;
   const resetAt = new Date(windowStart + windowMs);
 
-  if (redisConfig()) {
+  const redis = redisConfig();
+  if (redis) {
     try {
-      return await redisRateLimit(bucket, limit, windowSeconds, resetAt);
+      return await redisRateLimit(redis, bucket, limit, windowSeconds, resetAt);
     } catch (error) {
       logRedisFallback(error);
     }
@@ -179,9 +179,10 @@ export async function rateLimit(
   const windowStart = Math.floor(now / windowMs) * windowMs;
   const resetAt = new Date(windowStart + windowMs);
 
-  if (redisConfig()) {
+  const redis = redisConfig();
+  if (redis) {
     try {
-      return await redisRateLimit(bucket, limit, windowSeconds, resetAt);
+      return await redisRateLimit(redis, bucket, limit, windowSeconds, resetAt);
     } catch (error) {
       logRedisFallback(error);
     }

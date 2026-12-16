@@ -73,6 +73,17 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
     if (compareVersions(parsed.data.minimumVersion, parsed.data.currentVersion) > 0) {
       return { ok: false, message: "Minimum version cannot be newer than the current version." };
     }
+    if (parsed.data.defaultDurationDays === 0 && admin.role !== "owner") {
+      const existing = parsed.data.id
+        ? await dbRead.query.products.findFirst({
+            where: and(eq(products.id, parsed.data.id), eq(products.workspaceId, admin.workspaceId)),
+            columns: { defaultDurationDays: true },
+          })
+        : null;
+      if (existing?.defaultDurationDays !== 0) {
+        return { ok: false, message: "Only the owner can set a lifetime license duration." };
+      }
+    }
     if (String(JSON.stringify(parsed.data.remoteConfig)).length > 32_768) {
       return { ok: false, message: "Remote configuration cannot exceed 32 KB." };
     }

@@ -144,6 +144,10 @@ export function LicenseActions({
       toast.error("Enter a whole number between 0 and 36,500.");
       return;
     }
+    if (parsedDays === 0 && role !== "owner") {
+      toast.error("Only the owner can change a license to lifetime.");
+      return;
+    }
     setDurationEditorOpen(false);
     setConfirmation({ intent: "change_duration", days: parsedDays });
   }
@@ -251,10 +255,13 @@ export function LicenseActions({
           </form>
         ) : durationEditorOpen ? (
           <form className="space-y-4" onSubmit={requestDurationChange}>
-            <Field label="New duration" hint="Enter days, or 0 for a lifetime license.">
+            <Field
+              label="New duration"
+              hint={role === "owner" ? "Enter days, or 0 for a lifetime license." : "Enter days. Lifetime licenses are owner-only."}
+            >
               <Input
                 type="number"
-                min={0}
+                min={role === "owner" ? 0 : 1}
                 max={36_500}
                 value={days}
                 onChange={(event) => setDays(event.target.value)}
@@ -432,7 +439,7 @@ export function LicenseActions({
                   <Button
                     variant="secondary"
                     onClick={() => {
-                      setDays(String(durationDays));
+                      setDays(String(durationDays === 0 && role !== "owner" ? 30 : durationDays));
                       setDurationEditorOpen(true);
                     }}
                     disabled={pending}

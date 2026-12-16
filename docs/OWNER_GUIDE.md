@@ -173,14 +173,14 @@ Auth; that identity can no longer access the panel unless invited again.
 
 1. Add an application under **Applications**. Creating an application does not cost credits.
    Configure its API slug, status, version requirements, heartbeat interval, security options,
-   remote config, and default key duration. GameGuardian Lua scripts support HMAC signatures but
+   remote config, and fixed license duration in days (`0` = lifetime, owner-only). GameGuardian Lua scripts support HMAC signatures but
    cannot use AES-256-GCM; enabling **Require AES-256-GCM request and response encryption** disables
    the Lua (GameGuardian) SDK format for that application.
 2. Set its pricing separately in **Pricing**: choose credits per hour or per day. Each generated key
    costs rate × duration (for example, 2 credits/day and a 30-day key = 60 credits). A rate of `0`
    makes admin and reseller key generation for that application free.
 3. Open **Licenses → Generate keys**.
-4. Select an application, quantity, duration, devices per key (1–10,000), and optional note/prefix.
+4. Select an application, quantity, devices per key (1–10,000), and optional note/prefix. The key duration is fixed by the application's **License duration (days)** setting; only owners can generate lifetime keys.
 5. To use your own key strings, enter one custom key per line instead of leaving the custom-key
    field blank. Custom keys must contain 12–72 uppercase letters, digits, or hyphens and be unique.
 6. Copy or download the result immediately. Plaintext is only returned at generation time.
@@ -198,7 +198,7 @@ lifetime keys are unchanged.
 
 Owners can use the bulk controls on the Licenses page:
 
-- **Extend all** extends active, non-lifetime licenses by the selected number of hours or days; expired keys continue from the current time.
+- **Extend all** extends active, non-lifetime licenses by the selected number of hours or days; expired keys continue from the current time. Lifetime generation and changing a key to lifetime are owner-only.
   Extensions on unactivated keys are included when their expiry starts on first validation.
 - **Reset all devices** clears every active device binding so each key can bind up to its device
   limit again on future validations. Activation history is kept.
@@ -207,8 +207,8 @@ Owners can use the bulk controls on the Licenses page:
 These are owner-only operations and require confirmation. Review the impact before proceeding.
 
 Owners have unlimited key generation. Admins and resellers pay the selected application's
-per-hour or per-day rate multiplied by the key duration, including custom keys. Lifetime keys are
-blocked for admins and resellers when the application rate is above zero. Application creation,
+per-hour or per-day rate multiplied by the application's fixed license duration, including custom
+keys. Lifetime keys are owner-only to generate and change for every application. Application creation,
 extending a key, changing its duration, device resets, enable/disable, revoke, and delete actions do
 not consume credits. When no application exists, an unscoped key costs one credit for admins and
 resellers; once an application exists, key generation requires selecting one. Each license stores

@@ -19,7 +19,7 @@ export default async function SdkPage() {
   const { role, workspaceId } = await requirePanelAccessPage();
   if (role === "reseller") redirect("/admin");
 
-  const [workspace, productsForSdk] = await Promise.all([
+  const [workspace, productsForSdk, requestHeaders] = await Promise.all([
     dbRead.query.workspaces.findFirst({
       where: eq(workspaces.id, workspaceId),
       columns: { publicId: true },
@@ -39,10 +39,9 @@ export default async function SdkPage() {
       },
       orderBy: [asc(products.name)],
     }),
+    headers(),
   ]);
   if (!workspace) throw new Error("Workspace not found.");
-
-  const requestHeaders = await headers();
   const baseUrl = panelOrigin(requestHeaders);
   if (!baseUrl) throw new Error("Could not determine the panel URL for the SDK endpoint.");
   const projectBase = `${baseUrl}/api/v1/projects/${workspace.publicId}`;

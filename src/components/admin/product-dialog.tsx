@@ -43,7 +43,7 @@ export type ProductRecord = {
   active: boolean;
 };
 
-export function ProductDialog({ product }: { product?: ProductRecord }) {
+export function ProductDialog({ product, canSetLifetime = true }: { product?: ProductRecord; canSetLifetime?: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [state, formAction] = useActionState(upsertProductAction, initial);
@@ -194,8 +194,20 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
             <p className="mt-1 text-[11px] text-muted">These apply to keys generated for this application.</p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Default duration (days)" hint="0 = lifetime.">
-              <Input name="defaultDurationDays" type="number" min={0} max={36500} defaultValue={product?.defaultDurationDays ?? 30} required />
+            <Field
+              label="License duration (days)"
+              hint={canSetLifetime
+                ? "Fixed days every key generated for this application receives. 0 = lifetime (owner only)."
+                : "Fixed days every key generated for this application receives. Lifetime requires the owner."}
+            >
+              <Input
+                name="defaultDurationDays"
+                type="number"
+                min={0}
+                max={36500}
+                defaultValue={product?.defaultDurationDays ?? 30}
+                required
+              />
             </Field>
             <div className="flex items-center pt-6">
               <label className="flex items-center gap-2 text-xs text-fg">
@@ -292,8 +304,8 @@ export function ApplicationPricingDialog({
             <span className="mono text-fg">{formatNumber(exampleCost)} credits</span>.
           </div>
           <p className="text-[11px] leading-relaxed text-muted">
-            Admins and resellers pay this rate multiplied by each key&apos;s duration. Owners generate unlimited keys.
-            Lifetime keys are not sold to admins or resellers when the rate is above zero.
+            Admins and resellers pay this rate multiplied by the application&apos;s fixed license duration.
+            Owners generate unlimited keys; only owners can generate lifetime keys.
           </p>
           <div className="flex justify-end gap-2 border-t border-line-soft pt-4">
             <Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>

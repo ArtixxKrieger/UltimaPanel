@@ -144,7 +144,9 @@ when adding routes, actions, tables, settings keys, or shared modules.
 ## Pricing and exploit safeguards
 
 - Application cost = `priceCredits × durationDays` (or × durationDays × 24 for hourly), capped by
-  `MAX_KEY_COST_CREDITS`. Lifetime keys are blocked for non-owners on paid apps.
+  `MAX_KEY_COST_CREDITS`. Each application has a fixed license duration (`defaultDurationDays`);
+  generated keys use that duration instead of a client-supplied value. Only owners can set a
+  lifetime product duration (0) or generate/change a key to lifetime; admins and resellers are blocked server-side.
 - Admins/resellers cannot extend/change duration of paid keys (owner-only). Admins cannot lower an
   application's effective daily rate. Keep these guards in actions server-side.
 - Key generation cost, wallet identity, and total batch cost are computed server-side from the

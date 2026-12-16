@@ -83,7 +83,7 @@ export default async function ProductsPage() {
       <PageHeader
         title="Applications"
         description="Configure app endpoints, service status, versions, security, and key pricing."
-        actions={<ProductDialog />}
+        actions={<ProductDialog canSetLifetime={role === "owner"} />}
       />
 
       {rows.length === 0 ? (
@@ -91,7 +91,7 @@ export default async function ProductsPage() {
           <EmptyState
             title="No applications yet"
             description="Create an application to scope keys and connect its app to a dedicated API endpoint."
-            action={<ProductDialog />}
+            action={<ProductDialog canSetLifetime={role === "owner"} />}
           />
         </Card>
       ) : (
@@ -152,7 +152,7 @@ export default async function ProductsPage() {
                           priceCredits={product.priceCredits}
                           priceUnit={product.priceUnit}
                         />
-                        <ProductDialog product={record} />
+                        <ProductDialog product={record} canSetLifetime={role === "owner"} />
                         {role === "owner" ? <ProductDeleteButton id={product.id} name={product.name} /> : null}
                       </div>
                     </TD>
@@ -215,7 +215,7 @@ export default async function ProductsPage() {
                         priceCredits={product.priceCredits}
                         priceUnit={product.priceUnit}
                       />
-                      <ProductDialog product={record} />
+                      <ProductDialog product={record} canSetLifetime={role === "owner"} />
                       {role === "owner" ? <ProductDeleteButton id={product.id} name={product.name} /> : null}
                     </div>
                   </div>

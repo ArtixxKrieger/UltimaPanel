@@ -88,25 +88,30 @@ function GenerateKeysSession({
   const [quantity, setQuantity] = useState(1);
   const [deviceLimit, setDeviceLimit] = useState(1);
   const [durationDays, setDurationDays] = useState(String(products[0]?.defaultDurationDays ?? 30));
+  const [lifetime, setLifetime] = useState(false);
   const [customKeysText, setCustomKeysText] = useState("");
 
   const selected = products.find((product) => product.id === productId);
   const durationValue = Math.max(0, Math.trunc(Number(durationDays) || 0));
+  const effectiveDuration = selected
+    ? role === "owner" && lifetime && selected.defaultDurationDays > 0
+      ? 0
+      : Math.max(0, Math.trunc(selected.defaultDurationDays))
+    : durationValue;
   const customKeyCount = customKeysText.split(/\r?\n/).map((value) => value.trim()).filter(Boolean).length;
   const chargeCount = customKeyCount || quantity;
   const noAvailableApplication = products.length === 0 && hasApplications;
   const pricePerKey = selected
-    ? keyPriceForDuration(selected.priceCredits, selected.priceUnit, durationValue)
+    ? keyPriceForDuration(selected.priceCredits, selected.priceUnit, effectiveDuration)
     : products.length === 0 && !hasApplications
       ? 1
       : 0;
-  const pricingUnits = selected ? priceUnitsForDuration(durationValue, selected.priceUnit) : 0;
+  const pricingUnits = selected ? priceUnitsForDuration(effectiveDuration, selected.priceUnit) : 0;
   const estimatedCost = pricePerKey * chargeCount;
   const needsCredits = role !== "owner";
   const insufficientCredits = needsCredits && availableCredits !== null && estimatedCost > availableCredits;
   const costTooHigh = estimatedCost > MAX_KEY_COST_CREDITS;
-  const lifetimeBlocked =
-    selected !== undefined && durationValue === 0 && role !== "owner" && selected.priceCredits > 0;
+  const lifetimeBlocked = effectiveDuration === 0 && role !== "owner";
   const needsTwoFactor = requiresTwoFactorForKeyBatch(chargeCount);
   const twoFactorBlocked = needsTwoFactor && !twoFactorEnabled;
   const submitBlocked =
@@ -207,6 +212,7 @@ function GenerateKeysSession({
                 onChange={(event) => {
                   const nextId = event.target.value;
                   setProductId(nextId);
+                  setLifetime(false);
                   const nextProduct = products.find((product) => product.id === nextId);
                   if (nextProduct) setDurationDays(String(nextProduct.defaultDurationDays));
                 }}
@@ -233,16 +239,42 @@ function GenerateKeysSession({
                 required
               />
             </Field>
-            <Field label="Duration (days)" hint="0 = lifetime.">
-              <Input
-                name="durationDays"
-                type="number"
-                min={0}
-                max={36500}
-                value={durationDays}
-                onChange={(event) => setDurationDays(event.target.value)}
-                required
-              />
+            <Field
+              label="Duration"
+              hint={selected ? "Fixed by the selected application." : "Days for the generated keys."}
+            >
+              {selected ? (
+                <div className="space-y-2">
+                  <input type="hidden" name="durationDays" value={String(effectiveDuration)} />
+                  <div className="flex h-10 items-center rounded-lg border border-line bg-ink-2 px-3 text-xs text-fg">
+                    {effectiveDuration === 0
+                      ? "Lifetime (never expires)"
+                      : `${effectiveDuration} day${effectiveDuration === 1 ? "" : "s"}`}
+                  </div>
+                  {role === "owner" && selected.defaultDurationDays > 0 ? (
+                    <label className="flex items-start gap-2 text-[11px] text-muted">
+                      <input
+                        type="checkbox"
+                        name="lifetime"
+                        checked={lifetime}
+                        onChange={(event) => setLifetime(event.target.checked)}
+                        className="mt-0.5 size-3.5 shrink-0 accent-[var(--color-accent)]"
+                      />
+                      <span>Generate lifetime keys (owner only)</span>
+                    </label>
+                  ) : null}
+                </div>
+              ) : (
+                <Input
+                  name="durationDays"
+                  type="number"
+                  min={role === "owner" ? 0 : 1}
+                  max={36500}
+                  value={durationDays}
+                  onChange={(event) => setDurationDays(event.target.value)}
+                  required
+                />
+              )}
             </Field>
             <Field label="Devices per key" hint="1–10,000 unique devices per key.">
               <Input
@@ -306,9 +338,7 @@ function GenerateKeysSession({
               <p className="mt-1.5 text-muted">Owner generation is unlimited.</p>
             )}
             {lifetimeBlocked ? (
-              <p className="mt-2 text-warning">
-                Lifetime keys are not available for paid applications. Choose a duration in days.
-              </p>
+              <p className="mt-2 text-warning">Only the owner can generate lifetime keys.</p>
             ) : null}
             {insufficientCredits ? (
               <p className="mt-2 text-warning">This batch exceeds your balance. Ask the owner to add credits.</p>
