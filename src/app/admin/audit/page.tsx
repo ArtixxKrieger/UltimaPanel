@@ -1,11 +1,11 @@
 import { and, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
 import { Search } from "lucide-react";
 import Link from "next/link";
+import { LogMetadata } from "@/components/admin/log-metadata";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { EmptyState, PageHeader } from "@/components/ui/page";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { dbRead } from "@/lib/db";
 import { auditLogs } from "@/lib/db/schema";
 import { requireOwnerPage } from "@/lib/admin";
@@ -77,80 +77,48 @@ export default async function AuditPage({
         {rows.length === 0 ? (
           <EmptyState title="Nothing recorded" description="Generate a key or run a validation to see events here." />
         ) : (
-          <>
-          <div className="hidden md:block">
-          <Table>
-            <THead>
-              <TR>
-                <TH>Time</TH>
-                <TH>Actor</TH>
-                <TH>Action</TH>
-                <TH>Target</TH>
-                <TH>IP</TH>
-                <TH>Metadata</TH>
-              </TR>
-            </THead>
-            <TBody>
-              {rows.map((row) => (
-                <TR key={row.id}>
-                  <TD className="text-[11px] text-muted">{formatDate(row.createdAt)}</TD>
-                  <TD>
-                    <div className="flex items-center gap-2">
-                      <Badge tone={row.actorType === "admin" ? "success" : row.actorType === "api" ? "info" : "neutral"}>
-                        {row.actorType}
-                      </Badge>
-                      <span className="max-w-40 truncate text-[11px] text-muted">{row.actorLabel}</span>
-                    </div>
-                  </TD>
-                  <TD className="mono text-[11px] text-fg/85">{row.action}</TD>
-                  <TD className="max-w-40 truncate text-[11px] text-muted">
-                    {row.targetType ? `${row.targetType}: ${row.targetId ?? "—"}` : "—"}
-                  </TD>
-                  <TD className="mono text-[11px] text-muted">{row.ip ?? "—"}</TD>
-                  <TD className="max-w-64 truncate text-[10px] text-muted">
-                    {row.metadata ? JSON.stringify(row.metadata) : "—"}
-                  </TD>
-                </TR>
-              ))}
-            </TBody>
-          </Table>
-          </div>
-          <div className="space-y-2 p-3 md:hidden">
+          <ol className="divide-y divide-line-soft">
             {rows.map((row) => (
-              <div key={row.id} className="rounded-lg border border-line-soft bg-ink-2 p-3">
-                <div className="flex items-start justify-between gap-2">
-                  <code className="mono min-w-0 break-all text-[11px] text-fg">{row.action}</code>
-                  <Badge tone={row.actorType === "admin" ? "success" : row.actorType === "api" ? "info" : "neutral"} className="shrink-0">
-                    {row.actorType}
-                  </Badge>
+              <li key={row.id} className="px-4 py-4 sm:px-5">
+                <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <Badge
+                      tone={row.actorType === "admin" ? "success" : row.actorType === "api" ? "info" : "neutral"}
+                      className="shrink-0"
+                    >
+                      {row.actorType}
+                    </Badge>
+                    <code className="mono break-all text-[12px] font-medium text-fg sm:text-[13px]">{row.action}</code>
+                  </div>
+                  <span className="shrink-0 whitespace-nowrap text-[11px] text-muted">{formatDate(row.createdAt)}</span>
                 </div>
-                <p className="mt-2 break-all text-[11px] text-muted">{row.actorLabel}</p>
-                <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
-                  <div className="col-span-2">
-                    <p className="text-muted">Time</p>
-                    <p className="text-fg">{formatDate(row.createdAt)}</p>
+                <div className="mt-2.5 grid gap-x-5 gap-y-2.5 text-xs sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-medium uppercase tracking-wider text-muted">Actor</p>
+                    <p className="mt-0.5 break-all text-fg/85">{row.actorLabel}</p>
                   </div>
                   <div className="min-w-0">
-                    <p className="text-muted">Target</p>
-                    <p className="break-all text-fg">
-                      {row.targetType ? `${row.targetType}: ${row.targetId ?? "—"}` : "—"}
+                    <p className="text-[10px] font-medium uppercase tracking-wider text-muted">Target</p>
+                    <p className="mono mt-0.5 break-all text-fg/85">
+                      {row.targetType ? `${row.targetType}: ${row.targetId ?? "—"}` : (row.targetId ?? "—")}
                     </p>
                   </div>
-                  <div>
-                    <p className="text-muted">IP</p>
-                    <p className="mono break-all text-fg">{row.ip ?? "—"}</p>
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-medium uppercase tracking-wider text-muted">IP address</p>
+                    <p className="mono mt-0.5 break-all text-fg/85">{row.ip ?? "—"}</p>
                   </div>
-                  <div className="col-span-2 min-w-0">
-                    <p className="text-muted">Metadata</p>
-                    <p className="mono break-all text-[10px] text-fg/80">
-                      {row.metadata ? JSON.stringify(row.metadata) : "—"}
-                    </p>
-                  </div>
+                  {row.metadata ? (
+                    <div className="min-w-0 sm:col-span-2 lg:col-span-3">
+                      <p className="text-[10px] font-medium uppercase tracking-wider text-muted">Metadata</p>
+                      <div className="mt-1">
+                        <LogMetadata metadata={row.metadata} />
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
-              </div>
+              </li>
             ))}
-          </div>
-          </>
+          </ol>
         )}
       </Card>
 

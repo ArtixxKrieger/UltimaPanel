@@ -332,12 +332,12 @@ content-type: application/json
                   recentAudit.map((entry) => (
                     <div key={entry.id} className="flex items-start justify-between gap-3 text-xs">
                       <div className="min-w-0">
-                        <p className="mono truncate text-[11px] text-fg/85">{entry.action}</p>
-                        <p className="truncate text-[11px] text-muted">
+                        <p className="mono break-all text-xs text-fg/85">{entry.action}</p>
+                        <p className="mt-0.5 break-all text-[11px] text-muted">
                           {entry.actorLabel} · {entry.actorType}
                         </p>
                       </div>
-                      <span className="shrink-0 text-[10px] text-muted">{timeAgo(entry.createdAt)}</span>
+                      <span className="shrink-0 whitespace-nowrap text-[11px] text-muted">{timeAgo(entry.createdAt)}</span>
                     </div>
                   ))
                 )}

@@ -304,7 +304,7 @@ export function LicenseActions({
 
             <div className="rounded-lg border border-line-soft bg-ink-2 p-3">
               <div className="flex items-center justify-between gap-3">
-                <p className="text-[10px] uppercase tracking-wider text-muted">Devices</p>
+                <p className="text-[11px] font-medium uppercase tracking-wider text-muted">Devices</p>
                 <span className="mono text-[11px] text-fg">
                   {activeDeviceCount} / {deviceLimit} active
                 </span>
@@ -331,27 +331,27 @@ export function LicenseActions({
                             <Badge tone={device.isActive ? "success" : "neutral"} className="text-[10px]">
                               {device.isActive ? "active" : "inactive"}
                             </Badge>
-                            <span className="text-[10px] text-muted">
+                            <span className="text-[11px] text-muted">
                               First seen {formatDate(device.firstSeenAt)}
                             </span>
                           </div>
-                          <p className="mt-2 text-[10px] text-muted">HWID</p>
-                          <code className="mt-1 block break-all text-[11px] text-fg/85">{device.hwid}</code>
+                          <p className="mt-2 text-[11px] text-muted">HWID</p>
+                          <code className="mt-1 block break-all text-xs text-fg">{device.hwid}</code>
                         </div>
                         <CopyButton value={device.hwid} label="Copy HWID" className="shrink-0" />
                       </div>
                       {role !== "reseller" ? (
                         <div className="mt-2 flex items-start justify-between gap-2 border-t border-line-soft pt-2">
                           <div className="min-w-0">
-                            <p className="text-[10px] text-muted">IP address</p>
-                            <code className="mt-1 block break-all text-[11px] text-fg/85">
+                            <p className="text-[11px] text-muted">IP address</p>
+                            <code className="mt-1 block break-all text-xs text-fg">
                               {device.ip ?? "Not recorded"}
                             </code>
                           </div>
                           {device.ip ? <CopyButton value={device.ip} label="Copy IP" className="shrink-0" /> : null}
                         </div>
                       ) : null}
-                      <p className="mt-1.5 text-[10px] text-muted">
+                      <p className="mt-1.5 text-[11px] text-muted">
                         Last seen {formatDate(device.lastSeenAt)}
                         {!device.isActive && device.deactivatedAt
                           ? ` · deactivated ${formatDate(device.deactivatedAt)}`

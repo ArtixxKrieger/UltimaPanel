@@ -2,11 +2,11 @@ import { and, desc, eq, like, or, sql } from "drizzle-orm";
 import { Shield, ShieldAlert } from "lucide-react";
 import Link from "next/link";
 import { BlacklistManager } from "@/components/admin/blacklist-manager";
+import { LogMetadata } from "@/components/admin/log-metadata";
 import type { BlacklistEntryView } from "@/components/admin/blacklist-manager";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page";
-import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { requireAdminPage } from "@/lib/admin";
 import { dbRead } from "@/lib/db";
 import { admins, auditLogs, blacklistEntries } from "@/lib/db/schema";
@@ -148,69 +148,39 @@ export default async function SecurityPage({
               No security events recorded yet.
             </div>
           ) : (
-            <>
-            <div className="hidden md:block">
-            <Table className="min-w-[700px]">
-              <THead>
-                <TR>
-                  <TH>Time</TH>
-                  <TH>Event</TH>
-                  <TH>Actor</TH>
-                  <TH>IP</TH>
-                  <TH>Device HWID</TH>
-                </TR>
-              </THead>
-              <TBody>
-                {recentEvents.map((event) => (
-                  <TR key={event.id}>
-                    <TD className="text-[11px] text-muted">{formatDate(event.createdAt)}</TD>
-                    <TD>
-                      <Badge tone={event.action.includes(".blocked_") ? "danger" : "neutral"}>
-                        {event.action}
-                      </Badge>
-                    </TD>
-                    <TD className="max-w-40 truncate text-[11px] text-muted">{event.actorLabel}</TD>
-                    <TD className="mono text-[11px] text-muted">{event.ip ?? "—"}</TD>
-                    <TD className="max-w-48 truncate mono text-[11px] text-muted">
-                      {typeof event.metadata?.hwid === "string" ? event.metadata.hwid : "—"}
-                    </TD>
-                  </TR>
-                ))}
-              </TBody>
-            </Table>
-            </div>
-            <div className="space-y-2 md:hidden">
+            <ol className="divide-y divide-line-soft">
               {recentEvents.map((event) => (
-                <div key={event.id} className="rounded-lg border border-line-soft bg-ink-2 p-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <Badge tone={event.action.includes(".blocked_") ? "danger" : "neutral"} className="min-w-0 break-all">
+                <li key={event.id} className="py-3.5 first:pt-0 last:pb-0">
+                  <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
+                    <Badge
+                      tone={event.action.includes(".blocked_") ? "danger" : "neutral"}
+                      className="max-w-full whitespace-normal break-all"
+                    >
                       {event.action}
                     </Badge>
+                    <span className="shrink-0 whitespace-nowrap text-[11px] text-muted">{formatDate(event.createdAt)}</span>
                   </div>
-                  <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
-                    <div className="col-span-2">
-                      <p className="text-muted">Time</p>
-                      <p className="text-fg">{formatDate(event.createdAt)}</p>
+                  <div className="mt-2.5 grid gap-x-5 gap-y-2.5 text-xs sm:grid-cols-2">
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-medium uppercase tracking-wider text-muted">Actor</p>
+                      <p className="mt-0.5 break-all text-fg/85">{event.actorLabel}</p>
                     </div>
                     <div className="min-w-0">
-                      <p className="text-muted">Actor</p>
-                      <p className="break-all text-fg">{event.actorLabel}</p>
+                      <p className="text-[10px] font-medium uppercase tracking-wider text-muted">IP address</p>
+                      <p className="mono mt-0.5 break-all text-fg/85">{event.ip ?? "—"}</p>
                     </div>
-                    <div>
-                      <p className="text-muted">IP</p>
-                      <p className="mono break-all text-fg">{event.ip ?? "—"}</p>
-                    </div>
-                    <div className="col-span-2 min-w-0">
-                      <p className="text-muted">Device HWID</p>
-                      <p className="mono break-all text-fg">
-                        {typeof event.metadata?.hwid === "string" ? event.metadata.hwid : "—"}
-                      </p>
-                    </div>
+                    {event.metadata ? (
+                      <div className="min-w-0 sm:col-span-2">
+                        <p className="text-[10px] font-medium uppercase tracking-wider text-muted">Details</p>
+                        <div className="mt-1">
+                          <LogMetadata metadata={event.metadata} />
+                        </div>
+                      </div>
+                    ) : null}
                   </div>
-                </div>
+                </li>
               ))}
-            </div>
-            </>
+            </ol>
           )}
         </CardContent>
       </Card>
