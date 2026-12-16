@@ -143,7 +143,15 @@ export async function handleApplicationRequest(
 
   const secured = await decodeApplicationRequest(request, product, rawBody);
   if (!secured.ok) {
-    return respond({ valid: false, code: secured.code, message: secured.message }, secured.status);
+    return respond(
+      {
+        valid: false,
+        code: secured.code,
+        message: secured.message,
+        ...(secured.serverTime === undefined ? {} : { serverTime: secured.serverTime }),
+      },
+      secured.status,
+    );
   }
 
   const parsed = payloadSchema.safeParse(secured.payload);

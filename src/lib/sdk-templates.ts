@@ -663,16 +663,39 @@ local function ultimaNonce()
   return string.format("%x%08x%08x", math.floor(os.time()), math.random(0, 0x7fffffff), math.random(0, 0x7fffffff))
 end
 
+local ULTIMA_TIME_OFFSET = 0
+
+local function ultimaTimestamp()
+  local seconds = math.floor(os.time())
+  if seconds > 100000000000 then
+    seconds = math.floor(seconds / 1000)
+  end
+  return tostring(seconds + ULTIMA_TIME_OFFSET)
+end
+
+local function ultimaSyncServerTime(body)
+  local serverTime = ultimaFindInteger(tostring(body or ""), "serverTime")
+  if not serverTime then
+    return false
+  end
+  local seconds = math.floor(os.time())
+  if seconds > 100000000000 then
+    seconds = math.floor(seconds / 1000)
+  end
+  ULTIMA_TIME_OFFSET = serverTime - seconds
+  return true
+end
+
 local function ultimaSignRequest(body, path)
-  local timestamp = tostring(math.floor(os.time()))
+  local timestamp = ultimaTimestamp()
   local nonce = ultimaNonce()
   local bodyHash = ultimaSha256Hex(body)
   local canonical = "POST\n" .. path .. "\n" .. timestamp .. "\n" .. nonce .. "\n" .. bodyHash
   local signature = ultimaHmacSha256Hex(ultimaHexToBytes(ULTIMA_HMAC_KEY_HEX), canonical)
   return {
-    ["X-Ultima-Timestamp"] = timestamp,
-    ["X-Ultima-Nonce"] = nonce,
-    ["X-Ultima-Signature"] = signature,
+    ["x-ultima-timestamp"] = timestamp,
+    ["x-ultima-nonce"] = nonce,
+    ["x-ultima-signature"] = signature,
   }
 end
 `
@@ -715,29 +738,25 @@ function heartbeatUltimaLicense(key, hwid)
 end
 `
       : String.raw`
-local function ultimaRequest(endpoint, path, key, hwid)
-  local body = string.format(
-    '{"key":"%s","hwid":"%s","product":"%s","appVersion":"%s"}',
-    ultimaJsonEscape(key),
-    ultimaJsonEscape(hwid),
-    ultimaJsonEscape(ULTIMA_PRODUCT),
-    ultimaJsonEscape(ULTIMA_APP_VERSION)
-  )
-  local headers = { ["Content-Type"] = "application/json" }
+local function ultimaRequestHeaders(body, path)
+  local headers = { ["content-type"] = "application/json" }
   if ULTIMA_REQUIRE_HMAC then
     local signed = ultimaSignRequest(body, path)
     for name, value in pairs(signed) do
       headers[name] = value
     end
   end
-  local response = gg.makeRequest(endpoint, headers, body)
+  return headers
+end
+
+local function ultimaParseResponse(response)
   if type(response) ~= "table" then
     return {
       valid = false,
       code = "network_error",
       message = tostring(response),
       heartbeatIntervalSeconds = ULTIMA_HEARTBEAT_INTERVAL,
-    }
+    }, nil
   end
   local content = tostring(response.content or "")
   local status = tonumber(response.code) or 0
@@ -747,7 +766,31 @@ local function ultimaRequest(endpoint, path, key, hwid)
     message = ultimaFindString(content, "message") or ("HTTP " .. tostring(status)),
     expiresAt = ultimaFindString(content, "expiresAt"),
     heartbeatIntervalSeconds = ultimaFindInteger(content, "heartbeatIntervalSeconds") or ULTIMA_HEARTBEAT_INTERVAL,
-  }
+  }, content
+end
+
+local function ultimaRequest(endpoint, path, key, hwid)
+  local body = string.format(
+    '{"key":"%s","hwid":"%s","product":"%s","appVersion":"%s"}',
+    ultimaJsonEscape(key),
+    ultimaJsonEscape(hwid),
+    ultimaJsonEscape(ULTIMA_PRODUCT),
+    ultimaJsonEscape(ULTIMA_APP_VERSION)
+  )
+  local response = gg.makeRequest(endpoint, ultimaRequestHeaders(body, path), body)
+  local result, content = ultimaParseResponse(response)
+  if ULTIMA_REQUIRE_HMAC and result.code == "signature_required" and ultimaSyncServerTime(content) then
+    response = gg.makeRequest(endpoint, ultimaRequestHeaders(body, path), body)
+    result, content = ultimaParseResponse(response)
+  end
+  if result.code == "signature_required" then
+    if not ULTIMA_REQUIRE_HMAC then
+      result.message = "This license endpoint requires HMAC signing. Regenerate the Lua SDK in Ultima Panel > SDK & API."
+    else
+      result.message = "The request timestamp or signature headers were rejected. Check that the device clock is correct, then try again."
+    end
+  end
+  return result
 end
 
 function validateUltimaLicense(key, hwid)
@@ -763,7 +806,8 @@ end
 -- Application: ${safeName} (${product.slug})
 -- Generated endpoint: ${endpoint}
 -- Paste this block at the top of your GameGuardian script.
--- HTTPS requests in GameGuardian do not validate server certificates.
+-- GameGuardian validates HTTPS certificates with Android's platform trust store.
+-- When HMAC is required, the client corrects device clock skew automatically.
 
 local ULTIMA_ENDPOINT = ${JSON.stringify(endpoint)}
 local ULTIMA_HEARTBEAT_ENDPOINT = ${JSON.stringify(heartbeatEndpoint)}

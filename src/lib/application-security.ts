@@ -90,7 +90,7 @@ function requestSignature(
 
 export type ApplicationSecurityResult =
   | { ok: true; payload: unknown }
-  | { ok: false; code: string; message: string; status: number };
+  | { ok: false; code: string; message: string; status: number; serverTime?: number };
 
 export async function decodeApplicationRequest(
   request: Request,
@@ -128,6 +128,7 @@ export async function decodeApplicationRequest(
         code: "signature_required",
         message: "A current HMAC signature, timestamp, and unique nonce are required.",
         status: 401,
+        serverTime: Math.floor(Date.now() / 1000),
       };
     }
 
@@ -146,6 +147,7 @@ export async function decodeApplicationRequest(
         code: "invalid_signature",
         message: "The request signature is invalid.",
         status: 401,
+        serverTime: Math.floor(Date.now() / 1000),
       };
     }
 

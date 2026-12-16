@@ -159,7 +159,10 @@ Keep this list and `src/lib/two-factor-policy.ts` in sync when adding destructiv
 
 ## GameGuardian Lua / AES note
 
-- Lua SDK supports HMAC-SHA256 signing and key/HWID persistence; it does **not** support AES-256-GCM.
+- Lua SDK supports HMAC-SHA256 signing with automatic server-time sync/retry for skewed device clocks
+  and key/HWID persistence; it does **not** support AES-256-GCM.
+- HMAC auth errors include `serverTime` so client SDKs can recover from device clock skew. Keep that
+  field when editing `src/lib/application-security.ts` or `src/lib/application-api.ts`.
 - Product settings and SDK page show a warning when AES is enabled; the Lua format is disabled for
   AES protected applications. Keep this behavior when editing `product-dialog.tsx` or `sdk-generator.tsx`.
 
