@@ -312,10 +312,12 @@ For Android GameGuardian scripts, open **SDK & API**, select the application and
    the key is invalid. It also provides `heartbeatUltimaLicense(key, hwid)` for periodic checks in
    long-running scripts. Remove the start-up check block if you want to control timing yourself.
 6. If you generated a Lua script before this update and see `signature_required`, regenerate and
-   replace the block from **SDK & API**. The current client retries after a device clock mismatch
-   and falls back to sending the signed timestamp, nonce, and signature as query parameters
+   replace the block from **SDK & API**. The current client retries after a device clock mismatch,
+   falls back to sending the signed timestamp, nonce, and signature as query parameters
    (`ultima_timestamp`, `ultima_nonce`, `ultima_signature`) when GameGuardian drops the custom
-   `x-ultima-*` headers.
+   `x-ultima-*` headers, and finally sends the signature as JSON body fields
+   (`ultimaTimestamp`, `ultimaNonce`, `ultimaSignature`) if headers and query parameters are both
+   unavailable.
 
 GameGuardian Lua cannot perform AES-256-GCM decryption, so the Lua format is disabled when
 **Require AES-256-GCM** is enabled for the application. Use the generated C++ SDK or disable AES for
@@ -323,10 +325,10 @@ Lua integrations. The HMAC Lua client targets modern GameGuardian versions with 
 support. It automatically synchronizes its signing timestamp with the server if the device clock is
 skewed, so a wrong phone clock does not cause `signature_required` errors. If GameGuardian does not
 forward the custom `x-ultima-*` headers, the client re-signs the same request and sends the signed
-fields in the URL query string instead; the server accepts either location. GameGuardian validates
-HTTPS certificates with Android's platform trust store; a device with an outdated or modified trust
-store may still fail to connect. Embedded client material can be extracted, so this client is a
-licensing deterrent, not a secure secret store.
+fields in the URL query string, then in signed JSON body fields if needed; the server accepts any of
+the three locations. GameGuardian's Lua HTTP client does not validate HTTPS certificates, so keep
+the endpoint on HTTPS and treat the client as a licensing deterrent rather than a secure transport
+boundary. Embedded client material can be extracted, so this client is not a secure secret store.
 
 These controls raise the cost of casual tampering but are not a secret store: any key or credential
 embedded in a distributed client can be extracted from a determined attacker. Do not claim that

@@ -88,6 +88,79 @@ function requestSignature(
   return createHmac("sha256", Buffer.from(key, "hex")).update(canonical).digest();
 }
 
+function encodeCanonicalField(value: string) {
+  return encodeURIComponent(value).replace(/[!'()*]/g, (character) => {
+    return `%${character.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`;
+  });
+}
+
+type BodyAuthFields = {
+  timestamp: string;
+  nonce: string;
+  signature: string;
+  key: string;
+  hwid: string;
+  product: string;
+  appVersion: string;
+};
+
+function readBodyAuthFields(rawBody: string): BodyAuthFields | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawBody) as unknown;
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const record = parsed as Record<string, unknown>;
+  const timestamp = typeof record.ultimaTimestamp === "string" ? record.ultimaTimestamp : "";
+  const nonce = typeof record.ultimaNonce === "string" ? record.ultimaNonce : "";
+  const signature = typeof record.ultimaSignature === "string" ? record.ultimaSignature : "";
+  if (!timestamp && !nonce && !signature) return null;
+  return {
+    timestamp,
+    nonce,
+    signature,
+    key: typeof record.key === "string" ? record.key : "",
+    hwid: typeof record.hwid === "string" ? record.hwid : "",
+    product: typeof record.product === "string" ? record.product : "",
+    appVersion: typeof record.appVersion === "string" ? record.appVersion : "",
+  };
+}
+
+function bodyFieldSignature(
+  method: string,
+  pathname: string,
+  timestamp: string,
+  nonce: string,
+  fields: BodyAuthFields,
+  key: string,
+) {
+  const canonical = [
+    "BODY",
+    method.toUpperCase(),
+    pathname,
+    timestamp,
+    nonce,
+    encodeCanonicalField(fields.key),
+    encodeCanonicalField(fields.hwid),
+    encodeCanonicalField(fields.product),
+    encodeCanonicalField(fields.appVersion),
+  ].join("\n");
+  return createHmac("sha256", Buffer.from(key, "hex")).update(canonical).digest();
+}
+
+function signatureFormatValid(timestamp: string, nonce: string, signature: string, nowSeconds: number) {
+  const timestampSeconds = Number(timestamp);
+  return (
+    /^\d{10}$/.test(timestamp) &&
+    Number.isSafeInteger(timestampSeconds) &&
+    Math.abs(nowSeconds - timestampSeconds) <= 60 &&
+    /^[A-Za-z0-9_-]{16,64}$/.test(nonce) &&
+    /^[a-f0-9]{64}$/i.test(signature)
+  );
+}
+
 export type ApplicationSecurityResult =
   | { ok: true; payload: unknown }
   | { ok: false; code: string; message: string; status: number; serverTime?: number };
@@ -112,38 +185,53 @@ export async function decodeApplicationRequest(
   }
 
   if (product.requireHmac) {
+    const nowSeconds = Math.floor(Date.now() / 1000);
     const requestUrl = new URL(request.url);
-    const timestamp =
+    let timestamp =
       request.headers.get("x-ultima-timestamp") ?? requestUrl.searchParams.get("ultima_timestamp") ?? "";
-    const nonce =
+    let nonce =
       request.headers.get("x-ultima-nonce") ?? requestUrl.searchParams.get("ultima_nonce") ?? "";
-    const signature =
+    let signature =
       request.headers.get("x-ultima-signature") ?? requestUrl.searchParams.get("ultima_signature") ?? "";
-    const timestampSeconds = Number(timestamp);
-    if (
-      !/^\d{10}$/.test(timestamp) ||
-      !Number.isSafeInteger(timestampSeconds) ||
-      Math.abs(Math.floor(Date.now() / 1000) - timestampSeconds) > 60 ||
-      !/^[A-Za-z0-9_-]{16,64}$/.test(nonce) ||
-      !/^[a-f0-9]{64}$/i.test(signature)
-    ) {
-      return {
-        ok: false,
-        code: "signature_required",
-        message: "A current HMAC signature, timestamp, and unique nonce are required.",
-        status: 401,
-        serverTime: Math.floor(Date.now() / 1000),
-      };
+    let bodyAuth: BodyAuthFields | null = null;
+    if (!signatureFormatValid(timestamp, nonce, signature, nowSeconds)) {
+      const candidate = readBodyAuthFields(rawBody);
+      if (
+        candidate &&
+        signatureFormatValid(candidate.timestamp, candidate.nonce, candidate.signature, nowSeconds)
+      ) {
+        bodyAuth = candidate;
+        timestamp = candidate.timestamp;
+        nonce = candidate.nonce;
+        signature = candidate.signature;
+      } else {
+        return {
+          ok: false,
+          code: "signature_required",
+          message: "A current HMAC signature, timestamp, and unique nonce are required.",
+          status: 401,
+          serverTime: nowSeconds,
+        };
+      }
     }
 
-    const expected = requestSignature(
-      request.method,
-      requestUrl.pathname,
-      timestamp,
-      nonce,
-      rawBody,
-      credentials!.hmacKey,
-    );
+    const expected = bodyAuth
+      ? bodyFieldSignature(
+          request.method,
+          requestUrl.pathname,
+          timestamp,
+          nonce,
+          bodyAuth,
+          credentials!.hmacKey,
+        )
+      : requestSignature(
+          request.method,
+          requestUrl.pathname,
+          timestamp,
+          nonce,
+          rawBody,
+          credentials!.hmacKey,
+        );
     const received = Buffer.from(signature, "hex");
     if (received.length !== expected.length || !timingSafeEqual(received, expected)) {
       return {
@@ -151,13 +239,13 @@ export async function decodeApplicationRequest(
         code: "invalid_signature",
         message: "The request signature is invalid.",
         status: 401,
-        serverTime: Math.floor(Date.now() / 1000),
+        serverTime: nowSeconds,
       };
     }
 
     const claimed = await consumeOnce(
       `application-nonce:${product.id}:${nonce}`,
-      new Date(timestampSeconds * 1000),
+      new Date(Number(timestamp) * 1000),
     );
     if (!claimed) {
       return {

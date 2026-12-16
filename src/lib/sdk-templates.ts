@@ -673,8 +673,17 @@ local function ultimaTimestamp()
   return tostring(seconds + ULTIMA_TIME_OFFSET)
 end
 
-local function ultimaSyncServerTime(body)
+local function ultimaSyncServerTime(body, response)
   local serverTime = ultimaFindInteger(tostring(body or ""), "serverTime")
+  if not serverTime and type(response) == "table" then
+    local dateValue = tonumber(response.date)
+    if dateValue and dateValue > 0 then
+      if dateValue > 100000000000 then
+        dateValue = math.floor(dateValue / 1000)
+      end
+      serverTime = math.floor(dateValue)
+    end
+  end
   if not serverTime then
     return false
   end
@@ -777,6 +786,38 @@ local function ultimaSignedQueryEndpoint(endpoint, signed)
     .. "&ultima_signature=" .. ultimaUrlEncode(signed["x-ultima-signature"])
 end
 
+local function ultimaBodySignedRequest(endpoint, path, key, hwid)
+  local timestamp = ultimaTimestamp()
+  local nonce = ultimaNonce()
+  local canonical = table.concat({
+    "BODY",
+    "POST",
+    path,
+    timestamp,
+    nonce,
+    ultimaUrlEncode(key),
+    ultimaUrlEncode(hwid),
+    ultimaUrlEncode(ULTIMA_PRODUCT),
+    ultimaUrlEncode(ULTIMA_APP_VERSION),
+  }, "\n")
+  local signature = ultimaHmacSha256Hex(ultimaHexToBytes(ULTIMA_HMAC_KEY_HEX), canonical)
+  local body = string.format(
+    '{"key":"%s","hwid":"%s","product":"%s","appVersion":"%s","ultimaTimestamp":"%s","ultimaNonce":"%s","ultimaSignature":"%s"}',
+    ultimaJsonEscape(key),
+    ultimaJsonEscape(hwid),
+    ultimaJsonEscape(ULTIMA_PRODUCT),
+    ultimaJsonEscape(ULTIMA_APP_VERSION),
+    timestamp,
+    nonce,
+    signature
+  )
+  return gg.makeRequest(endpoint, { ["content-type"] = "application/json" }, body)
+end
+
+local function ultimaIsSignatureFailure(code)
+  return code == "signature_required" or code == "invalid_signature"
+end
+
 local function ultimaRequest(endpoint, path, key, hwid)
   local body = string.format(
     '{"key":"%s","hwid":"%s","product":"%s","appVersion":"%s"}',
@@ -787,10 +828,8 @@ local function ultimaRequest(endpoint, path, key, hwid)
   )
   local response = gg.makeRequest(endpoint, ultimaRequestHeaders(body, path), body)
   local result, content = ultimaParseResponse(response)
-  if ULTIMA_REQUIRE_HMAC
-    and (result.code == "signature_required" or result.code == "invalid_signature")
-  then
-    ultimaSyncServerTime(content)
+  if ULTIMA_REQUIRE_HMAC and ultimaIsSignatureFailure(result.code) then
+    ultimaSyncServerTime(content, response)
     local signed = ultimaSignRequest(body, path)
     local fallbackEndpoint = ultimaSignedQueryEndpoint(endpoint, signed)
     local fallbackResponse = gg.makeRequest(
@@ -798,16 +837,20 @@ local function ultimaRequest(endpoint, path, key, hwid)
       { ["content-type"] = "application/json" },
       body
     )
-    local fallbackResult, fallbackContent = ultimaParseResponse(fallbackResponse)
-    result, content = fallbackResult, fallbackContent
+    result, content = ultimaParseResponse(fallbackResponse)
+    if ultimaIsSignatureFailure(result.code) then
+      ultimaSyncServerTime(content, fallbackResponse)
+      local bodyResponse = ultimaBodySignedRequest(endpoint, path, key, hwid)
+      result, content = ultimaParseResponse(bodyResponse)
+    end
   end
-  if result.code == "signature_required" or result.code == "invalid_signature" then
+  if ultimaIsSignatureFailure(result.code) then
     if not ULTIMA_REQUIRE_HMAC then
       result.message = "This license endpoint requires HMAC signing. Regenerate the Lua SDK in Ultima Panel > SDK & API."
     elseif result.code == "signature_required" then
-      result.message = "The request timestamp or signature headers were rejected. Check that the device clock is correct, then try again."
+      result.message = "The request signature was rejected. Update the panel, regenerate the Lua script from SDK & API, and check the device clock."
     else
-      result.message = "The request signature was rejected. Regenerate the Lua SDK in Ultima Panel > SDK & API."
+      result.message = "The request signature was rejected. Regenerate the Lua script from SDK & API."
     end
   end
   if result.code == "network_error" then
@@ -829,7 +872,7 @@ end
 -- Application: ${safeName} (${product.slug})
 -- Generated endpoint: ${endpoint}
 -- Paste this block at the top of your GameGuardian script.
--- GameGuardian validates HTTPS certificates with Android's platform trust store.
+-- GameGuardian's Lua HTTP client does not validate HTTPS certificates (per GameGuardian Lua API).
 -- When HMAC is required, the client corrects device clock skew automatically.
 
 local ULTIMA_ENDPOINT = ${JSON.stringify(endpoint)}
