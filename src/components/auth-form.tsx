@@ -2,12 +2,13 @@
 
 import { Loader2 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { unstable_isUnrecognizedActionError, useRouter } from "next/navigation";
 import { useState } from "react";
 import { bindPanelSessionAction } from "@/actions/account-actions";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import { isAuthApiError } from "@neon/auth/next";
 import { authClient } from "@/lib/auth/client";
 
 export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
@@ -51,7 +52,16 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
       }
       setTransitioning(true);
       router.replace(access.requiresTwoFactor ? "/auth/two-factor" : "/admin");
-    } catch {
+    } catch (error) {
+      if (unstable_isUnrecognizedActionError(error)) {
+        // The tab was opened from a previous deployment; reload to get matching server actions.
+        window.location.reload();
+        return;
+      }
+      if (isAuthApiError(error)) {
+        setError(error.message || "Invalid email or password.");
+        return;
+      }
       setError("Unable to reach the auth service. Try again.");
     } finally {
       setPending(false);
