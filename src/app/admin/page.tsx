@@ -21,8 +21,7 @@ export default async function AdminOverviewPage() {
     return (
       <ResellerOverview
         resellerId={memberId}
-        name={displayName ?? user.email}
-        email={user.email}
+        name={displayName ?? user.name ?? user.email}
         workspaceId={workspaceId}
         twoFactorEnabled={twoFactorEnabled}
         creditBalance={creditBalance ?? 0}
@@ -360,14 +359,12 @@ x-ultima-signature: <HMAC-SHA256 signature>
 async function ResellerOverview({
   resellerId,
   name,
-  email,
   workspaceId,
   twoFactorEnabled,
   creditBalance,
 }: {
   resellerId: string;
   name: string;
-  email: string;
   workspaceId: string;
   twoFactorEnabled: boolean;
   creditBalance: number;
@@ -401,7 +398,7 @@ async function ResellerOverview({
     <div className="space-y-6">
       <PageHeader
         title={`Welcome, ${name}`}
-        description={`Reseller workspace · ${email}`}
+        description="Reseller workspace"
         actions={
           <GenerateKeysDialog
             products={products.filter((product) => product.active)}

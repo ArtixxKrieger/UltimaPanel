@@ -14,7 +14,7 @@ export default async function AnalyticsPage() {
     return (
       <ResellerAnalytics
         resellerId={memberId}
-        name={displayName ?? user.email}
+        name={displayName ?? user.name ?? user.email}
         workspaceId={workspaceId}
         creditBalance={creditBalance ?? 0}
       />
@@ -25,7 +25,7 @@ export default async function AnalyticsPage() {
     return (
       <AdminAnalytics
         adminId={memberId}
-        email={user.email}
+        name={displayName ?? user.name ?? user.email}
         workspaceId={workspaceId}
         creditBalance={creditBalance ?? 0}
       />

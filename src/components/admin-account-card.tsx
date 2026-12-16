@@ -2,15 +2,15 @@ import { SignOutButton } from "@/components/sign-out-button";
 import { cn } from "@/lib/utils";
 
 export function AdminAccountCard({
-  email,
+  name,
   role,
   className,
 }: {
-  email: string;
+  name: string;
   role: string;
   className?: string;
 }) {
-  const initial = email.trim().slice(0, 1).toUpperCase() || "?";
+  const initial = name.trim().slice(0, 1).toUpperCase() || "?";
 
   return (
     <div className={cn("glass-card rounded-2xl p-3", className)}>
@@ -20,7 +20,7 @@ export function AdminAccountCard({
         </span>
         <div className="min-w-0">
           <p className="text-[9px] font-semibold uppercase tracking-[0.16em] text-muted/65">Signed in</p>
-          <p className="truncate text-xs text-fg">{email}</p>
+          <p className="truncate text-xs font-medium text-fg">{name}</p>
         </div>
       </div>
       <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/[0.06] pt-2.5">

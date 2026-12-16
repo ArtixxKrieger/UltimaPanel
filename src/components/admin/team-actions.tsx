@@ -49,7 +49,7 @@ export function AdminInviteForm() {
   );
 }
 
-export function AdminCreditsDialog({ id, email, balance }: { id: string; email: string; balance: number }) {
+export function AdminCreditsDialog({ id, name, balance }: { id: string; name: string; balance: number }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [state, formAction] = useActionState(adjustAdminCreditsAction, initial);
@@ -73,7 +73,7 @@ export function AdminCreditsDialog({ id, email, balance }: { id: string; email: 
         open={open}
         onClose={() => setOpen(false)}
         title="Adjust admin credits"
-        description={`Set a credit adjustment for ${email}. Positive values add credits; negative values remove them.`}
+        description={`Set a credit adjustment for ${name}. Positive values add credits; negative values remove them.`}
       >
         <form action={formAction} className="space-y-4">
           <input type="hidden" name="adminId" value={id} />

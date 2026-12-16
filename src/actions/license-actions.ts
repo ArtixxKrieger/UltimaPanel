@@ -42,7 +42,7 @@ const generateSchema = z.object({
 
 export async function generateKeysAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   try {
-    const { user, role, workspaceId } = await requirePanelAccess();
+    const { user, role, workspaceId, displayName } = await requirePanelAccess();
     const parsed = generateSchema.safeParse({
       productId: formData.get("productId"),
       quantity: formData.get("quantity"),
@@ -157,6 +157,7 @@ export async function generateKeysAction(_prev: ActionResult, formData: FormData
       resellerId,
       note: parsed.data.note,
       createdBy: user.email,
+      createdByName: displayName?.trim() || user.name?.trim() || user.email,
       ownerUserId: user.id,
       prefix: parsed.data.prefix,
       wallet,

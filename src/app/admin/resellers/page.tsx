@@ -115,7 +115,7 @@ export default async function ResellersPage({
                   <TD className="mono text-xs text-fg">{formatNumber(row.creditBalance)}</TD>
                   <TD className="mono text-xs text-muted">{formatNumber(row.licenseCount)}</TD>
                   <TD>
-                    <Badge tone={row.active ? "success" : "neutral"} dot>
+                    <Badge tone={row.active ? "success" : "danger"} dot>
                       {row.active ? "Active" : "Disabled"}
                     </Badge>
                   </TD>
@@ -141,7 +141,7 @@ export default async function ResellersPage({
                     <p className="text-[13px] text-fg">{row.name}</p>
                     <p className="break-all text-[11px] text-muted">{row.email}</p>
                   </div>
-                  <Badge tone={row.active ? "success" : "neutral"} dot className="shrink-0">
+                  <Badge tone={row.active ? "success" : "danger"} dot className="shrink-0">
                     {row.active ? "Active" : "Disabled"}
                   </Badge>
                 </div>

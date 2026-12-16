@@ -24,6 +24,7 @@ export type IssueInput = {
   note?: string | null;
   resellerId?: string | null;
   createdBy: string;
+  createdByName?: string;
   prefix?: string;
   customKeys?: string[];
   salePriceCredits?: number;
@@ -73,6 +74,7 @@ export async function issueLicenses(input: IssueInput): Promise<IssueResult> {
     sale_price_credits: input.salePriceCredits ?? 0,
     owner_user_id: input.ownerUserId ?? null,
     owner_email: input.createdBy,
+    created_by_name: input.createdByName ?? null,
     reseller_id: input.resellerId ?? null,
     note: input.note?.trim() || null,
   }));

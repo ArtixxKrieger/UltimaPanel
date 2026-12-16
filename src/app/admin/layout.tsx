@@ -58,7 +58,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
     );
   }
 
-  const { user, role, workspaceId } = access.context;
+  const { user, role, workspaceId, displayName } = access.context;
   const appearance = await getWorkspaceAppearance(workspaceId);
   const accent = accentTokens(appearance.accentColor);
 
@@ -75,21 +75,21 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
     >
       <AccentTheme accent={accent.accent} accentDim={accent.accentDim} accentInk={accent.accentInk} />
       <NavigationProgress />
-      <aside className="glass-chrome fixed inset-y-3 left-3 z-40 hidden w-[15.5rem] flex-col overflow-hidden rounded-2xl px-3.5 py-3 lg:flex">
-        <Link href="/admin" className="px-1.5 py-1">
-          <Logo name={appearance.panelName} className="[&>img]:size-10 [&>span]:text-[12px]" />
+      <aside className="glass-sidebar fixed inset-y-0 left-0 z-40 hidden w-60 flex-col px-4 py-5 lg:flex">
+        <Link href="/admin" className="px-2">
+          <Logo name={appearance.panelName} />
         </Link>
-        <div className="mt-4 flex-1 overflow-y-auto px-0.5 pb-2">
+        <div className="mt-6 flex-1 overflow-y-auto px-0.5 pb-2">
           <AdminNav role={role} />
         </div>
-        <AdminAccountCard email={user.email} role={role} />
+        <AdminAccountCard name={displayName ?? user.name ?? user.email} role={role} />
       </aside>
 
-      <div className="min-w-0 lg:pl-[17rem]">
-        <header className="admin-topbar sticky top-0 z-30 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-5 lg:px-8">
-          <div className="glass-chrome flex h-14 w-full max-w-[1616px] min-w-0 items-center justify-between gap-2 rounded-2xl px-4 sm:gap-3 sm:px-5">
+      <div className="min-w-0 lg:pl-60">
+        <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-ink/60 pt-[env(safe-area-inset-top)] backdrop-blur-2xl backdrop-saturate-150">
+          <div className="flex h-14 w-full max-w-[1680px] min-w-0 items-center justify-between gap-2 px-4 sm:gap-3 sm:px-5 lg:gap-4 lg:px-8">
             <div className="flex min-w-0 items-center gap-2 lg:hidden">
-              <AdminMobileNav role={role} panelName={appearance.panelName} email={user.email} />
+              <AdminMobileNav role={role} panelName={appearance.panelName} name={displayName ?? user.name ?? user.email} />
               <Link href="/admin" className="min-w-0">
                 <Logo
                   name={appearance.panelName}

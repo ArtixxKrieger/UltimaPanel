@@ -182,7 +182,7 @@ export function ResellerRowActions({
           )}
 
           <div className="border-t border-line-soft pt-4">
-            <Button variant="secondary" size="sm" onClick={toggle} disabled={busy}>
+            <Button variant={active ? "danger" : "success"} size="sm" onClick={toggle} disabled={busy}>
               {busy ? <Loader2 className="size-3.5 animate-spin" /> : null}
               {active ? "Disable reseller" : "Enable reseller"}
             </Button>

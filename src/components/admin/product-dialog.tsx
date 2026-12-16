@@ -344,14 +344,18 @@ export function ProductStateToggle({ id, name, active }: { id: string; name: str
 
   return (
     <Button
-      variant={active ? "secondary" : "outline"}
+      variant={active ? "success" : "danger"}
       size="sm"
       onClick={toggle}
       disabled={pending}
       aria-label={`${active ? "Disable" : "Enable"} ${name}`}
       title={`Click to ${active ? "disable" : "enable"} ${name}`}
     >
-      {pending ? <Loader2 className="size-3.5 animate-spin" /> : null}
+      {pending ? (
+        <Loader2 className="size-3.5 animate-spin" />
+      ) : (
+        <span className="size-1.5 rounded-full bg-current" />
+      )}
       {active ? "Active" : "Disabled"}
     </Button>
   );

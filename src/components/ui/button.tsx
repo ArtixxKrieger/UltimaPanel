@@ -10,6 +10,7 @@ export const buttonVariants = cva(
         primary: "btn-glow-primary bg-accent text-accent-ink hover:bg-accent-dim",
         secondary: "btn-glass text-fg",
         ghost: "text-muted hover:bg-white/[0.06] hover:text-fg",
+        success: "border border-accent/30 bg-accent/10 text-accent hover:border-accent/50 hover:bg-accent/20",
         danger: "border border-danger/30 bg-danger/10 text-danger hover:border-danger/45 hover:bg-danger/20",
         outline: "btn-glass text-fg",
       },

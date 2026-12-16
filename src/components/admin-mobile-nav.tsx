@@ -15,11 +15,11 @@ const emptySubscribe = () => () => {};
 export function AdminMobileNav({
   role,
   panelName,
-  email,
+  name,
 }: {
   role: PanelRole;
   panelName: string;
-  email: string;
+  name: string;
 }) {
   const [open, setOpen] = useState(false);
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
@@ -130,7 +130,7 @@ export function AdminMobileNav({
                 </div>
 
                 <div className="border-t border-white/[0.07] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
-                  <AdminAccountCard email={email} role={role} />
+                  <AdminAccountCard name={name} role={role} />
                 </div>
               </aside>
             </div>,

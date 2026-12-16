@@ -85,11 +85,11 @@ export async function OwnerAnalytics({ workspaceId }: { workspaceId: string }) {
       .orderBy(desc(sql`count(*)`))
       .limit(10),
     dbRead
-      .select({ email: admins.email, role: admins.role })
+      .select({ email: admins.email, name: admins.name, role: admins.role })
       .from(admins)
       .where(eq(admins.workspaceId, workspaceId)),
     dbRead
-      .select({ email: resellers.email })
+      .select({ email: resellers.email, name: resellers.name })
       .from(resellers)
       .where(eq(resellers.workspaceId, workspaceId)),
     dbRead
@@ -128,8 +128,16 @@ export async function OwnerAnalytics({ workspaceId }: { workspaceId: string }) {
   const resellerCredit = resellerTxRows[0];
   const adminCredit = adminTxRows[0];
   const issuerRole = new Map<string, string>();
-  for (const row of adminRoleRows) issuerRole.set(row.email.toLowerCase(), row.role);
-  for (const row of resellerEmails) issuerRole.set(row.email.toLowerCase(), "reseller");
+  const issuerName = new Map<string, string>();
+  for (const row of adminRoleRows) {
+    issuerRole.set(row.email.toLowerCase(), row.role);
+    if (row.name?.trim()) issuerName.set(row.email.toLowerCase(), row.name.trim());
+  }
+  for (const row of resellerEmails) {
+    issuerRole.set(row.email.toLowerCase(), "reseller");
+    if (row.name?.trim()) issuerName.set(row.email.toLowerCase(), row.name.trim());
+  }
+  const issuerLabel = (createdBy: string) => issuerName.get(createdBy.toLowerCase()) ?? createdBy;
   const resellerCreditsHeld = numberFrom(resellerTeam?.credits);
   const adminCreditsHeld = numberFrom(adminTeam?.credits);
   const creditsSpent = numberFrom(resellerCredit?.spent) + numberFrom(adminCredit?.spent);
@@ -259,7 +267,7 @@ export async function OwnerAnalytics({ workspaceId }: { workspaceId: string }) {
                   const role = issuerRole.get(row.createdBy.toLowerCase()) ?? "unknown";
                   return (
                     <TR key={row.createdBy}>
-                      <TD className="max-w-48 truncate text-xs text-fg">{row.createdBy}</TD>
+                      <TD className="max-w-48 truncate text-xs text-fg">{issuerLabel(row.createdBy)}</TD>
                       <TD><Badge tone={role === "owner" ? "success" : role === "reseller" ? "info" : "neutral"}>{role}</Badge></TD>
                       <TD className="mono text-xs">{formatNumber(numberFrom(row.keys))}</TD>
                       <TD className="mono text-xs text-muted">{formatNumber(numberFrom(row.active))}</TD>
@@ -278,7 +286,7 @@ export async function OwnerAnalytics({ workspaceId }: { workspaceId: string }) {
               return (
                 <div key={row.createdBy} className="rounded-lg border border-line-soft bg-ink-2 p-3">
                   <div className="flex items-start justify-between gap-2">
-                    <p className="min-w-0 break-all text-xs text-fg">{row.createdBy}</p>
+                    <p className="min-w-0 break-all text-xs text-fg">{issuerLabel(row.createdBy)}</p>
                     <Badge tone={role === "owner" ? "success" : role === "reseller" ? "info" : "neutral"} className="shrink-0">{role}</Badge>
                   </div>
                   <div className="mt-2 grid grid-cols-3 gap-2 text-[11px]">
@@ -378,7 +386,7 @@ export async function OwnerAnalytics({ workspaceId }: { workspaceId: string }) {
                     <p className="text-xs text-fg">{row.name}</p>
                     <p className="text-[11px] text-muted">{row.email}</p>
                   </TD>
-                  <TD><Badge tone={row.active ? "success" : "neutral"} dot>{row.active ? "Active" : "Disabled"}</Badge></TD>
+                  <TD><Badge tone={row.active ? "success" : "danger"} dot>{row.active ? "Active" : "Disabled"}</Badge></TD>
                   <TD className="mono text-xs">{formatNumber(numberFrom(row.keys))}</TD>
                   <TD className="mono text-xs text-muted">{formatNumber(numberFrom(row.activeKeys))}</TD>
                   <TD className="mono text-xs text-muted">{formatNumber(numberFrom(row.validations))}</TD>
@@ -398,7 +406,7 @@ export async function OwnerAnalytics({ workspaceId }: { workspaceId: string }) {
                   <p className="text-xs text-fg">{row.name}</p>
                   <p className="break-all text-[11px] text-muted">{row.email}</p>
                 </div>
-                <Badge tone={row.active ? "success" : "neutral"} dot className="shrink-0">
+                <Badge tone={row.active ? "success" : "danger"} dot className="shrink-0">
                   {row.active ? "Active" : "Disabled"}
                 </Badge>
               </div>

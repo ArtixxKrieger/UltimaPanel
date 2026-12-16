@@ -403,17 +403,17 @@ export function LicenseActions({
             ) : null}
             <div className="grid gap-2 sm:grid-cols-2">
               {isRevoked ? (
-                <Button variant="secondary" disabled>
+                <Button variant="danger" disabled>
                   <Ban className="size-4" />
                   Revoked
                 </Button>
               ) : isDisabled ? (
-                <Button variant="secondary" onClick={() => run("enable")} disabled={pending}>
+                <Button variant="success" onClick={() => run("enable")} disabled={pending}>
                   <ShieldCheck className="size-4" />
                   Enable
                 </Button>
               ) : (
-                <Button variant="secondary" onClick={() => run("disable")} disabled={pending}>
+                <Button variant="danger" onClick={() => run("disable")} disabled={pending}>
                   <Ban className="size-4" />
                   Disable
                 </Button>

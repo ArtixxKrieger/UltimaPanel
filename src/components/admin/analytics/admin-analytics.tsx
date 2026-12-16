@@ -15,12 +15,12 @@ import { formatNumber } from "@/lib/utils";
 
 export async function AdminAnalytics({
   adminId,
-  email,
+  name,
   workspaceId,
   creditBalance,
 }: {
   adminId: string;
-  email: string;
+  name: string;
   workspaceId: string;
   creditBalance: number;
 }) {
@@ -65,7 +65,7 @@ export async function AdminAnalytics({
     <div className="space-y-6">
       <PageHeader
         title="Analytics"
-        description={`Admin overview for ${email}. Workspace key health, application performance, and your own credit activity.`}
+        description={`Admin overview for ${name}. Workspace key health, application performance, and your own credit activity.`}
       />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">

@@ -76,7 +76,7 @@ export default async function TeamPage() {
           <Table>
             <THead>
               <TR>
-                <TH>Email</TH>
+                <TH>Name</TH>
                 <TH>Role</TH>
                 <TH>Referred by</TH>
                 <TH>Credits</TH>
@@ -87,7 +87,7 @@ export default async function TeamPage() {
             <TBody>
               {visibleAdminRows.map((row) => (
                 <TR key={row.id}>
-                  <TD className="text-xs text-fg">{row.email}</TD>
+                  <TD className="text-xs text-fg">{row.name ?? row.email}</TD>
                   <TD>
                     <Badge tone={row.role === "owner" ? "success" : "neutral"}>{row.role}</Badge>
                   </TD>
@@ -96,13 +96,13 @@ export default async function TeamPage() {
                     {row.role === "owner"
                       ? <Badge tone="neutral">Unlimited</Badge>
                       : role === "owner"
-                        ? <AdminCreditsDialog id={row.id} email={row.email} balance={row.creditBalance} />
+                        ? <AdminCreditsDialog id={row.id} name={row.name ?? row.email} balance={row.creditBalance} />
                         : <span className="mono text-xs">{row.creditBalance}</span>}
                   </TD>
                   <TD className="text-xs text-muted">{formatDay(row.createdAt)}</TD>
                   {role === "owner" ? (
                     <TD className="text-right">
-                      {row.role === "owner" ? "—" : <RemovePanelUserButton id={row.id} kind="admin" label={row.email} />}
+                      {row.role === "owner" ? "—" : <RemovePanelUserButton id={row.id} kind="admin" label={row.name ?? row.email} />}
                     </TD>
                   ) : null}
                 </TR>
@@ -114,7 +114,7 @@ export default async function TeamPage() {
             {visibleAdminRows.map((row) => (
               <div key={row.id} className="rounded-lg border border-line-soft bg-ink-2 p-3">
                 <div className="flex items-start justify-between gap-2">
-                  <p className="min-w-0 break-all text-xs text-fg">{row.email}</p>
+                  <p className="min-w-0 break-all text-xs text-fg">{row.name ?? row.email}</p>
                   <Badge tone={row.role === "owner" ? "success" : "neutral"} className="shrink-0">{row.role}</Badge>
                 </div>
                 <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
@@ -124,7 +124,7 @@ export default async function TeamPage() {
                       {row.role === "owner"
                         ? <Badge tone="neutral">Unlimited</Badge>
                         : role === "owner"
-                          ? <AdminCreditsDialog id={row.id} email={row.email} balance={row.creditBalance} />
+                          ? <AdminCreditsDialog id={row.id} name={row.name ?? row.email} balance={row.creditBalance} />
                           : <span className="mono text-fg">{row.creditBalance}</span>}
                     </div>
                   </div>
@@ -139,7 +139,7 @@ export default async function TeamPage() {
                 </div>
                 {role === "owner" && row.role !== "owner" ? (
                   <div className="mt-3 flex justify-end border-t border-line-soft pt-3">
-                    <RemovePanelUserButton id={row.id} kind="admin" label={row.email} />
+                    <RemovePanelUserButton id={row.id} kind="admin" label={row.name ?? row.email} />
                   </div>
                 ) : null}
               </div>
@@ -179,7 +179,7 @@ export default async function TeamPage() {
                     <p className="text-xs text-fg">{row.name}</p>
                     <p className="text-[11px] text-muted">{row.email}</p>
                   </TD>
-                  <TD><Badge tone={row.active ? "success" : "neutral"}>{row.active ? "Active" : "Disabled"}</Badge></TD>
+                  <TD><Badge tone={row.active ? "success" : "danger"}>{row.active ? "Active" : "Disabled"}</Badge></TD>
                   <TD className="text-xs text-muted">{row.referrerEmail ?? "—"}</TD>
                   <TD className="mono text-xs">{row.creditBalance}</TD>
                   <TD className="text-xs text-muted">{formatDay(row.createdAt)}</TD>
@@ -199,7 +199,7 @@ export default async function TeamPage() {
                     <p className="text-xs text-fg">{row.name}</p>
                     <p className="break-all text-[11px] text-muted">{row.email}</p>
                   </div>
-                  <Badge tone={row.active ? "success" : "neutral"} className="shrink-0">
+                  <Badge tone={row.active ? "success" : "danger"} className="shrink-0">
                     {row.active ? "Active" : "Disabled"}
                   </Badge>
                 </div>

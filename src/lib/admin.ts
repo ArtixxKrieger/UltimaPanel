@@ -38,13 +38,14 @@ async function loadPanelMembership(user: SessionUser | null): Promise<PanelMembe
       workspaceId: DEFAULT_WORKSPACE_ID,
       memberId: null,
       creditBalance: null,
-      displayName: user.name ?? user.email,
+      displayName: user.name?.trim() || user.email,
     };
   }
 
   const email = user.email.toLowerCase();
   const adminColumns = {
     id: true,
+    name: true,
     role: true,
     email: true,
     userId: true,
@@ -73,7 +74,7 @@ async function loadPanelMembership(user: SessionUser | null): Promise<PanelMembe
           workspaceId: adminByUser.workspaceId,
           memberId: adminByUser.id,
           creditBalance: adminByUser.creditBalance,
-          displayName: adminByUser.email,
+          displayName: adminByUser.name ?? user.name?.trim() ?? adminByUser.email,
         }
       : null;
   }
@@ -97,16 +98,17 @@ async function loadPanelMembership(user: SessionUser | null): Promise<PanelMembe
   if (adminByEmail) {
     if (!adminByEmail.active) return null;
     if (!adminByEmail.userId) {
+      const linkedName = adminByEmail.name ?? user.name?.trim() ?? null;
       await db
         .update(admins)
-        .set({ userId: user.id })
+        .set({ userId: user.id, name: linkedName })
         .where(and(eq(admins.email, adminByEmail.email), isNull(admins.userId)));
       return {
         role: adminByEmail.role,
         workspaceId: adminByEmail.workspaceId,
         memberId: adminByEmail.id,
         creditBalance: adminByEmail.creditBalance,
-        displayName: adminByEmail.email,
+        displayName: linkedName ?? adminByEmail.email,
       };
     }
     return null;
@@ -169,6 +171,7 @@ export async function createOwnerWorkspace(user: SessionUser): Promise<PanelMemb
       .values({
         userId: user.id,
         workspaceId: DEFAULT_WORKSPACE_ID,
+        name: user.name?.trim() || null,
         email: user.email.toLowerCase(),
         role: "owner",
       })
@@ -180,7 +183,7 @@ export async function createOwnerWorkspace(user: SessionUser): Promise<PanelMemb
         workspaceId: claimed.workspaceId,
         memberId: claimed.id,
         creditBalance: 0,
-        displayName: user.name ?? user.email,
+        displayName: user.name?.trim() || user.email,
       };
     }
 
@@ -200,6 +203,7 @@ export async function createOwnerWorkspace(user: SessionUser): Promise<PanelMemb
       .values({
         userId: user.id,
         workspaceId: workspace.id,
+        name: user.name?.trim() || null,
         email: user.email.toLowerCase(),
         role: "owner",
       })
@@ -210,7 +214,7 @@ export async function createOwnerWorkspace(user: SessionUser): Promise<PanelMemb
       workspaceId: owner.workspaceId,
       memberId: owner.id,
       creditBalance: 0,
-      displayName: user.name ?? user.email,
+      displayName: user.name?.trim() || user.email,
     };
   } catch (error) {
     await db.delete(workspaces).where(eq(workspaces.id, workspace.id));
@@ -296,6 +300,7 @@ type PanelAccessRow = {
     active: boolean;
     creditBalance: number;
     email: string;
+    name: string | null;
   } | null;
   reseller: {
     id: string;
@@ -319,7 +324,7 @@ async function readPanelAccessData(user: SessionUser) {
         workspaceId: DEFAULT_WORKSPACE_ID,
         memberId: null,
         creditBalance: null,
-        displayName: user.name ?? user.email,
+        displayName: user.name?.trim() || user.email,
       },
       ...state,
     };
@@ -334,7 +339,8 @@ async function readPanelAccessData(user: SessionUser) {
           'workspaceId', a.workspace_id,
           'active', a.active,
           'creditBalance', a.credit_balance,
-          'email', a.email
+          'email', a.email,
+          'name', a.name
         )
         FROM ${admins} a
         WHERE a.user_id = ${user.id}
@@ -375,6 +381,14 @@ async function readPanelAccessData(user: SessionUser) {
   const twoFactorEnabled = row?.two_factor_enabled === true || row?.two_factor_enabled === "t";
 
   if (row?.admin) {
+    if (row.admin.active && !row.admin.name && user.name?.trim()) {
+      const nextName = user.name.trim();
+      await db
+        .update(admins)
+        .set({ name: nextName })
+        .where(and(eq(admins.id, row.admin.id), isNull(admins.name)));
+      row.admin.name = nextName;
+    }
     return {
       membership: row.admin.active
         ? {
@@ -382,7 +396,7 @@ async function readPanelAccessData(user: SessionUser) {
             workspaceId: row.admin.workspaceId,
             memberId: row.admin.id,
             creditBalance: row.admin.creditBalance,
-            displayName: row.admin.email,
+            displayName: row.admin.name ?? user.name?.trim() ?? row.admin.email,
           }
         : null,
       session,

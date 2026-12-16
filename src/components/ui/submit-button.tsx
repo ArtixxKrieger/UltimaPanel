@@ -15,7 +15,7 @@ export function SubmitButton({
   children: React.ReactNode;
   pendingText?: string;
   className?: string;
-  variant?: "primary" | "secondary" | "danger" | "ghost" | "outline";
+  variant?: "primary" | "secondary" | "success" | "danger" | "ghost" | "outline";
   size?: "sm" | "md" | "lg";
   disabled?: boolean;
 }) {

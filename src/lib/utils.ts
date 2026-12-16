@@ -83,7 +83,6 @@ export function addDays(base: Date, days: number): Date {
 
 export function statusTone(status: string): "success" | "warning" | "danger" | "neutral" {
   if (status === "active") return "success";
-  if (status === "disabled") return "warning";
-  if (status === "revoked") return "danger";
+  if (status === "disabled" || status === "revoked") return "danger";
   return "neutral";
 }
