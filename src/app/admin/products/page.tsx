@@ -91,14 +91,13 @@ export default async function ProductsPage() {
       ) : (
         <Card>
           <div className="hidden md:block">
-          <Table className="min-w-[1120px]">
+          <Table className="min-w-[960px]">
             <THead>
               <TR>
                 <TH>Application / API ID</TH>
                 <TH>Service</TH>
                 <TH>Version</TH>
                 <TH>Heartbeat</TH>
-                <TH>License options</TH>
                 <TH>Keys</TH>
                 <TH>Availability</TH>
                 <TH className="text-right">Actions</TH>
@@ -129,9 +128,6 @@ export default async function ProductsPage() {
                       <p className="text-[10px] text-muted">minimum {product.minimumVersion}</p>
                     </TD>
                     <TD className="mono text-xs text-muted">{product.heartbeatIntervalSeconds}s</TD>
-                    <TD className="max-w-64 truncate text-xs text-muted" title={formatLicenseOptions(product.licenseOptions)}>
-                      {formatLicenseOptions(product.licenseOptions)}
-                    </TD>
                     <TD className="text-muted">
                       {formatNumber(product.activeLicenses)} active / {formatNumber(product.licenseCount)} total
                     </TD>
@@ -181,11 +177,7 @@ export default async function ProductsPage() {
                       <p className="text-muted">Heartbeat</p>
                       <p className="mono text-fg">{product.heartbeatIntervalSeconds}s</p>
                     </div>
-                    <div className="min-w-0">
-                      <p className="text-muted">License options</p>
-                      <p className="break-words text-fg">{formatLicenseOptions(product.licenseOptions)}</p>
-                    </div>
-                    <div>
+                    <div className="col-span-2">
                       <p className="text-muted">Keys</p>
                       <p className="text-fg">
                         {formatNumber(product.activeLicenses)} active / {formatNumber(product.licenseCount)} total
@@ -207,9 +199,4 @@ export default async function ProductsPage() {
       )}
     </div>
   );
-}
-
-function formatLicenseOptions(options: { days: number; priceCredits: number }[]) {
-  if (options.length === 0) return "No options";
-  return options.map((option) => `${option.days}d: ${formatNumber(option.priceCredits)} cr`).join(" · ");
 }

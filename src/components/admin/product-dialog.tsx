@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, AppWindow, Check, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { AppWindow, Check, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { useActionState, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -39,19 +39,26 @@ export type ProductRecord = {
   active: boolean;
 };
 
-function initialLicenseOptions(product?: ProductRecord): LicenseOption[] {
+type LicenseOptionDraft = { days: string; priceCredits: string };
+
+function initialLicenseOptions(product?: ProductRecord): LicenseOptionDraft[] {
   const options = product?.licenseOptions?.filter((option) => option.days >= 1 && option.priceCredits >= 0) ?? [];
-  return options.length > 0 ? options : [{ days: 30, priceCredits: 0 }];
+  if (options.length === 0) return [{ days: "30", priceCredits: "0" }];
+  return options.map((option) => ({ days: String(option.days), priceCredits: String(option.priceCredits) }));
 }
 
 export function ProductDialog({ product }: { product?: ProductRecord }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [state, formAction] = useActionState(upsertProductAction, initial);
-  const [licenseOptions, setLicenseOptions] = useState<LicenseOption[]>(() => initialLicenseOptions(product));
+  const [licenseOptions, setLicenseOptions] = useState<LicenseOptionDraft[]>(() => initialLicenseOptions(product));
   const editing = Boolean(product);
+  const serializedLicenseOptions: LicenseOption[] = licenseOptions.map((option) => ({
+    days: Number(option.days),
+    priceCredits: Number(option.priceCredits),
+  }));
 
-  function updateOption(index: number, patch: Partial<LicenseOption>) {
+  function updateOption(index: number, patch: Partial<LicenseOptionDraft>) {
     setLicenseOptions((current) =>
       current.map((option, optionIndex) => (optionIndex === index ? { ...option, ...patch } : option)),
     );
@@ -60,13 +67,25 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
   function addOption() {
     setLicenseOptions((current) => {
       if (current.length >= 20) return current;
-      const nextDays = Math.min(36_500, Math.max(...current.map((option) => option.days), 0) + 1);
-      return [...current, { days: nextDays, priceCredits: 0 }];
+      const usedDays = new Set(current.map((option) => Number(option.days) || 0));
+      const maxDays = Math.max(...usedDays, 0);
+      let nextDays = Math.min(36_500, maxDays + 1);
+      while (usedDays.has(nextDays) && nextDays < 36_500) nextDays += 1;
+      if (usedDays.has(nextDays)) {
+        nextDays = 1;
+        while (usedDays.has(nextDays) && nextDays < 36_500) nextDays += 1;
+      }
+      return [...current, { days: String(nextDays), priceCredits: "0" }];
     });
   }
 
   function removeOption(index: number) {
     setLicenseOptions((current) => (current.length <= 1 ? current : current.filter((_, optionIndex) => optionIndex !== index)));
+  }
+
+  function openDialog() {
+    setLicenseOptions(initialLicenseOptions(product));
+    setOpen(true);
   }
 
   useEffect(() => {
@@ -82,11 +101,11 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
   return (
     <>
       {editing ? (
-        <Button variant="ghost" size="icon" onClick={() => setOpen(true)} aria-label={`Edit ${product?.name}`}>
+        <Button variant="ghost" size="icon" onClick={openDialog} aria-label={`Edit ${product?.name}`}>
           <Pencil className="size-4" />
         </Button>
       ) : (
-        <Button onClick={() => setOpen(true)}>
+        <Button onClick={openDialog}>
           <Plus className="size-4" />
           New application
         </Button>
@@ -96,7 +115,7 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
         open={open}
         onClose={() => setOpen(false)}
         title={editing ? "Application settings" : "New application"}
-        description="Configure the app API, service state, updates, heartbeat, license durations, and credit prices."
+        description="Configure the app API, service state, heartbeat, license options, and security."
         wide
       >
         <form action={formAction} className="space-y-4">
@@ -107,12 +126,12 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
               <Input name="name" defaultValue={product?.name} placeholder="Desktop Client" required minLength={2} />
             </Field>
 
-            <Field label="Application slug (API ID)" hint="Used in the endpoint. Auto-generated from the name if empty.">
+            <Field label="Application slug (API ID)" hint="Auto-generated from the name if empty.">
               <Input name="slug" defaultValue={product?.slug} placeholder="desktop-client" className="mono" />
             </Field>
           </div>
 
-          <Field label="Description" hint="Optional note shown in the application list.">
+          <Field label="Description" hint="Optional.">
             <Textarea name="description" defaultValue={product?.description ?? ""} rows={2} maxLength={400} />
           </Field>
 
@@ -124,18 +143,14 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
                 <option value="offline">Offline</option>
               </Select>
             </Field>
-            <Field label="Heartbeat interval (seconds)" hint="Clients should check again at this interval. 15–3,600 seconds.">
+            <Field label="Heartbeat interval (seconds)" hint="15–3,600 seconds.">
               <Input name="heartbeatIntervalSeconds" type="number" min={15} max={3600} defaultValue={product?.heartbeatIntervalSeconds ?? 60} required />
             </Field>
           </div>
 
           <div className="rounded-xl border border-line-soft bg-ink-2 p-4">
             <p className="text-xs font-medium text-fg">License options</p>
-            <p className="mt-1 text-[11px] text-muted">
-              Add each duration you sell for this application and how many credits one key costs. Keys generated
-              for this application can choose from these options.
-            </p>
-            <input type="hidden" name="licenseOptions" value={JSON.stringify(licenseOptions)} />
+            <input type="hidden" name="licenseOptions" value={JSON.stringify(serializedLicenseOptions)} />
             <div className="mt-3 space-y-3">
               {licenseOptions.map((option, index) => (
                 <div key={index} className="flex items-end gap-2">
@@ -146,7 +161,7 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
                         min={1}
                         max={36500}
                         value={option.days}
-                        onChange={(event) => updateOption(index, { days: Math.trunc(Number(event.target.value) || 0) })}
+                        onChange={(event) => updateOption(index, { days: event.target.value })}
                         required
                       />
                     </Field>
@@ -156,9 +171,7 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
                         min={0}
                         max={1_000_000_000}
                         value={option.priceCredits}
-                        onChange={(event) =>
-                          updateOption(index, { priceCredits: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })
-                        }
+                        onChange={(event) => updateOption(index, { priceCredits: event.target.value })}
                         required
                       />
                     </Field>
@@ -169,7 +182,7 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
                     size="icon"
                     onClick={() => removeOption(index)}
                     disabled={licenseOptions.length <= 1}
-                    aria-label={`Remove ${formatLicenseDuration(option.days)} option`}
+                    aria-label={`Remove ${option.days ? formatLicenseDuration(Number(option.days)) : "duration"} option`}
                     className="mb-0.5 text-muted hover:bg-danger/10 hover:text-danger"
                   >
                     <Trash2 className="size-4" />
@@ -187,12 +200,12 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
             <Field label="Current version">
               <Input name="currentVersion" defaultValue={product?.currentVersion ?? "1.0.0"} placeholder="1.0.0" required pattern="\d{1,8}\.\d{1,8}\.\d{1,8}" />
             </Field>
-            <Field label="Minimum version" hint="Older clients receive an update-required response.">
+            <Field label="Minimum version" hint="Older clients must update.">
               <Input name="minimumVersion" defaultValue={product?.minimumVersion ?? "1.0.0"} placeholder="1.0.0" required pattern="\d{1,8}\.\d{1,8}\.\d{1,8}" />
             </Field>
           </div>
 
-          <Field label="Force-update URL" hint="Optional link returned when a client is below the minimum version.">
+          <Field label="Force-update URL" hint="Optional. Returned when below minimum version.">
             <Input name="forceUpdateUrl" type="url" defaultValue={product?.forceUpdateUrl ?? ""} placeholder="https://example.com/download" />
           </Field>
 
@@ -202,46 +215,29 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
 
           <div className="rounded-xl border border-line-soft bg-ink-2 p-4">
             <p className="text-xs font-medium text-fg">API protection</p>
-            <p className="mt-1 text-[11px] leading-relaxed text-muted">
-              Keys embedded in client apps can be extracted. HMAC and encryption add friction; they do not replace server-side authorization or HTTPS.
-            </p>
             <div className="mt-3 space-y-2.5">
               <div className="flex items-start gap-2 text-xs text-fg">
                 <Check className="mt-0.5 size-3.5 shrink-0 text-accent" />
-                <span>
-                  HMAC-SHA256 signatures are required on all API v1 requests
-                  <span className="mt-1 block text-[11px] leading-relaxed text-muted">
-                    Unsigned requests are rejected before license validation. Use the SDK generator for signed clients.
-                  </span>
-                </span>
+                <span>HMAC-SHA256 signatures are required on all API v1 requests</span>
               </div>
               <label className="flex items-start gap-2 text-xs text-fg">
                 <input type="checkbox" name="requireEncryption" defaultChecked={product?.requireEncryption ?? false} className="mt-0.5 size-3.5 accent-[var(--color-accent)]" />
                 <span>
                   Require AES-256-GCM request and response encryption
-                  <span className="mt-1 block text-[11px] leading-relaxed text-warning">
-                    Not supported by GameGuardian Lua scripts. Turning this on disables the Lua (GameGuardian) SDK format for this application.
-                  </span>
+                  <span className="mt-1 block text-[11px] leading-relaxed text-warning">Not supported by GameGuardian Lua scripts.</span>
                 </span>
               </label>
               <label className="flex items-start gap-2 text-xs text-fg">
                 <input type="checkbox" name="allowLegacyConnect" defaultChecked={product?.allowLegacyConnect ?? false} className="mt-0.5 size-3.5 accent-[var(--color-accent)]" />
                 <span>
                   Allow the legacy MD5 <code className="mono">/connect</code> endpoint
-                  <span className="mt-1 block text-[11px] leading-relaxed text-warning">Legacy clients are unsigned and exempt from HMAC; use only for old compatibility.</span>
+                  <span className="mt-1 block text-[11px] leading-relaxed text-warning">Legacy and unsigned.</span>
                 </span>
               </label>
             </div>
-            <div className="mt-3 flex items-start gap-2 rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-[11px] leading-relaxed text-warning">
-              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-              <p>
-                GameGuardian Lua can sign HMAC requests, but it cannot decrypt AES-256-GCM. If you need Lua scripts,
-                keep encryption off or use the legacy <code className="mono">/connect</code> mode.
-              </p>
-            </div>
           </div>
 
-          <Field label="API quota (requests per minute)" hint="Per-application cap across all devices. Excess requests are rejected before license validation.">
+          <Field label="API quota (requests per minute)" hint="Per-app limit. Excess requests are rejected.">
             <Input
               name="apiQuotaPerMinute"
               type="number"
@@ -252,7 +248,7 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
             />
           </Field>
 
-          <Field label="Remote config (JSON)" hint="Delivered to a client only after its license validates. Use an object, for example {&quot;feature_a&quot;: true}.">
+          <Field label="Remote config (JSON)" hint="Sent after license validation. JSON object.">
             <Textarea
               name="remoteConfig"
               defaultValue={JSON.stringify(product?.remoteConfig ?? {}, null, 2)}

@@ -91,8 +91,8 @@ function GenerateKeysSession({
   const [state, formAction] = useActionState(generateKeysAction, initial);
   const [copied, setCopied] = useState(false);
   const [productId, setProductId] = useState(products[0]?.id ?? "none");
-  const [quantity, setQuantity] = useState(1);
-  const [deviceLimit, setDeviceLimit] = useState(1);
+  const [quantity, setQuantity] = useState("1");
+  const [deviceLimit, setDeviceLimit] = useState("1");
   const [durationDays, setDurationDays] = useState(() => initialDurationFor(products[0], role));
   const [customKeysText, setCustomKeysText] = useState("");
 
@@ -111,7 +111,9 @@ function GenerateKeysSession({
     : Math.max(0, Math.trunc(Number(durationDays) || 0));
   const noDurationOption = Boolean(selected && durationChoices.length === 0);
   const customKeyCount = customKeysText.split(/\r?\n/).map((value) => value.trim()).filter(Boolean).length;
-  const chargeCount = customKeyCount || quantity;
+  const quantityValue = Math.max(0, Math.trunc(Number(quantity) || 0));
+  const deviceLimitValue = Math.max(0, Math.trunc(Number(deviceLimit) || 0));
+  const chargeCount = customKeyCount || quantityValue;
   const noAvailableApplication = products.length === 0 && hasApplications;
   const pricePerKey = selected
     ? (selectedOption?.priceCredits ?? 0)
@@ -166,7 +168,7 @@ function GenerateKeysSession({
       open={open}
       onClose={onClose}
       title="Generate license keys"
-      description="Plaintext keys are returned once. Only a hash and encrypted copy are stored."
+      description="Plaintext keys are shown once."
       wide={keys.length > 0}
     >
       {keys.length > 0 ? (
@@ -212,7 +214,7 @@ function GenerateKeysSession({
         </div>
       ) : (
         <form action={formAction} className="space-y-4">
-          <Field label="Application" hint="Keys are bound to this application's validation endpoint and license defaults.">
+          <Field label="Application">
             {noAvailableApplication ? (
               <p className="rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-xs text-warning">
                 All applications are disabled. Enable one in Applications before generating keys.
@@ -246,13 +248,13 @@ function GenerateKeysSession({
                 min={1}
                 max={500}
                 value={quantity}
-                onChange={(event) => setQuantity(Math.max(1, Number(event.target.value) || 1))}
+                onChange={(event) => setQuantity(event.target.value)}
                 required
               />
             </Field>
             <Field
               label="Duration"
-              hint={selected ? "Choose a configured duration option." : role === "owner" ? "0 = lifetime." : "Days for the generated keys."}
+              hint={selected ? undefined : role === "owner" ? "0 = lifetime." : undefined}
             >
               {selected ? (
                 durationChoices.length > 0 ? (
@@ -293,23 +295,20 @@ function GenerateKeysSession({
                 min={1}
                 max={10000}
                 value={deviceLimit}
-                onChange={(event) =>
-                  setDeviceLimit(Math.max(1, Math.min(10000, Number(event.target.value) || 1)))
-                }
+                onChange={(event) => setDeviceLimit(event.target.value)}
                 required
               />
             </Field>
           </div>
           <p className="text-[11px] text-muted">
-            Each key can activate on up to <span className="mono text-fg">{deviceLimit}</span> unique device
-            {deviceLimit === 1 ? "" : "s"}. A device is identified by its HWID.
+            Up to <span className="mono text-fg">{deviceLimitValue}</span> unique device{deviceLimitValue === 1 ? "" : "s"} per key.
           </p>
 
-          <Field label="Key prefix" hint="Optional. Defaults to ULTA.">
+          <Field label="Key prefix" hint="Defaults to ULTA.">
             <Input name="prefix" placeholder="ULTA" maxLength={8} className="mono uppercase" />
           </Field>
 
-          <Field label="Custom keys" hint="Optional: enter one key per line. Leave empty to generate random keys.">
+          <Field label="Custom keys" hint="Optional. One key per line.">
             <Textarea
               name="customKeys"
               value={customKeysText}
@@ -320,7 +319,7 @@ function GenerateKeysSession({
             />
           </Field>
 
-          <Field label="Note" hint="Internal only (customer, order id, campaign…).">
+          <Field label="Note" hint="Internal only.">
             <Textarea name="note" placeholder="Order #1234" rows={2} />
           </Field>
 
@@ -360,9 +359,6 @@ function GenerateKeysSession({
             {costTooHigh ? (
               <p className="mt-2 text-warning">This batch exceeds the maximum allowed credit cost.</p>
             ) : null}
-            <p className="mt-2 text-[10px] leading-relaxed text-muted">
-              Credits are charged at generation using the selected duration option&apos;s price. Extending or changing an existing key does not use this price.
-            </p>
           </div>
 
           {twoFactorBlocked ? (

@@ -55,7 +55,7 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
     }
     const licenseOptions = normalizeLicenseOptions(rawLicenseOptions);
     if (!licenseOptions || licenseOptions.length === 0) {
-      return { ok: false, message: "Add at least one valid license option: duration in days and credit price." };
+      return { ok: false, message: "Each license option needs a unique duration (1–36,500 days) and a credit price (0–1,000,000,000)." };
     }
     const primaryOption = licenseOptions[0];
     const parsed = applicationSchema.safeParse({
