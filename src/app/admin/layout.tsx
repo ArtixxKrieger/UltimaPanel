@@ -87,7 +87,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
 
       <div className="min-w-0 lg:pl-[17rem]">
         <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-ink/55 pt-[env(safe-area-inset-top)] backdrop-blur-2xl backdrop-saturate-150">
-          <div className="flex h-14 min-w-0 items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4 lg:gap-4 lg:px-8">
+          <div className="mx-auto flex h-14 w-full max-w-6xl min-w-0 items-center justify-between gap-2 px-4 sm:gap-3 sm:px-5 lg:gap-4 lg:px-8">
             <div className="flex min-w-0 items-center gap-2 lg:hidden">
               <AdminMobileNav role={role} panelName={appearance.panelName} email={user.email} />
               <Link href="/admin" className="min-w-0">
@@ -109,7 +109,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
           </div>
         </header>
 
-        <main className="mx-auto w-full min-w-0 max-w-6xl px-3 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-4 sm:px-4 sm:pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pt-6 lg:px-8 lg:pb-[calc(2rem+env(safe-area-inset-bottom))] lg:pt-8">
+        <main className="mx-auto w-full min-w-0 max-w-6xl px-4 pb-[calc(3rem+env(safe-area-inset-bottom))] pt-5 sm:px-5 sm:pb-[calc(2rem+env(safe-area-inset-bottom))] sm:pt-7 lg:px-8 lg:pb-[calc(2rem+env(safe-area-inset-bottom))] lg:pt-8">
           {children}
         </main>
       </div>
