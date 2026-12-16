@@ -1,7 +1,7 @@
 import { AlertTriangle, Activity, Code2, ShieldCheck } from "lucide-react";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
-import { SdkConsole } from "@/components/admin/sdk-generator";
+import dynamic from "next/dynamic";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page";
@@ -12,6 +12,18 @@ import { asc, eq } from "drizzle-orm";
 import { deriveLegacyKuroSecret } from "@/lib/kuro-legacy";
 import { deriveApplicationCredentials } from "@/lib/application-security";
 import { panelOrigin } from "@/lib/request-origin";
+
+const SdkConsole = dynamic(
+  () => import("@/components/admin/sdk-generator").then((module) => module.SdkConsole),
+  {
+    loading: () => (
+      <div className="glass-card space-y-3 rounded-2xl p-5" aria-busy="true" aria-label="Loading SDK generator">
+        <div className="h-4 w-40 animate-pulse rounded bg-white/10" />
+        <div className="h-24 w-full animate-pulse rounded-xl bg-white/[0.04]" />
+      </div>
+    ),
+  },
+);
 
 export const metadata = { title: "SDK & API" };
 

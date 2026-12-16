@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Toaster } from "sonner";
+import { PerformanceMode } from "@/components/performance-mode";
 import { PwaRegister } from "@/components/pwa-register";
 import "./globals.css";
 
@@ -29,17 +30,17 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     title: "Ultima Panel",
-    statusBarStyle: "black",
+    statusBarStyle: "black-translucent",
   },
   formatDetection: { telephone: false },
   other: {
-    "msapplication-TileColor": "#07080a",
+    "msapplication-TileColor": "#05070a",
     "msapplication-config": "/browserconfig.xml",
   },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#07080a",
+  themeColor: "#05070a",
   colorScheme: "dark",
   width: "device-width",
   initialScale: 1,
@@ -50,6 +51,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full`}>
       <body className="min-h-full antialiased">
+        <PerformanceMode />
         <PwaRegister />
         {children}
         <Toaster theme="dark" position="top-right" richColors closeButton />

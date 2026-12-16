@@ -17,7 +17,7 @@ export function Logo({
         alt=""
         width={48}
         height={48}
-        className="size-9 shrink-0 object-contain sm:size-12"
+        className="logo-mark size-9 shrink-0 object-contain sm:size-12"
         style={{ filter: "drop-shadow(0 0 5px color-mix(in srgb, var(--color-accent) 20%, transparent))" }}
       />
       {!compact ? (
