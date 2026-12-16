@@ -98,6 +98,55 @@ select {
     0 18px 60px -24px color-mix(in srgb, var(--color-accent) 55%, transparent);
 }
 
+.contributor-owner-card {
+  border-color: rgb(245 196 81 / 35%);
+  background:
+    radial-gradient(circle at 15% 20%, rgb(245 196 81 / 14%), transparent 42%),
+    linear-gradient(135deg, #14110a 0%, #101316 55%, #0f1114 100%);
+  box-shadow:
+    0 0 0 1px rgb(245 196 81 / 8%),
+    0 18px 45px -28px rgb(245 196 81 / 65%);
+}
+
+.contributor-owner-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(255 239 179 / 65%), transparent);
+}
+
+.contributor-owner-badge {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgb(255 239 179 / 70%);
+  color: #231a02;
+  background: linear-gradient(
+    110deg,
+    #f3d37a 0%,
+    #b8860b 18%,
+    #fff5c2 38%,
+    #e5b84b 56%,
+    #a9710a 78%,
+    #f3d37a 100%
+  );
+  background-size: 220% 100%;
+  animation: contributor-owner-shimmer 3.4s linear infinite;
+  box-shadow:
+    0 0 14px rgb(245 196 81 / 45%),
+    inset 0 1px 0 rgb(255 255 255 / 65%);
+  text-shadow: 0 1px 0 rgb(255 255 255 / 28%);
+}
+
+@keyframes contributor-owner-shimmer {
+  from {
+    background-position: 200% center;
+  }
+  to {
+    background-position: -200% center;
+  }
+}
+
 .mono {
   font-family: var(--font-mono), ui-monospace, monospace;
   font-variant-ligatures: none;
@@ -199,7 +248,8 @@ select {
   .auth-splash-progress > span,
   .admin-shell-enter,
   .admin-page-enter,
-  .nav-progress {
+  .nav-progress,
+  .contributor-owner-badge {
     animation: none;
   }
   .nav-progress {

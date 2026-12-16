@@ -5,6 +5,7 @@ import {
   Boxes,
   Code2,
   Gauge,
+  HeartHandshake,
   KeyRound,
   CircleUserRound,
   Loader2,
@@ -38,6 +39,7 @@ export function getAdminNavLinks(role: PanelRole) {
               ]
             : []),
         ]),
+    { href: "/admin/contributors", label: "Contributors", icon: HeartHandshake },
     { href: "/admin/profile", label: "Profile", icon: CircleUserRound },
   ];
 }
