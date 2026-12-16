@@ -296,9 +296,12 @@ For Android GameGuardian scripts, open **SDK & API**, select the application and
    automatically when the application requires it.
 2. Select **Kuro-compatible legacy** if the application allows `/connect` and you want the legacy
    form protocol.
-3. The generated script prompts each user for a license key once and saves it in GameGuardian's
-   files directory. Leave `ULTIMA_LICENSE_KEY` empty to keep the prompt, or paste a key into that
-   constant while testing.
+3. The generated script opens a license prompt on every run with the previously saved key
+   pre-filled. The user confirms the pre-filled key or replaces it with another key. A key is saved
+   only after the server accepts it. If validation fails (for example invalid, expired, disabled,
+   revoked, blacklisted, or device limit reached), the script shows the server message and opens the
+   prompt again so the user can enter a different key or cancel to exit. Leave `ULTIMA_LICENSE_KEY`
+   empty unless you want a default key pre-filled when no saved key exists.
 4. The script creates a stable device ID on the first run and sends it as `hwid`. Keep the
    GameGuardian files directory intact so the same device keeps the same ID; a key reset in the
    panel is needed if the user clears that data or reinstalls.

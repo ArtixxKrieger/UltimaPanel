@@ -50,9 +50,11 @@ content-type: application/json
 New applications require HMAC-SHA256 request signatures by default; optional AES-256-GCM encrypts
 and authenticates request and response bodies. The SDK generator builds the selected application's
 endpoint and includes validation and heartbeat helpers for C++, cURL, and GameGuardian Lua. The Lua
-client supports HMAC signing with automatic server-time synchronization when the device clock is off
-and persists the user's key and a stable GameGuardian device ID; it does not support AES-256-GCM, so
-use C++ or disable AES for Lua integrations. Heartbeat is periodic
+client supports HMAC signing with automatic server-time synchronization when the device clock is off,
+prompts with the saved key pre-filled so users can confirm or replace it, validates every server
+license state (missing, expired, disabled, revoked, blacklisted, device limit, product/version
+rules), and persists a valid key and a stable GameGuardian device ID; it does not support
+AES-256-GCM, so use C++ or disable AES for Lua integrations. Heartbeat is periodic
 revalidation, not a server session or remote process-termination feature. Embedded client key
 material can be extracted; these controls deter tampering but are not an uncrackable security
 boundary. RSA response signing is not implemented.

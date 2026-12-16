@@ -717,7 +717,7 @@ function validateUltimaLicense(key, hwid)
     return {
       valid = false,
       code = "network_error",
-      message = tostring(response),
+      message = tostring(response) .. "\nAllow GameGuardian internet access and try again.",
       heartbeatIntervalSeconds = ULTIMA_HEARTBEAT_INTERVAL,
     }
   end
@@ -790,6 +790,9 @@ local function ultimaRequest(endpoint, path, key, hwid)
       result.message = "The request timestamp or signature headers were rejected. Check that the device clock is correct, then try again."
     end
   end
+  if result.code == "network_error" then
+    result.message = tostring(result.message) .. "\nAllow GameGuardian internet access and try again."
+  end
   return result
 end
 
@@ -819,7 +822,7 @@ local ULTIMA_APP_VERSION = ${JSON.stringify(product.currentVersion)}
 local ULTIMA_HEARTBEAT_INTERVAL = ${product.heartbeatIntervalSeconds}
 local ULTIMA_REQUIRE_HMAC = ${hmacRequired ? "true" : "false"}
 local ULTIMA_HMAC_KEY_HEX = ${JSON.stringify(product.hmacKey)}
-local ULTIMA_LICENSE_KEY = "" -- Optional: paste a key here to skip the prompt.
+local ULTIMA_LICENSE_KEY = "" -- Optional default key shown prefilled in the prompt.
 local ULTIMA_KEY_FILE = gg.FILES_DIR .. "/ultima_key_" .. ULTIMA_PRODUCT .. ".lua"
 local ULTIMA_HWID_FILE = gg.FILES_DIR .. "/ultima_device_id.lua"
 
@@ -898,23 +901,37 @@ local function ultimaLoadSaved(path)
   return nil
 end
 
-local function ultimaGetLicenseKey()
-  if ULTIMA_LICENSE_KEY ~= "" then
-    return ULTIMA_LICENSE_KEY
-  end
+local function ultimaGetSavedKey()
   local saved = ultimaLoadSaved(ULTIMA_KEY_FILE)
   if type(saved) == "string" and saved ~= "" then
     return saved
   end
-  local input = gg.prompt({ "Enter your Ultima license key:" }, { "" }, { "text" })
-  if not input or not input[1] then
-    return ""
+  return ""
+end
+
+local function ultimaPromptLicenseKey(prefill)
+  local defaultKey = prefill
+  if defaultKey == nil then
+    defaultKey = ultimaGetSavedKey()
+    if defaultKey == "" and ULTIMA_LICENSE_KEY ~= "" then
+      defaultKey = ULTIMA_LICENSE_KEY
+    end
   end
-  local key = (tostring(input[1]):gsub("^%s+", ""):gsub("%s+$", ""))
+  local input = gg.prompt(
+    { "Ultima license key (prefilled — edit or replace it, then confirm):" },
+    { defaultKey },
+    { "text" }
+  )
+  if not input or not input[1] then
+    return nil
+  end
+  return (tostring(input[1]):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function ultimaSaveLicenseKey(key)
   if key ~= "" then
     pcall(gg.saveVariable, key, ULTIMA_KEY_FILE)
   end
-  return key
 end
 
 local function ultimaGetHwid()
@@ -946,26 +963,50 @@ end
 ${hmacHelpers}
 ${requestBlock}
 -- ===== Start-up license check =====
--- Remove this block if you want to call validateUltimaLicense() manually.
-local ultimaKey = ultimaGetLicenseKey()
-if ultimaKey == "" then
-  gg.alert("A license key is required to run this script.")
-  os.exit()
-end
+-- Remove this block if you want to prompt and validate manually.
 local ultimaHwid = ultimaGetHwid()
-local ultimaResult = validateUltimaLicense(ultimaKey, ultimaHwid)
-if not ultimaResult.valid then
-  if ultimaResult.code == "invalid_key"
-    or ultimaResult.code == "expired"
-    or ultimaResult.code == "disabled"
-    or ultimaResult.code == "revoked"
-  then
-    pcall(os.remove, ULTIMA_KEY_FILE)
+local ultimaSavedKey = ultimaGetSavedKey()
+local ultimaKeyPrefill = nil
+local ultimaResult = nil
+while true do
+  local ultimaKey = ultimaPromptLicenseKey(ultimaKeyPrefill)
+  if ultimaKey == nil then
+    gg.alert("A license key is required to run this script.")
+    os.exit()
   end
-  gg.alert("License check failed.\n" .. tostring(ultimaResult.message) .. "\nCode: " .. tostring(ultimaResult.code))
-  os.exit()
+  if ultimaKey == "" then
+    ultimaKeyPrefill = ""
+    gg.alert("Please enter a license key.")
+  else
+    ultimaResult = validateUltimaLicense(ultimaKey, ultimaHwid)
+    if ultimaResult.valid then
+      ultimaSaveLicenseKey(ultimaKey)
+      break
+    end
+    local keyDead = ultimaResult.code == "invalid_key"
+      or ultimaResult.code == "revoked"
+      or ultimaResult.code == "disabled"
+      or ultimaResult.code == "product_mismatch"
+    if keyDead and ultimaSavedKey ~= "" and ultimaKey == ultimaSavedKey then
+      pcall(os.remove, ULTIMA_KEY_FILE)
+      ultimaSavedKey = ""
+    end
+    local keyFailure = keyDead
+      or ultimaResult.code == "expired"
+      or ultimaResult.code == "device_limit_reached"
+    if keyFailure then
+      ultimaKeyPrefill = ""
+    else
+      ultimaKeyPrefill = ultimaKey
+    end
+    gg.alert(
+      "License check failed.\n"
+      .. tostring(ultimaResult.message)
+      .. "\nCode: " .. tostring(ultimaResult.code)
+    )
+  end
 end
-if ultimaResult.expiresAt then
+if ultimaResult and ultimaResult.expiresAt then
   gg.toast("License valid. Expires: " .. tostring(ultimaResult.expiresAt))
 else
   gg.toast("License valid.")
