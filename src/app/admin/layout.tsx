@@ -84,10 +84,11 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
         <div className="rounded-lg border border-line-soft bg-panel/60 p-3">
           <p className="text-[11px] uppercase tracking-wider text-muted">Signed in</p>
           <p className="mt-0.5 truncate text-xs text-fg">{user.email}</p>
-          <div className="mt-2 flex items-center justify-between">
+          <div className="mt-2 flex items-center justify-between gap-2">
             <span className="rounded border border-accent/25 bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-accent">
               {role}
             </span>
+            <SignOutButton className="h-8 rounded-md border border-line bg-panel-2 px-2 text-[11px] sm:h-8 sm:px-2.5 sm:py-1.5" />
           </div>
         </div>
       </aside>
@@ -110,7 +111,6 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <PwaInstallButton />
-              <SignOutButton className="hidden lg:inline-flex" />
             </div>
           </div>
         </header>
