@@ -12,7 +12,7 @@ import { panelFeatureGroups } from "@/lib/feature-catalog";
 export default function Home() {
   return (
     <div className="min-h-dvh overflow-x-hidden">
-      <header className="sticky top-0 z-40 border-b border-line-soft bg-ink/95 pt-[env(safe-area-inset-top)] sm:bg-ink/80 sm:backdrop-blur">
+      <header className="sticky top-0 z-40 border-b border-white/[0.07] bg-ink/55 pt-[env(safe-area-inset-top)] backdrop-blur-2xl backdrop-saturate-150">
         <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-2 px-3 sm:px-5">
           <Link href="/" className="min-w-0 shrink">
             <Logo className="[&>img]:size-8 sm:[&>img]:size-10 [&>span]:hidden min-[340px]:[&>span]:inline" />
@@ -51,7 +51,7 @@ export default function Home() {
         <div className="grid-fade absolute inset-0 -z-10" />
         <div className="mx-auto grid w-full max-w-6xl gap-12 px-5 pb-16 pt-16 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:pb-24 lg:pt-24">
           <div>
-            <p className="inline-flex items-center gap-2 rounded-full border border-line bg-panel/60 px-3 py-1 text-[11px] text-muted">
+            <p className="glass-pill inline-flex items-center gap-2 rounded-full px-3 py-1 text-[11px] text-muted">
               <span className="size-1.5 rounded-full bg-accent" />
               License control plane for software teams
             </p>
@@ -98,14 +98,14 @@ export default function Home() {
           </div>
           <div className="mt-8 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {panelFeatureGroups.map(({ icon: Icon, title, features: groupFeatures }) => (
-              <section key={title} className="rounded-xl border border-line-soft bg-panel/30 p-4">
+              <section key={title} className="glass-card rounded-2xl p-4">
                 <div className="flex items-center gap-2.5">
                   <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-line bg-panel-2 text-accent">
                     <Icon className="size-4" />
                   </span>
                   <h3 className="text-[13px] font-semibold text-fg">{title}</h3>
                 </div>
-                <ul className="mt-3 space-y-2.5 border-t border-line-soft pt-3">
+                <ul className="mt-3 space-y-2.5 border-t border-white/[0.06] pt-3">
                   {groupFeatures.map((feature) => (
                     <li key={feature.title} className="text-[11px] leading-relaxed">
                       <span className="font-medium text-fg">{feature.title}</span>
@@ -141,7 +141,7 @@ export default function Home() {
               )}
             </ul>
           </div>
-          <div className="overflow-hidden rounded-xl border border-line bg-ink">
+          <div className="glass-card overflow-hidden rounded-2xl">
             <div className="flex items-center gap-1.5 border-b border-line-soft px-4 py-2.5">
               <span className="size-2 rounded-full bg-[#3a3f46]" />
               <span className="size-2 rounded-full bg-[#3a3f46]" />
@@ -197,7 +197,7 @@ export default function Home() {
                 { label: "Bind", value: "New device", detail: "HWID tracked on activation" },
                 { label: "Audit", value: "reseller.debit", detail: "Balance 240 after" },
               ].map((item) => (
-                <div key={item.label} className="rounded-xl border border-line-soft bg-panel/60 p-4">
+                <div key={item.label} className="glass-card rounded-2xl p-4">
                   <p className="text-[10px] uppercase tracking-wider text-muted">{item.label}</p>
                   <p className="mono mt-1 text-sm text-fg">{item.value}</p>
                   <p className="mt-1 text-[11px] text-muted">{item.detail}</p>
@@ -208,7 +208,7 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="border-t border-line-soft bg-panel/30">
+      <section className="border-t border-white/[0.06]">
         <div className="mx-auto flex w-full max-w-6xl flex-col items-start justify-between gap-6 px-5 py-14 sm:flex-row sm:items-center">
           <div>
             <h2 className="text-xl font-semibold tracking-tight text-fg">Start issuing keys in minutes.</h2>
@@ -253,7 +253,7 @@ function Stat({ value, label }: { value: string; label: string }) {
 
 function Pill({ children, icon }: { children: React.ReactNode; icon: React.ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel/60 px-2.5 py-1">
+    <span className="glass-pill inline-flex items-center gap-1.5 rounded-full px-2.5 py-1">
       <span className="text-accent">{icon}</span>
       {children}
     </span>
@@ -269,7 +269,7 @@ function ProductMock() {
   ];
 
   return (
-    <div className="glow-accent rounded-xl border border-line bg-panel/90 p-3 shadow-2xl shadow-black/40">
+    <div className="glass-card glow-accent rounded-2xl p-3">
       <div className="flex items-center justify-between rounded-lg border border-line-soft bg-ink-2 px-3 py-2.5">
         <div className="flex items-center gap-2">
           <span className="size-1.5 rounded-full bg-accent" />

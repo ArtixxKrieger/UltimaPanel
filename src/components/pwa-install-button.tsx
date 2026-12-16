@@ -39,7 +39,7 @@ export function PwaInstallButton() {
       type="button"
       onClick={install}
       aria-label="Install Ultima Panel as an app"
-      className="inline-flex size-10 items-center justify-center gap-1.5 rounded-lg border border-line bg-panel-2 text-xs font-medium text-fg transition-colors hover:border-[#3a4048] hover:bg-[#191d21] sm:h-8 sm:w-auto sm:px-2.5"
+      className="btn-glass inline-flex size-10 items-center justify-center gap-1.5 rounded-xl text-xs font-medium text-fg transition-[border-color,background-color,transform] duration-150 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] motion-reduce:transform-none motion-reduce:transition-none sm:h-8 sm:w-auto sm:px-3"
       title="Install Ultima Panel as an app"
     >
       <Download className="size-4 sm:size-3.5" />

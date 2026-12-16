@@ -36,18 +36,18 @@ export function Modal({
   if (!open) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto overflow-x-hidden bg-black/75 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-[max(0.5rem,env(safe-area-inset-top))] sm:items-center sm:p-4">
+    <div className="fixed inset-0 z-50 flex items-end justify-center overflow-hidden bg-black/55 p-0 backdrop-blur-md sm:items-center sm:p-4">
       <button type="button" aria-label="Close dialog" className="absolute inset-0 cursor-default" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
         className={cn(
-          "relative z-10 max-h-[calc(100dvh-1rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-full overflow-y-auto overflow-x-hidden rounded-xl border border-line bg-panel shadow-2xl shadow-black/60 sm:max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))]",
+          "glass-modal relative z-10 max-h-[92dvh] w-full overflow-y-auto overflow-x-hidden rounded-t-[1.75rem] pb-[max(1rem,env(safe-area-inset-bottom))] sm:max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] sm:rounded-[1.5rem] sm:pb-0",
           wide ? "max-w-3xl" : "max-w-lg",
         )}
       >
-        <div className="flex items-start justify-between gap-3 border-b border-line-soft px-4 py-3.5 sm:gap-4 sm:px-5 sm:py-4">
+        <div className="flex items-start justify-between gap-3 border-b border-white/[0.07] px-4 py-4 sm:gap-4 sm:px-5">
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-fg">{title}</h2>
             {description ? <p className="mt-0.5 text-xs leading-relaxed text-muted">{description}</p> : null}
@@ -55,7 +55,7 @@ export function Modal({
           <button
             type="button"
             onClick={onClose}
-            className="grid size-10 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-panel-2 hover:text-fg sm:size-8"
+            className="glass-pill grid size-10 shrink-0 place-items-center rounded-full text-muted transition-colors hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 sm:size-8"
             aria-label="Close"
           >
             <X className="size-4" />

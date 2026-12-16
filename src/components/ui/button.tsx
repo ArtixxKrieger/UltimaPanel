@@ -3,15 +3,15 @@ import type { ButtonHTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
 export const buttonVariants = cva(
-  "inline-flex select-none items-center justify-center gap-2 rounded-lg font-medium transition-[color,background-color,border-color,box-shadow,transform] duration-150 ease-out hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:pointer-events-none disabled:opacity-50 motion-reduce:transform-none motion-reduce:transition-none",
+  "inline-flex select-none items-center justify-center gap-2 rounded-xl font-medium transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-150 ease-out hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:ring-offset-2 focus-visible:ring-offset-ink disabled:pointer-events-none disabled:opacity-50 motion-reduce:transform-none motion-reduce:transition-none",
   {
     variants: {
       variant: {
-        primary: "bg-accent text-accent-ink hover:bg-accent-dim",
-        secondary: "border border-line bg-panel-2 text-fg hover:border-[#3a4048] hover:bg-[#191d21]",
-        ghost: "text-muted hover:bg-panel hover:text-fg",
-        danger: "border border-danger/30 bg-danger/10 text-danger hover:bg-danger/20",
-        outline: "border border-line text-fg hover:bg-panel-2",
+        primary: "btn-glow-primary bg-accent text-accent-ink hover:bg-accent-dim",
+        secondary: "btn-glass text-fg",
+        ghost: "text-muted hover:bg-white/[0.06] hover:text-fg",
+        danger: "border border-danger/30 bg-danger/10 text-danger hover:border-danger/45 hover:bg-danger/20",
+        outline: "btn-glass text-fg",
       },
       size: {
         sm: "h-10 px-3 text-xs sm:h-8",

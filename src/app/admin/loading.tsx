@@ -8,7 +8,7 @@ export default function AdminLoading() {
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {Array.from({ length: 4 }, (_, index) => (
-          <div key={index} className="rounded-xl border border-line-soft bg-panel/60 p-4">
+          <div key={index} className="glass-card rounded-2xl p-4">
             <div className="flex items-center justify-between">
               <div className="h-2.5 w-20 animate-pulse rounded bg-panel-2" />
               <div className="size-4 animate-pulse rounded bg-panel-2/70" />
@@ -19,7 +19,7 @@ export default function AdminLoading() {
         ))}
       </div>
 
-      <div className="rounded-xl border border-line-soft bg-panel/50 p-5">
+      <div className="glass-card rounded-2xl p-5">
         <div className="flex items-center justify-between gap-4">
           <div className="space-y-2">
             <div className="h-4 w-36 animate-pulse rounded bg-panel-2" />

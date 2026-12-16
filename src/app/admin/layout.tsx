@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { CSSProperties } from "react";
 import { AccentTheme } from "@/components/accent-theme";
+import { AdminAccountCard } from "@/components/admin-account-card";
 import { AdminMobileNav } from "@/components/admin-mobile-nav";
 import { AdminNav } from "@/components/admin-nav";
 import { ClaimAdmin } from "@/components/claim-admin";
@@ -74,27 +75,18 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
     >
       <AccentTheme accent={accent.accent} accentDim={accent.accentDim} accentInk={accent.accentInk} />
       <NavigationProgress />
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col border-r border-line-soft bg-ink-2/70 px-4 py-5 lg:flex">
-        <Link href="/admin" className="px-2">
+      <aside className="glass-chrome fixed inset-y-3 left-3 z-40 hidden w-[15.5rem] flex-col overflow-hidden rounded-2xl px-4 py-5 lg:flex">
+        <Link href="/admin" className="px-1.5">
           <Logo name={appearance.panelName} />
         </Link>
-        <div className="mt-6 flex-1">
+        <div className="mt-6 flex-1 overflow-y-auto px-0.5 pb-2">
           <AdminNav role={role} />
         </div>
-        <div className="rounded-lg border border-line-soft bg-panel/60 p-3">
-          <p className="text-[11px] uppercase tracking-wider text-muted">Signed in</p>
-          <p className="mt-0.5 truncate text-xs text-fg">{user.email}</p>
-          <div className="mt-2 flex items-center justify-between gap-2">
-            <span className="rounded border border-accent/25 bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-accent">
-              {role}
-            </span>
-            <SignOutButton className="h-8 rounded-md border border-line bg-panel-2 px-2 text-[11px] sm:h-8 sm:px-2.5 sm:py-1.5" />
-          </div>
-        </div>
+        <AdminAccountCard email={user.email} role={role} />
       </aside>
 
-      <div className="min-w-0 lg:pl-60">
-        <header className="sticky top-0 z-30 border-b border-line-soft bg-ink/95 pt-[env(safe-area-inset-top)]">
+      <div className="min-w-0 lg:pl-[17rem]">
+        <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-ink/55 pt-[env(safe-area-inset-top)] backdrop-blur-2xl backdrop-saturate-150">
           <div className="flex h-14 min-w-0 items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4 lg:gap-4 lg:px-8">
             <div className="flex min-w-0 items-center gap-2 lg:hidden">
               <AdminMobileNav role={role} panelName={appearance.panelName} email={user.email} />
@@ -105,9 +97,11 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
                 />
               </Link>
             </div>
-            <div className="hidden items-center gap-2 text-[13px] text-muted lg:flex">
-              <span className="inline-flex size-1.5 rounded-full bg-accent" />
-              Console
+            <div className="hidden items-center gap-2 lg:flex">
+              <span className="glass-pill inline-flex items-center gap-2 rounded-full px-3 py-1 text-[11px] font-medium tracking-[0.08em] text-muted">
+                <span className="accent-dot size-1.5 rounded-full bg-accent" />
+                Console
+              </span>
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <PwaInstallButton />

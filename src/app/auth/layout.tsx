@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 export default function AuthLayout({ children }: LayoutProps<"/auth">) {
   return (
     <div className="grid min-h-dvh lg:grid-cols-[1.1fr_1fr]">
-      <div className="relative hidden flex-col justify-between overflow-hidden border-r border-line-soft bg-ink-2/50 p-10 lg:flex">
+      <div className="relative hidden flex-col justify-between overflow-hidden border-r border-white/[0.07] bg-white/[0.02] p-10 backdrop-blur-2xl lg:flex">
         <div className="grid-fade absolute inset-0 -z-10" />
         <Link href="/">
           <Logo />
