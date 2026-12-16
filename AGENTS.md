@@ -168,7 +168,9 @@ Keep this list and `src/lib/two-factor-policy.ts` in sync when adding destructiv
 - HMAC auth errors include `serverTime` so client SDKs can recover from device clock skew. Keep that
   field when editing `src/lib/application-security.ts` or `src/lib/application-api.ts`. HMAC verification
   accepts signature fields from `x-ultima-*` headers, query parameters, or signed JSON body fields;
-  keep all three paths working.
+  keep all three paths working, and keep the server's fallback to body-field verification when
+  header/query signatures are missing or fail. The Lua SDK sends all three forms in one request and
+  retries after syncing `serverTime`.
 - Product settings and SDK page show a warning when AES is enabled; the Lua format is disabled for
   AES protected applications. Keep this behavior when editing `product-dialog.tsx` or `sdk-generator.tsx`.
 

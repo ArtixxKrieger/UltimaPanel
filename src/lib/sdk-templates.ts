@@ -695,17 +695,24 @@ local function ultimaSyncServerTime(body, response)
   return true
 end
 
-local function ultimaSignRequest(body, path)
-  local timestamp = ultimaTimestamp()
-  local nonce = ultimaNonce()
-  local bodyHash = ultimaSha256Hex(body)
-  local canonical = "POST\n" .. path .. "\n" .. timestamp .. "\n" .. nonce .. "\n" .. bodyHash
-  local signature = ultimaHmacSha256Hex(ultimaHexToBytes(ULTIMA_HMAC_KEY_HEX), canonical)
-  return {
-    ["x-ultima-timestamp"] = timestamp,
-    ["x-ultima-nonce"] = nonce,
-    ["x-ultima-signature"] = signature,
-  }
+local function ultimaRequestSignature(path, timestamp, nonce, body)
+  local canonical = "POST\n" .. path .. "\n" .. timestamp .. "\n" .. nonce .. "\n" .. ultimaSha256Hex(body)
+  return ultimaHmacSha256Hex(ultimaHexToBytes(ULTIMA_HMAC_KEY_HEX), canonical)
+end
+
+local function ultimaBodyFieldSignature(path, timestamp, nonce, key, hwid)
+  local canonical = table.concat({
+    "BODY",
+    "POST",
+    path,
+    timestamp,
+    nonce,
+    ultimaUrlEncode(key),
+    ultimaUrlEncode(hwid),
+    ultimaUrlEncode(ULTIMA_PRODUCT),
+    ultimaUrlEncode(ULTIMA_APP_VERSION),
+  }, "\n")
+  return ultimaHmacSha256Hex(ultimaHexToBytes(ULTIMA_HMAC_KEY_HEX), canonical)
 end
 `
     : "";
@@ -747,15 +754,27 @@ function heartbeatUltimaLicense(key, hwid)
 end
 `
       : String.raw`
-local function ultimaRequestHeaders(body, path)
-  local headers = { ["content-type"] = "application/json" }
-  if ULTIMA_REQUIRE_HMAC then
-    local signed = ultimaSignRequest(body, path)
-    for name, value in pairs(signed) do
-      headers[name] = value
-    end
-  end
-  return headers
+local function ultimaBaseBody(key, hwid)
+  return string.format(
+    '{"key":"%s","hwid":"%s","product":"%s","appVersion":"%s"}',
+    ultimaJsonEscape(key),
+    ultimaJsonEscape(hwid),
+    ultimaJsonEscape(ULTIMA_PRODUCT),
+    ultimaJsonEscape(ULTIMA_APP_VERSION)
+  )
+end
+
+local function ultimaBodyWithAuth(key, hwid, timestamp, nonce, signature)
+  return string.format(
+    '{"key":"%s","hwid":"%s","product":"%s","appVersion":"%s","ultimaTimestamp":"%s","ultimaNonce":"%s","ultimaSignature":"%s"}',
+    ultimaJsonEscape(key),
+    ultimaJsonEscape(hwid),
+    ultimaJsonEscape(ULTIMA_PRODUCT),
+    ultimaJsonEscape(ULTIMA_APP_VERSION),
+    timestamp,
+    nonce,
+    signature
+  )
 end
 
 local function ultimaParseResponse(response)
@@ -778,38 +797,43 @@ local function ultimaParseResponse(response)
   }, content
 end
 
-local function ultimaSignedQueryEndpoint(endpoint, signed)
+local function ultimaSignedQueryEndpoint(endpoint, timestamp, nonce, signature)
   local separator = endpoint:find("?", 1, true) and "&" or "?"
   return endpoint
-    .. separator .. "ultima_timestamp=" .. ultimaUrlEncode(signed["x-ultima-timestamp"])
-    .. "&ultima_nonce=" .. ultimaUrlEncode(signed["x-ultima-nonce"])
-    .. "&ultima_signature=" .. ultimaUrlEncode(signed["x-ultima-signature"])
+    .. separator .. "ultima_timestamp=" .. ultimaUrlEncode(timestamp)
+    .. "&ultima_nonce=" .. ultimaUrlEncode(nonce)
+    .. "&ultima_signature=" .. ultimaUrlEncode(signature)
+end
+
+local function ultimaCombinedSignedRequest(endpoint, path, key, hwid)
+  local timestamp = ultimaTimestamp()
+  local nonce = ultimaNonce()
+  local body = ultimaBodyWithAuth(
+    key,
+    hwid,
+    timestamp,
+    nonce,
+    ultimaBodyFieldSignature(path, timestamp, nonce, key, hwid)
+  )
+  local signature = ultimaRequestSignature(path, timestamp, nonce, body)
+  local signedEndpoint = ultimaSignedQueryEndpoint(endpoint, timestamp, nonce, signature)
+  return gg.makeRequest(signedEndpoint, {
+    ["content-type"] = "application/json",
+    ["x-ultima-timestamp"] = timestamp,
+    ["x-ultima-nonce"] = nonce,
+    ["x-ultima-signature"] = signature,
+  }, body)
 end
 
 local function ultimaBodySignedRequest(endpoint, path, key, hwid)
   local timestamp = ultimaTimestamp()
   local nonce = ultimaNonce()
-  local canonical = table.concat({
-    "BODY",
-    "POST",
-    path,
+  local body = ultimaBodyWithAuth(
+    key,
+    hwid,
     timestamp,
     nonce,
-    ultimaUrlEncode(key),
-    ultimaUrlEncode(hwid),
-    ultimaUrlEncode(ULTIMA_PRODUCT),
-    ultimaUrlEncode(ULTIMA_APP_VERSION),
-  }, "\n")
-  local signature = ultimaHmacSha256Hex(ultimaHexToBytes(ULTIMA_HMAC_KEY_HEX), canonical)
-  local body = string.format(
-    '{"key":"%s","hwid":"%s","product":"%s","appVersion":"%s","ultimaTimestamp":"%s","ultimaNonce":"%s","ultimaSignature":"%s"}',
-    ultimaJsonEscape(key),
-    ultimaJsonEscape(hwid),
-    ultimaJsonEscape(ULTIMA_PRODUCT),
-    ultimaJsonEscape(ULTIMA_APP_VERSION),
-    timestamp,
-    nonce,
-    signature
+    ultimaBodyFieldSignature(path, timestamp, nonce, key, hwid)
   )
   return gg.makeRequest(endpoint, { ["content-type"] = "application/json" }, body)
 end
@@ -819,29 +843,26 @@ local function ultimaIsSignatureFailure(code)
 end
 
 local function ultimaRequest(endpoint, path, key, hwid)
-  local body = string.format(
-    '{"key":"%s","hwid":"%s","product":"%s","appVersion":"%s"}',
-    ultimaJsonEscape(key),
-    ultimaJsonEscape(hwid),
-    ultimaJsonEscape(ULTIMA_PRODUCT),
-    ultimaJsonEscape(ULTIMA_APP_VERSION)
-  )
-  local response = gg.makeRequest(endpoint, ultimaRequestHeaders(body, path), body)
+  local response
+  if ULTIMA_REQUIRE_HMAC then
+    response = ultimaCombinedSignedRequest(endpoint, path, key, hwid)
+  else
+    response = gg.makeRequest(
+      endpoint,
+      { ["content-type"] = "application/json" },
+      ultimaBaseBody(key, hwid)
+    )
+  end
   local result, content = ultimaParseResponse(response)
   if ULTIMA_REQUIRE_HMAC and ultimaIsSignatureFailure(result.code) then
-    ultimaSyncServerTime(content, response)
-    local signed = ultimaSignRequest(body, path)
-    local fallbackEndpoint = ultimaSignedQueryEndpoint(endpoint, signed)
-    local fallbackResponse = gg.makeRequest(
-      fallbackEndpoint,
-      { ["content-type"] = "application/json" },
-      body
-    )
-    result, content = ultimaParseResponse(fallbackResponse)
+    if ultimaSyncServerTime(content, response) then
+      response = ultimaCombinedSignedRequest(endpoint, path, key, hwid)
+      result, content = ultimaParseResponse(response)
+    end
     if ultimaIsSignatureFailure(result.code) then
-      ultimaSyncServerTime(content, fallbackResponse)
-      local bodyResponse = ultimaBodySignedRequest(endpoint, path, key, hwid)
-      result, content = ultimaParseResponse(bodyResponse)
+      ultimaSyncServerTime(content, response)
+      response = ultimaBodySignedRequest(endpoint, path, key, hwid)
+      result, content = ultimaParseResponse(response)
     end
   end
   if ultimaIsSignatureFailure(result.code) then

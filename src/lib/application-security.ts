@@ -187,53 +187,63 @@ export async function decodeApplicationRequest(
   if (product.requireHmac) {
     const nowSeconds = Math.floor(Date.now() / 1000);
     const requestUrl = new URL(request.url);
-    let timestamp =
+    const headerTimestamp =
       request.headers.get("x-ultima-timestamp") ?? requestUrl.searchParams.get("ultima_timestamp") ?? "";
-    let nonce =
+    const headerNonce =
       request.headers.get("x-ultima-nonce") ?? requestUrl.searchParams.get("ultima_nonce") ?? "";
-    let signature =
+    const headerSignature =
       request.headers.get("x-ultima-signature") ?? requestUrl.searchParams.get("ultima_signature") ?? "";
-    let bodyAuth: BodyAuthFields | null = null;
-    if (!signatureFormatValid(timestamp, nonce, signature, nowSeconds)) {
-      const candidate = readBodyAuthFields(rawBody);
-      if (
-        candidate &&
-        signatureFormatValid(candidate.timestamp, candidate.nonce, candidate.signature, nowSeconds)
-      ) {
-        bodyAuth = candidate;
-        timestamp = candidate.timestamp;
-        nonce = candidate.nonce;
-        signature = candidate.signature;
-      } else {
-        return {
-          ok: false,
-          code: "signature_required",
-          message: "A current HMAC signature, timestamp, and unique nonce are required.",
-          status: 401,
-          serverTime: nowSeconds,
-        };
-      }
+    const headerAuthValid = signatureFormatValid(
+      headerTimestamp,
+      headerNonce,
+      headerSignature,
+      nowSeconds,
+    );
+    const bodyAuth = readBodyAuthFields(rawBody);
+    const bodyAuthValid =
+      bodyAuth !== null &&
+      signatureFormatValid(bodyAuth.timestamp, bodyAuth.nonce, bodyAuth.signature, nowSeconds);
+
+    if (!headerAuthValid && !bodyAuthValid) {
+      return {
+        ok: false,
+        code: "signature_required",
+        message: "A current HMAC signature, timestamp, and unique nonce are required.",
+        status: 401,
+        serverTime: nowSeconds,
+      };
     }
 
-    const expected = bodyAuth
-      ? bodyFieldSignature(
-          request.method,
-          requestUrl.pathname,
-          timestamp,
-          nonce,
-          bodyAuth,
-          credentials!.hmacKey,
-        )
-      : requestSignature(
-          request.method,
-          requestUrl.pathname,
-          timestamp,
-          nonce,
-          rawBody,
-          credentials!.hmacKey,
-        );
-    const received = Buffer.from(signature, "hex");
-    if (received.length !== expected.length || !timingSafeEqual(received, expected)) {
+    let verified: { timestamp: string; nonce: string } | null = null;
+    if (headerAuthValid) {
+      const expected = requestSignature(
+        request.method,
+        requestUrl.pathname,
+        headerTimestamp,
+        headerNonce,
+        rawBody,
+        credentials!.hmacKey,
+      );
+      const received = Buffer.from(headerSignature, "hex");
+      if (received.length === expected.length && timingSafeEqual(received, expected)) {
+        verified = { timestamp: headerTimestamp, nonce: headerNonce };
+      }
+    }
+    if (!verified && bodyAuthValid && bodyAuth) {
+      const expected = bodyFieldSignature(
+        request.method,
+        requestUrl.pathname,
+        bodyAuth.timestamp,
+        bodyAuth.nonce,
+        bodyAuth,
+        credentials!.hmacKey,
+      );
+      const received = Buffer.from(bodyAuth.signature, "hex");
+      if (received.length === expected.length && timingSafeEqual(received, expected)) {
+        verified = { timestamp: bodyAuth.timestamp, nonce: bodyAuth.nonce };
+      }
+    }
+    if (!verified) {
       return {
         ok: false,
         code: "invalid_signature",
@@ -244,8 +254,8 @@ export async function decodeApplicationRequest(
     }
 
     const claimed = await consumeOnce(
-      `application-nonce:${product.id}:${nonce}`,
-      new Date(Number(timestamp) * 1000),
+      `application-nonce:${product.id}:${verified.nonce}`,
+      new Date(Number(verified.timestamp) * 1000),
     );
     if (!claimed) {
       return {
