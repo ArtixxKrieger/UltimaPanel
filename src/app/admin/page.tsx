@@ -48,7 +48,7 @@ export default async function AdminOverviewPage() {
     dbRead
       .select({
         total: sql<number>`count(*)::int`,
-        active: sql<number>`(count(*) filter (where ${licenses.status} = 'active'))::int`,
+        active: sql<number>`(count(*) filter (where ${licenses.status} = 'active' and (${licenses.expiresAt} is null or ${licenses.expiresAt} > ${now})))::int`,
         expiring: sql<number>`(count(*) filter (where ${licenses.status} = 'active' and ${licenses.expiresAt} between ${now} and ${weekAhead}))::int`,
         checkedToday: sql<number>`(count(*) filter (where ${licenses.lastValidatedAt} >= ${startOfDay}))::int`,
         createdToday: sql<number>`(count(*) filter (where ${licenses.createdAt} >= ${startOfDay}))::int`,
@@ -369,6 +369,7 @@ async function ResellerOverview({
   twoFactorEnabled: boolean;
   creditBalance: number;
 }) {
+  const now = new Date();
   const [products, [stats], recent] = await Promise.all([
     dbRead
       .select({
@@ -383,7 +384,7 @@ async function ResellerOverview({
     dbRead
       .select({
         total: sql<number>`count(*)::int`,
-        active: sql<number>`(count(*) filter (where ${licenses.status} = 'active'))::int`,
+        active: sql<number>`(count(*) filter (where ${licenses.status} = 'active' and (${licenses.expiresAt} is null or ${licenses.expiresAt} > ${now})))::int`,
       })
       .from(licenses)
       .where(and(eq(licenses.resellerId, resellerId), eq(licenses.workspaceId, workspaceId))),

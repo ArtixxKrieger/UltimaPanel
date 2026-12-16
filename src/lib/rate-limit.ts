@@ -196,7 +196,7 @@ export async function rateLimit(
  * when configured; otherwise a bounded in-memory cache is used so signed API
  * requests do not write to Postgres on every validation.
  */
-export async function consumeOnce(token: string, _windowStart: Date, ttlSeconds = 3600): Promise<boolean> {
+export async function consumeOnce(token: string, ttlSeconds = 3600): Promise<boolean> {
   const redis = redisConfig();
   if (redis) {
     try {

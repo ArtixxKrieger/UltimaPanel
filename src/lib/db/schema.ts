@@ -93,18 +93,6 @@ export const admins = pgTable(
   ],
 );
 
-export const appUsers = pgTable(
-  "app_users",
-  {
-    id: text("id").primaryKey(),
-    email: text("email").notNull(),
-    name: text("name"),
-    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [uniqueIndex("app_users_email_idx").on(t.email)],
-);
-
 export const resellers = pgTable("resellers", {
   id: uuid("id").primaryKey().defaultRandom(),
   userId: text("user_id").unique(),
@@ -337,24 +325,7 @@ export const licensesRelations = relations(licenses, ({ one, many }) => ({
   activations: many(activations),
 }));
 
-export const activationsRelations = relations(activations, ({ one }) => ({
-  license: one(licenses, { fields: [activations.licenseId], references: [licenses.id] }),
-}));
 
-export type Workspace = typeof workspaces.$inferSelect;
 export type Product = typeof products.$inferSelect;
-export type Admin = typeof admins.$inferSelect;
-export type Reseller = typeof resellers.$inferSelect;
-export type License = typeof licenses.$inferSelect;
-export type Activation = typeof activations.$inferSelect;
-export type AuditLog = typeof auditLogs.$inferSelect;
-export type AdminTransaction = typeof adminTransactions.$inferSelect;
-export type ResellerTransaction = typeof resellerTransactions.$inferSelect;
-export type BlacklistEntry = typeof blacklistEntries.$inferSelect;
-export type PanelSession = typeof panelSessions.$inferSelect;
-export type PanelTwoFactor = typeof panelTwoFactor.$inferSelect;
-export type Contributor = typeof contributors.$inferSelect;
-export type LicenseStatus = (typeof licenseStatus.enumValues)[number];
 
 export const DEFAULT_WORKSPACE_ID = "00000000-0000-0000-0000-000000000001";
-export const DEFAULT_PRODUCT_SLUG = "default";

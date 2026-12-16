@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState, PageHeader } from "@/components/ui/page";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { requirePanelAccessPage } from "@/lib/admin";
+import { envAdminEmails, requirePanelAccessPage } from "@/lib/admin";
 import { dbRead } from "@/lib/db";
 import { admins, resellers } from "@/lib/db/schema";
 import { formatDay } from "@/lib/utils";
@@ -20,12 +20,8 @@ export default async function TeamPage() {
     dbRead.select().from(admins).where(eq(admins.workspaceId, workspaceId)).orderBy(desc(admins.createdAt)),
     dbRead.select().from(resellers).where(eq(resellers.workspaceId, workspaceId)).orderBy(desc(resellers.createdAt)),
   ]);
-  const envOwnerEmails = (process.env.ADMIN_EMAILS ?? "")
-    .split(",")
-    .map((email) => email.trim().toLowerCase())
-    .filter(Boolean);
   const ownerEmails = new Set([
-    ...envOwnerEmails,
+    ...envAdminEmails(),
     ...adminRows.filter((row) => row.role === "owner").map((row) => row.email.toLowerCase()),
   ]);
   const adminEmails = new Set(

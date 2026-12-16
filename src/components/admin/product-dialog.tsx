@@ -1,7 +1,7 @@
 "use client";
 
 import { AppWindow, Check, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
-import { useActionState, useEffect, useState, useTransition } from "react";
+import { useActionState, useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { ActionResult } from "@/lib/action-shared";
@@ -30,7 +30,6 @@ export type ProductRecord = {
   heartbeatIntervalSeconds: number;
   forceUpdateUrl: string | null;
   maintenanceMessage: string;
-  requireHmac: boolean;
   requireEncryption: boolean;
   apiQuotaPerMinute: number;
   allowLegacyConnect: boolean;
@@ -48,8 +47,52 @@ function initialLicenseOptions(product?: ProductRecord): LicenseOptionDraft[] {
 }
 
 export function ProductDialog({ product }: { product?: ProductRecord }) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [session, setSession] = useState(0);
+  const editing = Boolean(product);
+  const close = useCallback(() => setOpen(false), []);
+
+  return (
+    <>
+      {editing ? (
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => {
+            setSession((value) => value + 1);
+            setOpen(true);
+          }}
+          aria-label={`Edit ${product?.name}`}
+        >
+          <Pencil className="size-4" />
+        </Button>
+      ) : (
+        <Button
+          onClick={() => {
+            setSession((value) => value + 1);
+            setOpen(true);
+          }}
+        >
+          <Plus className="size-4" />
+          New application
+        </Button>
+      )}
+
+      <ProductDialogSession key={session} product={product} open={open} onClose={close} />
+    </>
+  );
+}
+
+function ProductDialogSession({
+  product,
+  open,
+  onClose,
+}: {
+  product?: ProductRecord;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const router = useRouter();
   const [state, formAction] = useActionState(upsertProductAction, initial);
   const [licenseOptions, setLicenseOptions] = useState<LicenseOptionDraft[]>(() => initialLicenseOptions(product));
   const editing = Boolean(product);
@@ -83,200 +126,183 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
     setLicenseOptions((current) => (current.length <= 1 ? current : current.filter((_, optionIndex) => optionIndex !== index)));
   }
 
-  function openDialog() {
-    setLicenseOptions(initialLicenseOptions(product));
-    setOpen(true);
-  }
-
   useEffect(() => {
     if (!state.message) return;
     if (state.ok) {
       toast.success(state.message);
       router.refresh();
+      onClose();
     } else {
       toast.error(state.message);
     }
-  }, [state, router]);
+  }, [state, router, onClose]);
 
   return (
-    <>
-      {editing ? (
-        <Button variant="ghost" size="icon" onClick={openDialog} aria-label={`Edit ${product?.name}`}>
-          <Pencil className="size-4" />
-        </Button>
-      ) : (
-        <Button onClick={openDialog}>
-          <Plus className="size-4" />
-          New application
-        </Button>
-      )}
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={editing ? "Application settings" : "New application"}
+      description="Configure the app API, service state, heartbeat, license options, and security."
+      wide
+    >
+      <form action={formAction} className="space-y-4">
+        {product ? <input type="hidden" name="id" value={product.id} /> : null}
 
-      <Modal
-        open={open}
-        onClose={() => setOpen(false)}
-        title={editing ? "Application settings" : "New application"}
-        description="Configure the app API, service state, heartbeat, license options, and security."
-        wide
-      >
-        <form action={formAction} className="space-y-4">
-          {product ? <input type="hidden" name="id" value={product.id} /> : null}
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Application name">
-              <Input name="name" defaultValue={product?.name} placeholder="Desktop Client" required minLength={2} />
-            </Field>
-
-            <Field label="Application slug (API ID)" hint="Auto-generated from the name if empty.">
-              <Input name="slug" defaultValue={product?.slug} placeholder="desktop-client" className="mono" />
-            </Field>
-          </div>
-
-          <Field label="Description" hint="Optional.">
-            <Textarea name="description" defaultValue={product?.description ?? ""} rows={2} maxLength={400} />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Application name">
+            <Input name="name" defaultValue={product?.name} placeholder="Desktop Client" required minLength={2} />
           </Field>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Service status">
-              <Select name="serviceStatus" defaultValue={product?.serviceStatus ?? "online"}>
-                <option value="online">Online</option>
-                <option value="maintenance">Maintenance</option>
-                <option value="offline">Offline</option>
-              </Select>
-            </Field>
-            <Field label="Heartbeat interval (seconds)" hint="15–3,600 seconds.">
-              <Input name="heartbeatIntervalSeconds" type="number" min={15} max={3600} defaultValue={product?.heartbeatIntervalSeconds ?? 60} required />
-            </Field>
-          </div>
+          <Field label="Application slug (API ID)" hint="Auto-generated from the name if empty.">
+            <Input name="slug" defaultValue={product?.slug} placeholder="desktop-client" className="mono" />
+          </Field>
+        </div>
 
-          <div className="rounded-xl border border-line-soft bg-ink-2 p-4">
-            <p className="text-xs font-medium text-fg">License options</p>
-            <input type="hidden" name="licenseOptions" value={JSON.stringify(serializedLicenseOptions)} />
-            <div className="mt-3 space-y-3">
-              {licenseOptions.map((option, index) => (
-                <div key={index} className="flex items-end gap-2">
-                  <div className="grid flex-1 gap-3 sm:grid-cols-2">
-                    <Field label="Duration (days)">
-                      <Input
-                        type="number"
-                        min={1}
-                        max={36500}
-                        value={option.days}
-                        onChange={(event) => updateOption(index, { days: event.target.value })}
-                        required
-                      />
-                    </Field>
-                    <Field label="Credits per key">
-                      <Input
-                        type="number"
-                        min={0}
-                        max={1_000_000_000}
-                        value={option.priceCredits}
-                        onChange={(event) => updateOption(index, { priceCredits: event.target.value })}
-                        required
-                      />
-                    </Field>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => removeOption(index)}
-                    disabled={licenseOptions.length <= 1}
-                    aria-label={`Remove ${option.days ? formatLicenseDuration(Number(option.days)) : "duration"} option`}
-                    className="mb-0.5 text-muted hover:bg-danger/10 hover:text-danger"
-                  >
-                    <Trash2 className="size-4" />
-                  </Button>
+        <Field label="Description" hint="Optional.">
+          <Textarea name="description" defaultValue={product?.description ?? ""} rows={2} maxLength={400} />
+        </Field>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Service status">
+            <Select name="serviceStatus" defaultValue={product?.serviceStatus ?? "online"}>
+              <option value="online">Online</option>
+              <option value="maintenance">Maintenance</option>
+              <option value="offline">Offline</option>
+            </Select>
+          </Field>
+          <Field label="Heartbeat interval (seconds)" hint="15–3,600 seconds.">
+            <Input name="heartbeatIntervalSeconds" type="number" min={15} max={3600} defaultValue={product?.heartbeatIntervalSeconds ?? 60} required />
+          </Field>
+        </div>
+
+        <div className="rounded-xl border border-line-soft bg-ink-2 p-4">
+          <p className="text-xs font-medium text-fg">License options</p>
+          <input type="hidden" name="licenseOptions" value={JSON.stringify(serializedLicenseOptions)} />
+          <div className="mt-3 space-y-3">
+            {licenseOptions.map((option, index) => (
+              <div key={index} className="flex items-end gap-2">
+                <div className="grid flex-1 gap-3 sm:grid-cols-2">
+                  <Field label="Duration (days)">
+                    <Input
+                      type="number"
+                      min={1}
+                      max={36500}
+                      value={option.days}
+                      onChange={(event) => updateOption(index, { days: event.target.value })}
+                      required
+                    />
+                  </Field>
+                  <Field label="Credits per key">
+                    <Input
+                      type="number"
+                      min={0}
+                      max={1_000_000_000}
+                      value={option.priceCredits}
+                      onChange={(event) => updateOption(index, { priceCredits: event.target.value })}
+                      required
+                    />
+                  </Field>
                 </div>
-              ))}
-            </div>
-            <Button type="button" variant="secondary" size="sm" onClick={addOption} disabled={licenseOptions.length >= 20} className="mt-3">
-              <Plus className="size-3.5" />
-              Add duration option
-            </Button>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Current version">
-              <Input name="currentVersion" defaultValue={product?.currentVersion ?? "1.0.0"} placeholder="1.0.0" required pattern="\d{1,8}\.\d{1,8}\.\d{1,8}" />
-            </Field>
-            <Field label="Minimum version" hint="Older clients must update.">
-              <Input name="minimumVersion" defaultValue={product?.minimumVersion ?? "1.0.0"} placeholder="1.0.0" required pattern="\d{1,8}\.\d{1,8}\.\d{1,8}" />
-            </Field>
-          </div>
-
-          <Field label="Force-update URL" hint="Optional. Returned when below minimum version.">
-            <Input name="forceUpdateUrl" type="url" defaultValue={product?.forceUpdateUrl ?? ""} placeholder="https://example.com/download" />
-          </Field>
-
-          <Field label="Maintenance message">
-            <Textarea name="maintenanceMessage" defaultValue={product?.maintenanceMessage ?? "Server is under maintenance. Please try again later."} rows={2} maxLength={500} required />
-          </Field>
-
-          <div className="rounded-xl border border-line-soft bg-ink-2 p-4">
-            <p className="text-xs font-medium text-fg">API protection</p>
-            <div className="mt-3 space-y-2.5">
-              <div className="flex items-start gap-2 text-xs text-fg">
-                <Check className="mt-0.5 size-3.5 shrink-0 text-accent" />
-                <span>HMAC-SHA256 signatures are required on all API v1 requests</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => removeOption(index)}
+                  disabled={licenseOptions.length <= 1}
+                  aria-label={`Remove ${option.days ? formatLicenseDuration(Number(option.days)) : "duration"} option`}
+                  className="mb-0.5 text-muted hover:bg-danger/10 hover:text-danger"
+                >
+                  <Trash2 className="size-4" />
+                </Button>
               </div>
-              <label className="flex items-start gap-2 text-xs text-fg">
-                <input type="checkbox" name="requireEncryption" defaultChecked={product?.requireEncryption ?? false} className="mt-0.5 size-3.5 accent-[var(--color-accent)]" />
-                <span>
-                  Require AES-256-GCM request and response encryption
-                  <span className="mt-1 block text-[11px] leading-relaxed text-warning">Not supported by GameGuardian Lua scripts.</span>
-                </span>
-              </label>
-              <label className="flex items-start gap-2 text-xs text-fg">
-                <input type="checkbox" name="allowLegacyConnect" defaultChecked={product?.allowLegacyConnect ?? false} className="mt-0.5 size-3.5 accent-[var(--color-accent)]" />
-                <span>
-                  Allow the legacy MD5 <code className="mono">/connect</code> endpoint
-                  <span className="mt-1 block text-[11px] leading-relaxed text-warning">Legacy and unsigned.</span>
-                </span>
-              </label>
+            ))}
+          </div>
+          <Button type="button" variant="secondary" size="sm" onClick={addOption} disabled={licenseOptions.length >= 20} className="mt-3">
+            <Plus className="size-3.5" />
+            Add duration option
+          </Button>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Current version">
+            <Input name="currentVersion" defaultValue={product?.currentVersion ?? "1.0.0"} placeholder="1.0.0" required pattern="\d{1,8}\.\d{1,8}\.\d{1,8}" />
+          </Field>
+          <Field label="Minimum version" hint="Older clients must update.">
+            <Input name="minimumVersion" defaultValue={product?.minimumVersion ?? "1.0.0"} placeholder="1.0.0" required pattern="\d{1,8}\.\d{1,8}\.\d{1,8}" />
+          </Field>
+        </div>
+
+        <Field label="Force-update URL" hint="Optional. Returned when below minimum version.">
+          <Input name="forceUpdateUrl" type="url" defaultValue={product?.forceUpdateUrl ?? ""} placeholder="https://example.com/download" />
+        </Field>
+
+        <Field label="Maintenance message">
+          <Textarea name="maintenanceMessage" defaultValue={product?.maintenanceMessage ?? "Server is under maintenance. Please try again later."} rows={2} maxLength={500} required />
+        </Field>
+
+        <div className="rounded-xl border border-line-soft bg-ink-2 p-4">
+          <p className="text-xs font-medium text-fg">API protection</p>
+          <div className="mt-3 space-y-2.5">
+            <div className="flex items-start gap-2 text-xs text-fg">
+              <Check className="mt-0.5 size-3.5 shrink-0 text-accent" />
+              <span>HMAC-SHA256 signatures are required on all API v1 requests</span>
             </div>
+            <label className="flex items-start gap-2 text-xs text-fg">
+              <input type="checkbox" name="requireEncryption" defaultChecked={product?.requireEncryption ?? false} className="mt-0.5 size-3.5 accent-[var(--color-accent)]" />
+              <span>
+                Require AES-256-GCM request and response encryption
+                <span className="mt-1 block text-[11px] leading-relaxed text-warning">Not supported by GameGuardian Lua scripts.</span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2 text-xs text-fg">
+              <input type="checkbox" name="allowLegacyConnect" defaultChecked={product?.allowLegacyConnect ?? false} className="mt-0.5 size-3.5 accent-[var(--color-accent)]" />
+              <span>
+                Allow the legacy MD5 <code className="mono">/connect</code> endpoint
+                <span className="mt-1 block text-[11px] leading-relaxed text-warning">Legacy and unsigned.</span>
+              </span>
+            </label>
           </div>
+        </div>
 
-          <Field label="API quota (requests per minute)" hint="Per-app limit. Excess requests are rejected.">
-            <Input
-              name="apiQuotaPerMinute"
-              type="number"
-              min={60}
-              max={100000}
-              defaultValue={product?.apiQuotaPerMinute ?? 1200}
-              required
-            />
-          </Field>
+        <Field label="API quota (requests per minute)" hint="Per-app limit. Excess requests are rejected.">
+          <Input
+            name="apiQuotaPerMinute"
+            type="number"
+            min={60}
+            max={100000}
+            defaultValue={product?.apiQuotaPerMinute ?? 1200}
+            required
+          />
+        </Field>
 
-          <Field label="Remote config (JSON)" hint="Sent after license validation. JSON object.">
-            <Textarea
-              name="remoteConfig"
-              defaultValue={JSON.stringify(product?.remoteConfig ?? {}, null, 2)}
-              rows={5}
-              className="mono"
-              maxLength={32768}
-              spellCheck={false}
-            />
-          </Field>
+        <Field label="Remote config (JSON)" hint="Sent after license validation. JSON object.">
+          <Textarea
+            name="remoteConfig"
+            defaultValue={JSON.stringify(product?.remoteConfig ?? {}, null, 2)}
+            rows={5}
+            className="mono"
+            maxLength={32768}
+            spellCheck={false}
+          />
+        </Field>
 
-          {state.ok ? (
-            <p className="rounded-lg border border-accent/25 bg-accent/10 px-3 py-2 text-xs text-accent">
-              {state.message}
-            </p>
-          ) : null}
+        {state.ok ? (
+          <p className="rounded-lg border border-accent/25 bg-accent/10 px-3 py-2 text-xs text-accent">
+            {state.message}
+          </p>
+        ) : null}
 
-          <div className="flex justify-end gap-2 border-t border-line-soft pt-4">
-            <Button variant="secondary" onClick={() => setOpen(false)}>
-              {state.ok ? "Close" : "Cancel"}
-            </Button>
-            <SubmitButton pendingText="Saving…">
-              <AppWindow className="size-4" />
-              {editing ? "Save application" : "Create application"}
-            </SubmitButton>
-          </div>
-        </form>
-      </Modal>
-    </>
+        <div className="flex justify-end gap-2 border-t border-line-soft pt-4">
+          <Button variant="secondary" onClick={onClose}>
+            {state.ok ? "Close" : "Cancel"}
+          </Button>
+          <SubmitButton pendingText="Saving…">
+            <AppWindow className="size-4" />
+            {editing ? "Save application" : "Create application"}
+          </SubmitButton>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

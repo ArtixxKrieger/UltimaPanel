@@ -9,7 +9,7 @@ import { EmptyState, PageHeader } from "@/components/ui/page";
 import { dbRead } from "@/lib/db";
 import { auditLogs } from "@/lib/db/schema";
 import { requireOwnerPage } from "@/lib/admin";
-import { formatDate } from "@/lib/utils";
+import { formatDate, formatNumber } from "@/lib/utils";
 
 export const metadata = { title: "Audit log" };
 
@@ -70,7 +70,7 @@ export default async function AuditPage({
             Search
           </button>
         </form>
-        <span className="text-[11px] text-muted">{sqlCount(total)} events match</span>
+        <span className="text-[11px] text-muted">{formatNumber(total)} events match</span>
       </Card>
 
       <Card>
@@ -147,8 +147,4 @@ export default async function AuditPage({
       ) : null}
     </div>
   );
-}
-
-function sqlCount(value: number) {
-  return new Intl.NumberFormat("en-US").format(value);
 }

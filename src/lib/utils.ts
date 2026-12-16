@@ -38,12 +38,6 @@ export function timeAgo(value: Date | string | null | undefined): string {
   return formatter.format(Math.round(seconds / 2592000), "month");
 }
 
-export function daysLeft(expiresAt: Date | string | null): number | null {
-  if (!expiresAt) return null;
-  const date = typeof expiresAt === "string" ? new Date(expiresAt) : expiresAt;
-  return Math.ceil((date.getTime() - Date.now()) / 86_400_000);
-}
-
 export function formatNumber(value: number): string {
   return new Intl.NumberFormat("en-US").format(value);
 }

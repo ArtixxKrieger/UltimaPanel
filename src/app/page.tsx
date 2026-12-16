@@ -62,8 +62,8 @@ export default function Home() {
             </h1>
             <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-muted">
               Ultima is the panel behind your app&apos;s license keys: bulk generation, hardware binding,
-              start-on-activation expiry, reseller credits, and an isolated validation endpoint for each owner
-              workspace. Keys are hashed and encrypted — never stored in plaintext.
+              start-on-activation expiry, reseller credits, and an isolated validation endpoint for each
+              application. Keys are hashed and encrypted — never stored in plaintext.
             </p>
             <div className="mt-7 flex flex-wrap items-center gap-3">
               <Link
@@ -76,7 +76,7 @@ export default function Home() {
             </div>
             <dl className="mt-9 grid max-w-md grid-cols-3 gap-4 border-t border-line-soft pt-5">
               <Stat value="0" label="plaintext keys stored" />
-              <Stat value="1" label="endpoint per workspace" />
+              <Stat value="1" label="endpoint per app" />
               <Stat value="500" label="keys per batch" />
             </dl>
           </div>
@@ -127,11 +127,12 @@ export default function Home() {
               Your client asks. The panel decides.
             </h2>
             <p className="mt-3 text-[14px] leading-relaxed text-muted">
-              No SDK lock-in. Send the key and a device fingerprint, read a verdict. Rate limits are enforced per IP
-              and per key so brute forcing costs more than buying a key.
+              No SDK lock-in. Sign each request with the application HMAC key, send the license key and a device
+              fingerprint, and read a signed verdict. Rate limits are enforced per IP and per key so brute forcing
+              costs more than buying a key.
             </p>
             <ul className="mt-6 space-y-2.5 text-xs text-muted">
-              {["Fail-closed at the key's device limit", "Expiry and revocation checked on every call", "Per-IP and per-key throttling", "JSON responses, CORS enabled"].map(
+              {["Mandatory HMAC-SHA256 request signing", "Fail-closed at the key's device limit", "Expiry and revocation checked on every call", "Per-IP and per-key throttling"].map(
                 (item) => (
                   <li key={item} className="flex items-center gap-2">
                     <span className="size-1.5 rounded-full bg-accent" />
@@ -146,15 +147,20 @@ export default function Home() {
               <span className="size-2 rounded-full bg-[#3a3f46]" />
               <span className="size-2 rounded-full bg-[#3a3f46]" />
               <span className="size-2 rounded-full bg-[#3a3f46]" />
-              <span className="mono ml-2 text-[10px] text-muted">POST /api/v1/projects/&lt;id&gt;/validate</span>
+              <span className="mono ml-2 text-[10px] text-muted">POST /api/v1/projects/&lt;projectId&gt;/applications/&lt;applicationSlug&gt;/validate</span>
             </div>
             <pre className="mono max-w-full overflow-x-auto whitespace-pre-wrap break-all p-3 text-[10px] leading-[1.7] text-fg/80 sm:whitespace-pre sm:break-normal sm:p-4 sm:text-[11px]">
-{`curl -X POST https://<app>/api/v1/projects/<projectId>/validate \\
-  -H 'content-type: application/json' \\
-  -d '{
-        "key": "ULTA-7K3QM-2XZ9P-...",
-        "hwid": "sha256-of-device"
-      }'
+{`POST https://<app>/api/v1/projects/<projectId>/applications/<applicationSlug>/validate
+content-type: application/json
+x-ultima-timestamp: 1767225600
+x-ultima-nonce: <unique nonce>
+x-ultima-signature: <HMAC-SHA256 over method, path, timestamp, nonce, and body hash>
+
+{
+  "key": "ULTA-7K3QM-2XZ9P-...",
+  "hwid": "sha256-of-device",
+  "appVersion": "1.0.0"
+}
 
 {
   "valid": true,
@@ -166,7 +172,9 @@ export default function Home() {
     "deviceLimit": 1,
     "activeDevices": 1
   }
-}`}
+}
+
+// Response headers include an ECDSA P-256 signature over the raw body.`}
             </pre>
           </div>
         </div>

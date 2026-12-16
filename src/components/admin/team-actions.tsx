@@ -128,11 +128,11 @@ export function RemovePanelUserButton({
         open={confirmOpen}
         onClose={() => setConfirmOpen(false)}
         onConfirm={remove}
-        title={kind === "admin" ? "Remove admin access?" : "Delete reseller?"}
+        title={kind === "admin" ? "Remove admin access?" : "Disable reseller access?"}
         description={
           kind === "admin"
             ? `Remove panel access for ${label}?`
-            : `Delete reseller ${label} and remove its panel access?`
+            : `Disable ${label} and remove their panel access? Keys they issued remain attributed to them.`
         }
         confirmLabel="Remove access"
         pendingLabel="Removing…"

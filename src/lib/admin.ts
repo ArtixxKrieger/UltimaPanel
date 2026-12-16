@@ -17,7 +17,7 @@ export type PanelMembership = {
 export type PanelContext = PanelMembership & { user: SessionUser; twoFactorEnabled: boolean };
 export type WorkspaceSessionUser = SessionUser & { workspaceId: string; role: PanelRole };
 
-function envAdmins(): string[] {
+export function envAdminEmails(): string[] {
   return (process.env.ADMIN_EMAILS ?? "")
     .split(",")
     .map((email) => email.trim().toLowerCase())
@@ -26,7 +26,7 @@ function envAdmins(): string[] {
 
 export function isAdminEmail(email: string | null | undefined): boolean {
   if (!email) return false;
-  return envAdmins().includes(email.toLowerCase());
+  return envAdminEmails().includes(email.toLowerCase());
 }
 
 async function loadPanelMembership(user: SessionUser | null): Promise<PanelMembership | null> {
@@ -165,7 +165,7 @@ export async function createOwnerWorkspace(user: SessionUser): Promise<PanelMemb
     where: and(eq(admins.workspaceId, DEFAULT_WORKSPACE_ID), eq(admins.role, "owner")),
     columns: { id: true },
   });
-  if (!existingOwner && envAdmins().length === 0) {
+  if (!existingOwner && envAdminEmails().length === 0) {
     const [claimed] = await db
       .insert(admins)
       .values({
@@ -222,15 +222,6 @@ export async function createOwnerWorkspace(user: SessionUser): Promise<PanelMemb
     if (racedMembership) return racedMembership;
     throw error;
   }
-}
-
-export async function getPanelRole(user: SessionUser | null): Promise<PanelRole | null> {
-  return (await getPanelMembership(user))?.role ?? null;
-}
-
-export async function isAdmin(user: SessionUser | null): Promise<boolean> {
-  const role = await getPanelRole(user);
-  return role === "owner" || role === "admin";
 }
 
 async function loadIsTwoFactorEnabled(userId: string): Promise<boolean> {

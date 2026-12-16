@@ -8,6 +8,7 @@ import { licenses, type Product } from "@/lib/db/schema";
 import { normalizeIpAddress } from "@/lib/ip";
 import { encryptSecret, generateLicenseKey, hashKey, keyPreview } from "@/lib/keys";
 import { UserError } from "@/lib/user-error";
+import { compareVersions } from "@/lib/version";
 
 export type IssuedKey = {
   id: string;
@@ -195,16 +196,6 @@ const MESSAGES: Record<ValidationCode, string> = {
   blocked_hwid: "This device is blocked.",
 };
 
-function compareVersions(left: string, right: string) {
-  const leftParts = left.split(".").map(Number);
-  const rightParts = right.split(".").map(Number);
-  for (let index = 0; index < 3; index += 1) {
-    const difference = (leftParts[index] ?? 0) - (rightParts[index] ?? 0);
-    if (difference !== 0) return difference;
-  }
-  return 0;
-}
-
 function normalizeHwid(raw: string | null | undefined): string | null {
   return raw ? raw.replace(/[\u0000-\u001F\u007F]/g, "").trim().slice(0, 200) || null : null;
 }
@@ -364,11 +355,4 @@ export async function validateLicense(args: ValidateArgs): Promise<ValidationRes
       activeDevices: Number(claim.active_devices) || 0,
     },
   };
-}
-
-export async function findLicenseByKey(rawKey: string, workspaceId: string) {
-  return dbRead.query.licenses.findFirst({
-    where: and(eq(licenses.keyHash, hashKey(rawKey.trim())), eq(licenses.workspaceId, workspaceId)),
-    with: { product: true },
-  });
 }

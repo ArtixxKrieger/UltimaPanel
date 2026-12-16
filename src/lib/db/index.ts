@@ -14,7 +14,6 @@ if (!connectionString) {
 const sqlClient = neon(connectionString);
 
 export const db = drizzle(sqlClient, { schema });
-export type Database = typeof db;
 
 export function databaseErrorText(error: unknown): string {
   const parts: string[] = [];

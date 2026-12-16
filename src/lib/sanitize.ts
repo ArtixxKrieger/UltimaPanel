@@ -21,10 +21,6 @@ export function cleanMultiline(value: unknown, maxLength = 10_000): string {
     .slice(0, maxLength);
 }
 
-export function hasControlChars(value: string): boolean {
-  return CONTROL_CHARS.test(value);
-}
-
 export function isSafeHttpUrl(value: string): boolean {
   if (!value || value.length > 2048) return false;
   try {

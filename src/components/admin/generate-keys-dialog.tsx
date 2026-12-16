@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, Download, KeyRound, Sparkles } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useState } from "react";
 import { toast } from "sonner";
 import type { ActionResult } from "@/lib/action-shared";
@@ -88,6 +89,7 @@ function GenerateKeysSession({
   availableCredits: number | null;
   twoFactorEnabled: boolean;
 }) {
+  const router = useRouter();
   const [state, formAction] = useActionState(generateKeysAction, initial);
   const [copied, setCopied] = useState(false);
   const [productId, setProductId] = useState(products[0]?.id ?? "none");
@@ -138,9 +140,13 @@ function GenerateKeysSession({
 
   useEffect(() => {
     if (!state.message) return;
-    if (state.ok) toast.success(state.message);
-    else toast.error(state.message);
-  }, [state]);
+    if (state.ok) {
+      toast.success(state.message);
+      router.refresh();
+    } else {
+      toast.error(state.message);
+    }
+  }, [state, router]);
 
   async function copyAll() {
     try {

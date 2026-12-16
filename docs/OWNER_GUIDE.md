@@ -130,17 +130,13 @@ npm run dev
 ```
 
 When upgrading an existing deployment, apply pending migrations against the same Neon branch before
-using the updated app. The workspace migration (`0003_purple_shatterstar`) creates the default
-workspace and backfills existing admins, products, licenses, settings, audit entries, resellers,
-transactions into it. Existing license and reseller data is preserved.
-The application-settings migration adds version/status/security fields and admin credit accounts;
-it keeps existing applications compatible with older clients by setting their minimum version to
-`0.0.0`. New applications default to `1.0.0`. Migration
-`0008_add_key_device_limits` adds per-key device limits, tracks active activation bindings, keeps
-inactive device history after resets, and removes the old application-wide single-device setting.
-Existing licenses default to a device limit of 1; generate new keys with the desired limit when
-moving to multi-device licenses. Migration `0009_add_panel_two_factor` adds the panel 2FA table and
-the per-session two-factor verification timestamp.
+using the updated app. The schema is consolidated into one idempotent baseline,
+`drizzle/0000_init.sql`, which replaces the previous incremental `0000`–`0022` migration chain.
+It creates the default workspace, all tables/indexes/constraints, the billing/device SQL functions,
+trigram search indexes, and the optional contributor seed row. Statements are safe to re-run, so
+the baseline can be applied to a database that was migrated from the old chain without changing
+existing license or reseller data. Future schema changes should be added as separate
+`drizzle-kit generate` migrations.
 
 Open `http://localhost:3000/auth/sign-up` and create an account. A new account gets its own owner
 workspace; invited accounts join the workspace that invited them.
@@ -233,8 +229,8 @@ client; IP blocks can affect multiple people behind the same network or VPN.
 On Vercel, blocks use Vercel's client-IP header. If you put another proxy in front of Vercel, its
 address may be used unless your deployment has trusted-proxy support configured.
 
-This feature requires the `0004_add_blacklist` database migration. Apply pending migrations using
-the direct `DATABASE_URL_UNPOOLED` connection before deploying the updated app:
+This feature is part of the consolidated baseline schema. Apply pending migrations using the direct
+`DATABASE_URL_UNPOOLED` connection before deploying the updated app:
 
 ```bash
 npx drizzle-kit migrate
@@ -276,8 +272,7 @@ paths remain aliases. Application-bound keys must use their application's endpoi
 `/api/v1/validate` and `/api/v1/projects/{projectId}/validate` are retired and return
 `410 hmac_required`.
 
-HMAC-SHA256 signatures are mandatory for all API v1 application endpoints (the migration sets
-existing applications to required HMAC). The SDK generator includes the current
+HMAC-SHA256 signatures are mandatory for all API v1 application endpoints. The SDK generator includes the current
 application URL and request-signing logic. It signs the HTTP method, request path, timestamp, nonce,
 and SHA-256 hash of the transmitted body using the application's derived HMAC key. The server
 rejects stale timestamps, invalid signatures, and replayed requests. If AES-256-GCM is enabled, the
@@ -392,8 +387,7 @@ secret is embedded in the client binary and can be extracted. Use the HTTPS/JSON
 The compatibility secret is derived from `APPLICATION_API_SECRET` (falling back to `KEY_ENCRYPTION_SECRET`); keep that server secret stable or
 previously generated Kuro clients will stop verifying responses. The legacy route is controlled by
 the application's **Allow legacy MD5 /connect** setting (off by default for new applications and
-disabled for existing applications by migration `0017_public_api_hardening`); it does not use HMAC,
-AES-GCM, or RSA.
+disabled by default); it does not use HMAC, AES-GCM, or ECDSA response signatures.
 
 ### Plain JSON examples (body shape only)
 
@@ -478,7 +472,8 @@ curl -sS -X POST "https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/applic
 ```
 
 This simplistic curl example omits HMAC and will be rejected (`signature_required`). Use the SDK
-generator's API tester or generated client for signed requests. Use a real test key from the
+generator's API tester or generated client for signed requests; the generated cURL script signs
+requests automatically when the application does not require AES-256-GCM. Use a real test key from the
 panel. Every key requires an HWID. The first valid check activates the supplied device; additional
 unique devices are accepted until the key's device limit is reached. A new HWID beyond the limit
 receives `device_limit_reached`.
@@ -531,7 +526,7 @@ secrets does not require re-encrypting stored license keys or 2FA secrets when t
 
 - **Invited user cannot access the panel:** verify the invitation email exactly matches the account
   email, the account has completed email verification, and the reseller is active.
-- **Workspace migration error:** apply pending Drizzle migrations to the intended Neon branch, then
+- **Database schema error:** apply pending Drizzle migrations to the intended Neon branch, then
   retry sign-in.
 - **Auth reports an invalid domain:** add the exact app origin, including `https://`, to Neon Auth
   trusted domains.

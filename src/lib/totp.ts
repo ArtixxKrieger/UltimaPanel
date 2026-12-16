@@ -75,10 +75,6 @@ export function verifyTotpStep(secret: string, code: string, window = 1): number
   return null;
 }
 
-export function verifyTotp(secret: string, code: string, window = 1): boolean {
-  return verifyTotpStep(secret, code, window) !== null;
-}
-
 const RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 export function normalizeRecoveryCode(code: string): string {

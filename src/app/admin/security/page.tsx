@@ -7,7 +7,7 @@ import type { BlacklistEntryView } from "@/components/admin/blacklist-manager";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page";
-import { requireAdminPage } from "@/lib/admin";
+import { isAdminEmail, requireAdminPage } from "@/lib/admin";
 import { dbRead } from "@/lib/db";
 import { admins, auditLogs, blacklistEntries } from "@/lib/db/schema";
 import { formatDate } from "@/lib/utils";
@@ -25,12 +25,9 @@ export default async function SecurityPage({
   const { page: pageParam } = await searchParams;
   const requestedPage = Math.trunc(Number(pageParam ?? 1));
   const page = Math.min(Math.max(1, Number.isFinite(requestedPage) ? requestedPage : 1), 10_000);
-  const ownerEmail = process.env.ADMIN_EMAILS
-    ?.split(",")
-    .map((value) => value.trim().toLowerCase())
-    .includes(email.toLowerCase());
+  const allowlistedOwner = isAdminEmail(email);
   const [ownerRow, entries, [entryCountRow], recentEvents] = await Promise.all([
-    ownerEmail
+    allowlistedOwner
       ? Promise.resolve(null)
       : dbRead.query.admins.findFirst({
           where: and(eq(admins.workspaceId, workspaceId), eq(admins.email, email.toLowerCase()), eq(admins.role, "owner")),
@@ -74,7 +71,7 @@ export default async function SecurityPage({
       .orderBy(desc(auditLogs.createdAt))
       .limit(30),
   ]);
-  const owner = Boolean(ownerEmail) || Boolean(ownerRow);
+  const owner = allowlistedOwner || Boolean(ownerRow);
   const entryTotal = entryCountRow?.count ?? 0;
   const entryPages = Math.max(1, Math.ceil(entryTotal / BLACKLIST_PAGE_SIZE));
   const entryViews: BlacklistEntryView[] = entries.map((entry) => ({

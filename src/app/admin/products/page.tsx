@@ -20,6 +20,7 @@ export const metadata = { title: "Applications" };
 export default async function ProductsPage() {
   const { role, workspaceId } = await requirePanelAccessPage();
   if (role === "reseller") redirect("/admin");
+  const now = new Date();
 
   const rows = await dbRead
     .select({
@@ -33,7 +34,6 @@ export default async function ProductsPage() {
       heartbeatIntervalSeconds: products.heartbeatIntervalSeconds,
       forceUpdateUrl: products.forceUpdateUrl,
       maintenanceMessage: products.maintenanceMessage,
-      requireHmac: products.requireHmac,
       requireEncryption: products.requireEncryption,
       apiQuotaPerMinute: products.apiQuotaPerMinute,
       allowLegacyConnect: products.allowLegacyConnect,
@@ -41,7 +41,7 @@ export default async function ProductsPage() {
       licenseOptions: products.licenseOptions,
       active: products.active,
       licenseCount: sql<number>`count(${licenses.id})::int`,
-      activeLicenses: sql<number>`(count(${licenses.id}) filter (where ${licenses.status} = 'active'))::int`,
+      activeLicenses: sql<number>`(count(${licenses.id}) filter (where ${licenses.status} = 'active' and (${licenses.expiresAt} is null or ${licenses.expiresAt} > ${now})))::int`,
     })
     .from(products)
     .leftJoin(
@@ -63,7 +63,6 @@ export default async function ProductsPage() {
     heartbeatIntervalSeconds: product.heartbeatIntervalSeconds,
     forceUpdateUrl: product.forceUpdateUrl,
     maintenanceMessage: product.maintenanceMessage,
-    requireHmac: true,
     requireEncryption: product.requireEncryption,
     apiQuotaPerMinute: product.apiQuotaPerMinute,
     allowLegacyConnect: product.allowLegacyConnect,

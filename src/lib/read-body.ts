@@ -1,8 +1,8 @@
-export async function readTextLimited(
+export async function readBytesLimited(
   request: Request,
   maxBytes: number,
-): Promise<{ ok: true; text: string } | { ok: false }> {
-  if (!request.body) return { ok: true, text: "" };
+): Promise<{ ok: true; bytes: Uint8Array } | { ok: false }> {
+  if (!request.body) return { ok: true, bytes: new Uint8Array(0) };
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -26,5 +26,14 @@ export async function readTextLimited(
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return { ok: true, text: new TextDecoder().decode(bytes) };
+  return { ok: true, bytes };
+}
+
+export async function readTextLimited(
+  request: Request,
+  maxBytes: number,
+): Promise<{ ok: true; text: string } | { ok: false }> {
+  const result = await readBytesLimited(request, maxBytes);
+  if (!result.ok) return result;
+  return { ok: true, text: new TextDecoder().decode(result.bytes) };
 }

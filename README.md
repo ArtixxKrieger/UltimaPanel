@@ -47,10 +47,10 @@ content-type: application/json
 { "key": "YOUR-GENERATED-LICENSE-KEY", "hwid": "stable-install-id", "appVersion": "1.0.0" }
 ```
 
-HMAC-SHA256 request signatures are mandatory for all API v1 application endpoints (existing
-applications are migrated to required HMAC); optional AES-256-GCM encrypts and authenticates request
-and response bodies. The SDK generator builds the selected application's
-endpoint and includes validation and heartbeat helpers for C++, Java, cURL, and GameGuardian Lua. The Java
+HMAC-SHA256 request signatures are mandatory for all API v1 application endpoints; optional
+AES-256-GCM encrypts and authenticates request and response bodies. The SDK generator builds the
+selected application's endpoint and includes validation and heartbeat helpers for C++, Java, signed
+cURL scripts (when AES is disabled), and GameGuardian Lua. The Java
 client uses only the JDK (Java 8+ / Android), enforces HTTPS, disables redirects, caps response size,
 includes HMAC-SHA256 and AES-256-GCM support, and retries once on server clock skew. The Lua
 client supports HMAC signing with automatic server-time synchronization when the device clock is off,
@@ -62,15 +62,16 @@ a valid key and a stable GameGuardian device ID (generated without Android UUID 
 support AES-256-GCM, so use C++ or Java, or disable AES for Lua integrations. Heartbeat is periodic
 revalidation, not a server session or remote process-termination feature. Embedded client key
 material can be extracted; these controls deter tampering but are not an uncrackable security
-boundary. RSA response signing is not implemented.
+boundary. Successful API responses are signed with a per-application ECDSA P-256 key (DER,
+base64url) over the path, timestamp, request nonce, and raw body hash; the C++ and Java SDKs verify
+the signature before trusting or decrypting the response.
 
 The matching heartbeat endpoint is
 `POST /api/v1/projects/{projectId}/applications/{applicationSlug}/heartbeat`. Older
 `/products/{productSlug}/...` paths remain aliases. Unsigned `POST /api/v1/validate` and
 `POST /api/v1/projects/{projectId}/validate` are retired (`410 hmac_required`). The generated legacy
 `/connect` route uses the Kuro-compatible MD5 protocol and is compatibility-only; applications
-default to disabled (migration 0017 also disables it for existing applications) and it can be
-re-enabled per application if needed.
+default to disabled and it can be re-enabled per application if needed.
 
 Successful checks return `valid: true` and `code: "valid"`, plus `license.deviceLimit` and
 `license.activeDevices`. The endpoint enforces application scope, version minimums, service state,
@@ -95,8 +96,14 @@ npm run dev
 npm run lint
 npx tsc --noEmit
 npm run build
-npx drizzle-kit generate
+npx drizzle-kit check
 ```
+
+Database migrations are consolidated into a single idempotent baseline,
+`drizzle/0000_init.sql` (with `drizzle/meta/0000_snapshot.json`). Custom SQL functions, trigram
+indexes, and seed rows live at the bottom of that file. Add future schema changes as new migrations
+with `npx drizzle-kit generate --name <change>`; put custom SQL changes in a new migration too so
+existing databases receive them.
 
 Keys are SHA-256 hashed for lookups and encrypted with AES-256-GCM for authorized reveal. Expiry
 starts on first successful activation; `durationDays: 0` means lifetime and is owner-only to generate or change. Each license records its

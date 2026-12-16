@@ -2168,15 +2168,46 @@ ${javaJsonSupport()}
 `;
 }
 
+function shellQuote(value: string) {
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
 export function curlExample(endpoint: string, product: SdkProductOption, sdkType: SdkType) {
   if (sdkType === "kuro") {
-    return `curl --fail-with-body --request POST '${endpoint}' \\
+    return `curl --fail-with-body --request POST ${shellQuote(endpoint)} \\
   --header 'content-type: application/x-www-form-urlencoded' \\
   --data-urlencode 'game=${product.slug.toUpperCase()}' \\
-    --data-urlencode 'user_key=YOUR-GENERATED-LICENSE-KEY' \\
+  --data-urlencode 'user_key=YOUR-GENERATED-LICENSE-KEY' \\
   --data-urlencode 'serial=stable-install-id'`;
   }
-  return `curl --fail-with-body --request POST '${endpoint}' \\
+
+  const pathname = new URL(endpoint).pathname;
+  const body = JSON.stringify({
+    key: "YOUR-GENERATED-LICENSE-KEY",
+    hwid: "stable-install-id",
+    product: product.slug,
+    appVersion: product.currentVersion,
+  });
+  return `#!/usr/bin/env bash
+# Ultima API signed request (HMAC-SHA256). Requires curl and openssl.
+set -euo pipefail
+
+endpoint=${shellQuote(endpoint)}
+hmac_key_hex=${shellQuote(product.hmacKey)}
+body=${shellQuote(body)}
+path=${shellQuote(pathname)}
+
+timestamp="$(date +%s)"
+nonce="$(openssl rand -base64 18 | tr '+/' '-_' | tr -d '=' | tr -d '\\n')"
+body_hash="$(printf '%s' "$body" | openssl dgst -sha256 | awk '{print $NF}')"
+canonical="$(printf 'POST\\n%s\\n%s\\n%s\\n%s' "$path" "$timestamp" "$nonce" "$body_hash")"
+signature="$(printf '%s' "$canonical" | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$hmac_key_hex" | awk '{print $NF}')"
+
+curl --fail-with-body --request POST "$endpoint" \\
   --header 'content-type: application/json' \\
-    --data '{"key":"YOUR-GENERATED-LICENSE-KEY","hwid":"stable-install-id","product":"${product.slug}","appVersion":"${product.currentVersion}"}'`;
+  --header "x-ultima-timestamp: $timestamp" \\
+  --header "x-ultima-nonce: $nonce" \\
+  --header "x-ultima-signature: $signature" \\
+  --data "$body"
+`;
 }

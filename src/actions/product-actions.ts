@@ -12,6 +12,7 @@ import { slugify } from "@/lib/utils";
 import { minimumDailyRate, normalizeLicenseOptions } from "@/lib/license-options";
 import { publicProductConfigTag } from "@/lib/public-api-config";
 import { cleanMultiline, cleanText, isSafeHttpUrl, isSafeUuid, sanitizeJsonStrings } from "@/lib/sanitize";
+import { compareVersions } from "@/lib/version";
 
 const applicationSchema = z.object({
   id: z.string().uuid().optional(),
@@ -191,16 +192,6 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
     }
     return { ok: false, message: errorMessage(error) };
   }
-}
-
-function compareVersions(left: string, right: string): number {
-  const leftParts = left.split(".").map(Number);
-  const rightParts = right.split(".").map(Number);
-  for (let index = 0; index < 3; index += 1) {
-    const difference = (leftParts[index] ?? 0) - (rightParts[index] ?? 0);
-    if (difference !== 0) return difference;
-  }
-  return 0;
 }
 
 export async function deleteProductAction(id: string): Promise<ActionResult> {

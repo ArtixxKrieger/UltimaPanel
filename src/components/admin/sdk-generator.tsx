@@ -80,7 +80,7 @@ export function SdkConsole({
   const productBase = `${projectBase}/applications/${encodeURIComponent(product.slug)}`;
   const endpoint = effectiveSdkType === "kuro" ? `${productBase}/connect` : `${productBase}/validate`;
   const heartbeatEndpoint = `${productBase}/heartbeat`;
-  const curlAllowed = effectiveSdkType === "kuro";
+  const curlAllowed = effectiveSdkType === "kuro" || !product.requireEncryption;
   const luaAllowed = effectiveSdkType === "kuro" || !product.requireEncryption;
   const code = (format: CodeFormat) => {
     if (format === "cpp") {
@@ -98,7 +98,7 @@ export function SdkConsole({
     }
     return curlAllowed
       ? curlExample(endpoint, product, effectiveSdkType)
-      : "cURL is unavailable because this application requires HMAC signatures or AES-256-GCM encryption. Use the generated C++ SDK.";
+      : "cURL is unavailable because this application requires AES-256-GCM encryption. Use the generated C++ SDK.";
   };
 
   return (
@@ -170,7 +170,7 @@ export function SdkConsole({
         />
       </Card>
 
-      <ApiTester endpoint={endpoint} sdkType={effectiveSdkType} product={product} />
+      <ApiTester key={product.id} endpoint={endpoint} sdkType={effectiveSdkType} product={product} />
     </div>
   );
 }
@@ -296,7 +296,7 @@ function CodePanel({
             onClick={() => setFormat("curl")}
             aria-pressed={displayedFormat === "curl"}
             disabled={!curlAllowed}
-            title={!curlAllowed ? "Use the C++ SDK for protected applications." : undefined}
+            title={!curlAllowed ? "cURL is unavailable for AES-256-GCM encrypted applications. Use the C++ or Java SDK." : undefined}
             className={`min-w-0 rounded-md px-2 py-2 text-[11px] font-medium transition-colors sm:px-3 sm:py-1.5 sm:text-xs ${displayedFormat === "curl" ? "bg-panel-2 text-fg" : "text-muted hover:text-fg"} disabled:cursor-not-allowed disabled:opacity-40`}
           >
             cURL
@@ -352,6 +352,14 @@ function CodePanel({
               and retries once on server clock skew. Call it off the UI thread with a stable installation identifier.
             </p>
           </>
+        ) : displayedFormat === "curl" ? (
+          <>
+            <Check className="mt-0.5 size-3.5 shrink-0 text-accent" />
+            <p>
+              Run with bash, curl, and openssl. The script computes a fresh timestamp, nonce, body hash, and
+              HMAC-SHA256 signature before sending the request.
+            </p>
+          </>
         ) : (
           <>
             <Check className="mt-0.5 size-3.5 shrink-0 text-accent" />
@@ -384,6 +392,11 @@ function CodePanel({
           thread.
           {" It requires libcurl, OpenSSL, and nlohmann/json."}
           {" "}Call <code className="mono text-fg">curl_global_init</code> once during application startup.
+        </p>
+      ) : displayedFormat === "curl" ? (
+        <p className="px-4 pb-4 text-[11px] leading-relaxed text-muted sm:px-5">
+          Save as <code className="mono text-fg">ultima-validate.sh</code> and run it locally to test a key.
+          For encrypted applications use the C++ or Java SDK, which also verify signed responses.
         </p>
       ) : null}
     </>
@@ -520,6 +533,21 @@ async function parseProtectedResponse(
   requestNonce: string,
 ) {
   const rawBody = await response.text();
+  const signed = Boolean(
+    response.headers.get("x-ultima-response-signature") &&
+    response.headers.get("x-ultima-response-timestamp") &&
+    response.headers.get("x-ultima-response-nonce"),
+  );
+  if (!signed) {
+    if (!response.ok) {
+      try {
+        return JSON.parse(rawBody) as unknown;
+      } catch {
+        // Fall through to the signature error below.
+      }
+    }
+    throw new Error("The server response is missing a valid signature.");
+  }
   await verifyProtectedResponse(response, rawBody, product, pathname, requestNonce);
   const parsed = JSON.parse(rawBody) as unknown;
   if (!product.requireEncryption) return parsed;

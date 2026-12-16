@@ -19,6 +19,7 @@ import { publicApiShouldShed } from "@/lib/public-api-guard";
 import { ipFromHeaders } from "@/lib/utils";
 import { normalizeIpAddress } from "@/lib/ip";
 import { readTextLimited } from "@/lib/read-body";
+import { compareVersions } from "@/lib/version";
 
 const payloadSchema = z.object({
   key: z.string().min(4).max(200),
@@ -26,16 +27,6 @@ const payloadSchema = z.object({
   product: z.string().min(1).max(100).optional(),
   appVersion: z.string().regex(/^\d{1,8}\.\d{1,8}\.\d{1,8}$/).optional(),
 });
-
-function compareVersions(left: string, right: string) {
-  const leftParts = left.split(".").map(Number);
-  const rightParts = right.split(".").map(Number);
-  for (let index = 0; index < 3; index += 1) {
-    const difference = (leftParts[index] ?? 0) - (rightParts[index] ?? 0);
-    if (difference !== 0) return difference;
-  }
-  return 0;
-}
 
 function publicApplicationSettings(product: ApplicationProductConfig, includeRemoteConfig: boolean) {
   return {

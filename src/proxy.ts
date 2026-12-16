@@ -4,7 +4,7 @@ import { edgeRateLimit } from "@/lib/edge-rate-limit";
 
 const authMiddleware = auth.middleware({
   loginUrl: "/auth/sign-in",
-  publicRoutes: ["/", "/auth", "/api/v1", "/api/health", "/api/cron/prune-audit-logs", "/offline", "/sw.js", "/manifest.webmanifest", "/icons", "/browserconfig.xml"],
+  publicRoutes: ["/", "/auth", "/api/v1", "/api/health", "/api/cron/prune-audit-logs", "/offline", "/sw.js", "/manifest.webmanifest", "/icons", "/contributors", "/browserconfig.xml"],
 });
 
 const SECURITY_HEADERS: [string, string][] = [

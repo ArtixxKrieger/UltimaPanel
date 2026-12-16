@@ -75,16 +75,22 @@ when adding routes, actions, tables, settings keys, or shared modules.
     `unstable_cache`). Revalidate `workspaceSettingsTag(workspaceId)` on every settings change.
   - `license.ts` — atomic credit-charged key issuance (`issue_licenses_charged`) and validation;
     delegates device-slot claims, expiry start, and counters to `claim_license_device`.
-  - `pricing.ts` — per-hour/per-day duration pricing and `MAX_KEY_COST_CREDITS`.
+  - `pricing.ts` — `PriceUnit` type and `MAX_KEY_COST_CREDITS` cap.
   - `rate-limit.ts` — `fastRateLimit` (Redis or per-instance memory) for public/auth hot paths; durable Postgres fallback only for low-volume admin/2FA `rateLimit`; bounded memory nonce fallback when Redis is absent.
-  - `read-body.ts`, `ip.ts`, `user-error.ts`, `sanitize.ts` — bounded body reads, IP normalization, safe errors, sanitization.
+  - `read-body.ts`, `ip.ts`, `user-error.ts`, `sanitize.ts`, `version.ts` — bounded body reads, IP normalization, safe errors, sanitization, and shared semver comparison.
   - `application-api.ts`, `application-security.ts`, `license-api.ts`, `kuro-connect-api.ts` — public API handlers and mandatory HMAC/AES helpers.
   - `public-api-config.ts` — cached application config + negative cache invalidation tag.
   - `public-api-guard.ts` — owner load-shedding mode cache, env override, burst breaker, and throttled load-shed log.
   - `audit.ts` — audit writer plus rejected-validation audit sampling (`shouldAuditRejectedValidation`).
   - `totp.ts`, `two-factor-policy.ts` — RFC 6238 TOTP step verification (replay-protected), recovery codes, and 2FA-gated actions.
   - `db/index.ts` — `db` (non-retrying mutations) and `dbRead` (read-only retrying client); never retry mutations.
-  - `db/schema.ts` — single Drizzle schema file and inferred row types. Migrations are in `drizzle/` (`0010`–`0018` cover security/scale fixes, pricing, automation/Discord removal, mandatory HMAC, per-app API quotas, and per-application license options).
+  - `db/schema.ts` — single Drizzle schema file and inferred row types. Migrations are consolidated
+    into one idempotent baseline `drizzle/0000_init.sql` (+ `drizzle/meta/0000_snapshot.json`). Custom
+    SQL at the bottom of that file owns the device/billing functions (`claim_license_device`,
+    `reset_license_devices`, `reset_license_devices_batch`, `issue_licenses_charged`), `pg_trgm`
+    search indexes, and seed rows. Add future schema changes as new files via
+    `npx drizzle-kit generate --name <change>`; when custom SQL changes, also add the updated
+    statement to a new migration so existing databases receive it. Keep the baseline idempotent.
   - `sdk-templates.ts` — generated C++ / Java / cURL / GameGuardian Lua SDK templates (pure string builders);
     UI lives in `src/components/admin/sdk-generator.tsx`.
   - `feature-catalog.ts` — landing-page feature copy.
@@ -136,8 +142,9 @@ when adding routes, actions, tables, settings keys, or shared modules.
 - Credit movements are append-only in `admin_transactions` and `reseller_transactions`; balances live on
   `admins`/`resellers`. `issue_licenses_charged` performs wallet debit + ledger + license insert atomically.
 - `panel_sessions` enforces one active session per user; `panel_two_factor` stores an AES-GCM TOTP secret.
-- `app_settings` is a per-workspace key/value table (`panel_name`, `accent_color`). Legacy settings from
-  removed features (Discord webhook) have been cleaned up; do not reintroduce removed tables without a migration.
+- `app_settings` is a per-workspace key/value table (`panel_name`, `accent_color`, `public_api_mode`).
+  Legacy tables from removed features (`webhook_deliveries`, `automation_tokens`, `app_users`) are gone;
+  do not reintroduce removed tables without a migration.
 - `audit_logs` are append-only and pruned after 30 days by the hourly housekeeping cron (`/api/cron/prune-audit-logs`),
   which also prunes stale rate limits and expired blacklist entries. `vercel.json` has no cron schedule on Hobby.
 - Device activation history is paginated in the license modal; HWID/IP blocks are workspace-scoped.

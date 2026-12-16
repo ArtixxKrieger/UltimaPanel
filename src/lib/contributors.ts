@@ -16,8 +16,6 @@ export const CONTRIBUTOR_ROLES = [
   "Contributor",
 ] as const;
 
-export type ContributorRole = (typeof CONTRIBUTOR_ROLES)[number];
-
 export type ContributorProfile = {
   handle: string;
   name: string;

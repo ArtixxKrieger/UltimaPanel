@@ -201,10 +201,7 @@ export async function decodeApplicationRequest(
   });
 
   if (result.timestamp && result.nonce) {
-    const claimed = await consumeOnce(
-      `application-nonce:${product.id}:${result.nonce}`,
-      new Date(Number(result.timestamp) * 1000),
-    );
+    const claimed = await consumeOnce(`application-nonce:${product.id}:${result.nonce}`);
     if (!claimed) {
       return {
         ok: false,

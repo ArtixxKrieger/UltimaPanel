@@ -586,6 +586,8 @@ export async function adminRevealKeyAction(
       }
     }
 
+    const key = decryptSecret(license.keyCipher);
+
     await logAudit({
       workspaceId,
       actorType: role === "reseller" ? "reseller" : "admin",
@@ -597,7 +599,7 @@ export async function adminRevealKeyAction(
       metadata: { preview: license.keyPreview },
     });
 
-    return { ok: true, key: decryptSecret(license.keyCipher) };
+    return { ok: true, key };
   } catch (error) {
     return { ok: false, message: errorMessage(error) };
   }

@@ -5,8 +5,8 @@ distributed flood against the website, admin panel, auth routes, or public licen
 
 ## What the app now does
 
-- **HMAC is mandatory for API v1 application endpoints** (`requireHmac` is forced true and the
-  migration backfills existing applications). Unsigned legacy `/api/v1/validate` and
+- **HMAC is mandatory for API v1 application endpoints** (`requireHmac` is always true). Unsigned
+  legacy `/api/v1/validate` and
   `/api/v1/projects/{projectId}/validate` endpoints return `410 hmac_required`. Use
   `/api/v1/projects/{projectId}/applications/{applicationSlug}/validate` and the generated SDK.
 - **Per-application quota**: each application has `apiQuotaPerMinute` (default 1200, range

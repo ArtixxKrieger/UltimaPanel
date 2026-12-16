@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth/server";
 import { fastRateLimit } from "@/lib/rate-limit";
 import { ipFromHeaders } from "@/lib/utils";
 import { normalizeIpAddress } from "@/lib/ip";
+import { readBytesLimited } from "@/lib/read-body";
 
 const handlers = auth.handler();
 const MAX_AUTH_BODY_BYTES = 65_536;
@@ -19,37 +20,6 @@ const jsonError = (message: string, status: number, extraHeaders: Record<string,
     status,
     headers: { "content-type": "application/json", "cache-control": "no-store", ...extraHeaders },
   });
-
-async function readLimitedBody(
-  request: Request,
-  maxBytes: number,
-): Promise<{ ok: true; bytes: Uint8Array } | { ok: false }> {
-  if (!request.body) return { ok: true, bytes: new Uint8Array(0) };
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel().catch(() => undefined);
-        return { ok: false };
-      }
-      chunks.push(value);
-    }
-  } catch {
-    return { ok: false };
-  }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return { ok: true, bytes };
-}
 
 function rebuildRequest(request: Request, bytes: Uint8Array): Request {
   const headers = new Headers(request.headers);
@@ -87,7 +57,7 @@ async function prepareRequest(
       };
     }
 
-    const body = await readLimitedBody(request, MAX_AUTH_BODY_BYTES);
+    const body = await readBytesLimited(request, MAX_AUTH_BODY_BYTES);
     if (!body.ok) return { request: null, response: jsonError("Request body is too large.", 413) };
     const rebuilt = rebuildRequest(request, body.bytes);
 

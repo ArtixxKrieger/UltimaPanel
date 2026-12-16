@@ -38,14 +38,23 @@ export async function createOrResumeTwoFactorSetup(
 
   const secret = generateTotpSecret();
   const now = new Date();
-  await db.insert(panelTwoFactor).values({
-    userId,
-    secretCipher: encryptSecret(secret),
-    enabledAt: null,
-    createdAt: now,
-    updatedAt: now,
+  await db
+    .insert(panelTwoFactor)
+    .values({
+      userId,
+      secretCipher: encryptSecret(secret),
+      enabledAt: null,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoNothing({ target: panelTwoFactor.userId });
+  const saved = await dbRead.query.panelTwoFactor.findFirst({
+    where: eq(panelTwoFactor.userId, userId),
+    columns: { secretCipher: true, enabledAt: true },
   });
-  return { alreadyEnabled: false, payload: await buildPayload(secret, email) };
+  if (!saved) throw new Error("Could not persist the two-factor setup.");
+  if (saved.enabledAt) return { alreadyEnabled: true };
+  return { alreadyEnabled: false, payload: await buildPayload(decryptSecret(saved.secretCipher), email) };
 }
 
 export async function getPendingTwoFactorSetup(userId: string, email: string): Promise<TwoFactorSetupPayload | null> {
