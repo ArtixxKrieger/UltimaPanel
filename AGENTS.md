@@ -85,7 +85,7 @@ when adding routes, actions, tables, settings keys, or shared modules.
   - `totp.ts`, `two-factor-policy.ts` — RFC 6238 TOTP step verification (replay-protected), recovery codes, and 2FA-gated actions.
   - `db/index.ts` — `db` (non-retrying mutations) and `dbRead` (read-only retrying client); never retry mutations.
   - `db/schema.ts` — single Drizzle schema file and inferred row types. Migrations are in `drizzle/` (`0010`–`0018` cover security/scale fixes, pricing, automation/Discord removal, mandatory HMAC, per-app API quotas, and per-application license options).
-  - `sdk-templates.ts` — generated C++ / cURL / GameGuardian Lua SDK templates (pure string builders);
+  - `sdk-templates.ts` — generated C++ / Java / cURL / GameGuardian Lua SDK templates (pure string builders);
     UI lives in `src/components/admin/sdk-generator.tsx`.
   - `feature-catalog.ts` — landing-page feature copy.
 - `src/components/admin/` — client/server admin UI. Server pages fetch data and pass props down.

@@ -291,6 +291,13 @@ at startup, and call `ultima::validateLicense(key, stableHwid)`. Check `result.v
 them on an ImGui/render thread. Call `curl_global_cleanup()` when the process shuts down. Regenerate
 the header after changing the application slug, protocol settings, or client version.
 
+For Java, choose the **Java** format and save `UltimaLicenseClient.java` (or `UltimaKuroClient.java`
+for legacy mode). It uses only the JDK (Java 8+ / Android) with no third-party dependencies.
+`UltimaLicenseClient.validateLicense(key, stableHwid)` and `heartbeatLicense(key, stableHwid)` perform
+blocking network calls off the UI thread, enforce HTTPS, disable redirects, cap response size, and
+verify/decrypt encrypted responses when required. Regenerate the Java file after changing the
+application slug, protocol settings, or client version.
+
 ### GameGuardian Lua SDK
 
 For Android GameGuardian scripts, open **SDK & API**, select the application and SDK type, choose
@@ -324,8 +331,8 @@ For Android GameGuardian scripts, open **SDK & API**, select the application and
    unavailable.
 
 GameGuardian Lua cannot perform AES-256-GCM decryption, so the Lua format is disabled when
-**Require AES-256-GCM** is enabled for the application. Use the generated C++ SDK or disable AES for
-Lua integrations. The HMAC Lua client targets modern GameGuardian versions with Lua 5.3 bitwise
+**Require AES-256-GCM** is enabled for the application. Use the generated C++ or Java SDK or disable
+AES for Lua integrations. The HMAC Lua client targets modern GameGuardian versions with Lua 5.3 bitwise
 support. It automatically synchronizes its signing timestamp with the server if the device clock is
 skewed, so a wrong phone clock does not cause `signature_required` errors. If GameGuardian does not
 forward the custom `x-ultima-*` headers, the client re-signs the same request and sends the signed
@@ -361,7 +368,7 @@ failure; API requests are rate-limited by IP and by key.
 
 ### Kuro-compatible legacy clients
 
-The SDK page can generate a legacy-compatible C++/ImGui or GameGuardian Lua request for:
+The SDK page can generate a legacy-compatible C++/ImGui, Java, or GameGuardian Lua request for:
 
 ```http
 POST https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/applications/YOUR-APPLICATION-SLUG/connect
@@ -386,8 +393,8 @@ AES-GCM, or RSA.
 
 The following minimal examples show the request body shape but omit the mandatory HMAC-SHA256
 signature headers; live API v1 requests without a valid signature are rejected. Use the generated
-modern C++ or GameGuardian Lua SDK, which include signing, validation, and heartbeat helpers. The
-legacy selection generates the Kuro-compatible C++/ImGui or Lua protocol.
+modern C++ or Java SDK (or the GameGuardian Lua SDK), which include signing, validation, and
+heartbeat helpers. The legacy selection generates the Kuro-compatible C++/ImGui, Java, or Lua protocol.
 
 ```ts
 type Validation = { valid: boolean; code: string; message: string };

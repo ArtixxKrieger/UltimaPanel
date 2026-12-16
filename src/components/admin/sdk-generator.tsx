@@ -8,6 +8,7 @@ import type { TokenStream } from "prismjs";
 import "prismjs/components/prism-bash";
 import "prismjs/components/prism-c";
 import "prismjs/components/prism-cpp";
+import "prismjs/components/prism-java";
 import "prismjs/components/prism-lua";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -16,7 +17,9 @@ import { Input, Select } from "@/components/ui/input";
 import {
   curlExample,
   jsonCppSdk,
+  jsonJavaSdk,
   kuroCppSdk,
+  kuroJavaSdk,
   luaGameGuardianSdk,
   type CodeFormat,
   type SdkProductOption as ProductOption,
@@ -87,6 +90,11 @@ export function SdkConsole({
     }
     if (format === "lua") {
       return luaGameGuardianSdk(endpoint, heartbeatEndpoint, product, effectiveSdkType);
+    }
+    if (format === "java") {
+      return effectiveSdkType === "kuro"
+        ? kuroJavaSdk(endpoint, product)
+        : jsonJavaSdk(endpoint, heartbeatEndpoint, product);
     }
     return curlAllowed
       ? curlExample(endpoint, product, effectiveSdkType)
@@ -204,7 +212,9 @@ function CodePanel({
       ? Prism.languages.cpp
       : displayedFormat === "lua"
         ? Prism.languages.lua
-        : Prism.languages.bash;
+        : displayedFormat === "java"
+          ? Prism.languages.java
+          : Prism.languages.bash;
   const highlighted = useMemo(
     () => (grammar ? Prism.tokenize(source, grammar) : source),
     [grammar, source],
@@ -229,13 +239,17 @@ function CodePanel({
         ? sdkType === "kuro"
           ? "ultima-kuro-legacy-sdk.lua"
           : "ultima-license-sdk.lua"
-        : displayedFormat === "cpp"
+        : displayedFormat === "java"
           ? sdkType === "kuro"
-            ? "ultima-kuro-legacy-sdk.hpp"
-            : "ultima-license-sdk.hpp"
-          : sdkType === "kuro"
-            ? "ultima-kuro-connect.sh"
-            : "ultima-validate.sh";
+            ? "UltimaKuroClient.java"
+            : "UltimaLicenseClient.java"
+          : displayedFormat === "cpp"
+            ? sdkType === "kuro"
+              ? "ultima-kuro-legacy-sdk.hpp"
+              : "ultima-license-sdk.hpp"
+            : sdkType === "kuro"
+              ? "ultima-kuro-connect.sh"
+              : "ultima-validate.sh";
     anchor.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -243,7 +257,7 @@ function CodePanel({
   return (
     <>
       <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-        <div className="grid w-full grid-cols-3 rounded-lg border border-line bg-ink-2 p-0.5 sm:inline-flex sm:w-auto" aria-label="Code format">
+        <div className="grid w-full grid-cols-2 gap-0.5 rounded-lg border border-line bg-ink-2 p-0.5 sm:inline-flex sm:w-auto sm:gap-0" aria-label="Code format">
           <button
             type="button"
             onClick={() => setFormat("cpp")}
@@ -252,6 +266,14 @@ function CodePanel({
           >
             <span className="sm:hidden">C++</span>
             <span className="hidden sm:inline">C++ (ImGui / Android)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setFormat("java")}
+            aria-pressed={displayedFormat === "java"}
+            className={`min-w-0 rounded-md px-2 py-2 text-[11px] font-medium transition-colors sm:px-3 sm:py-1.5 sm:text-xs ${displayedFormat === "java" ? "bg-panel-2 text-fg" : "text-muted hover:text-fg"}`}
+          >
+            Java
           </button>
           <button
             type="button"
@@ -291,7 +313,7 @@ function CodePanel({
           <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
           <p>
             Lua (GameGuardian) is disabled because this application requires AES-256-GCM encryption. Turn off AES
-            encryption in Applications, or switch SDK type to Kuro-compatible legacy if legacy connect is enabled.
+            encryption in Applications, use the C++ or Java SDK, or switch SDK type to Kuro-compatible legacy if legacy connect is enabled.
           </p>
         </div>
       ) : null}
@@ -316,6 +338,15 @@ function CodePanel({
               {sdkType === "json" && luaAllowed ? " HMAC request signing is included when the application requires it." : ""}
             </p>
           </>
+        ) : displayedFormat === "java" ? (
+          <>
+            <Check className="mt-0.5 size-3.5 shrink-0 text-accent" />
+            <p>
+              Java 8+ / Android client with no third-party dependencies. It enforces HTTPS, disables redirects,
+              caps response size, signs every request with HMAC-SHA256{sdkType === "json" ? " (and AES-256-GCM when required)" : ""},
+              and retries once on server clock skew. Call it off the UI thread with a stable installation identifier.
+            </p>
+          </>
         ) : (
           <>
             <Check className="mt-0.5 size-3.5 shrink-0 text-accent" />
@@ -333,7 +364,14 @@ function CodePanel({
           script. It validates once at start-up and exposes{" "}
           <code className="mono text-fg">validateUltimaLicense(key, hwid)</code> and{" "}
           <code className="mono text-fg">heartbeatUltimaLicense(key, hwid)</code> for manual or periodic checks.
-          AES-256-GCM is not available in GameGuardian Lua; use the C++ SDK for encrypted applications.
+          AES-256-GCM is not available in GameGuardian Lua; use the C++ or Java SDK for encrypted applications.
+        </p>
+      ) : displayedFormat === "java" ? (
+        <p className="px-4 pb-4 text-[11px] leading-relaxed text-muted sm:px-5">
+          Save as <code className="mono text-fg">UltimaLicenseClient.java</code> (or{" "}
+          <code className="mono text-fg">UltimaKuroClient.java</code> for legacy mode) and call{" "}
+          <code className="mono text-fg">validateLicense(key, hwid)</code> /{" "}
+          <code className="mono text-fg">heartbeatLicense(key, hwid)</code> off the UI thread.
         </p>
       ) : displayedFormat === "cpp" ? (
         <p className="px-4 pb-4 text-[11px] leading-relaxed text-muted sm:px-5">
@@ -419,20 +457,26 @@ async function parseProtectedResponse(response: Response, product: ProductOption
   const rawBody = await response.text();
   const parsed = JSON.parse(rawBody) as unknown;
   if (!product.requireEncryption) return parsed;
-  const envelope = parsed as { v?: number; iv?: string; ciphertext?: string; tag?: string };
-  if (envelope.v !== 1 || !envelope.iv || !envelope.ciphertext || !envelope.tag) {
-    return parsed;
+  const envelope =
+    parsed && typeof parsed === "object"
+      ? (parsed as { v?: number; iv?: string; ciphertext?: string; tag?: string })
+      : null;
+  if (!envelope || envelope.v !== 1 || !envelope.iv || !envelope.ciphertext || !envelope.tag) {
+    if (!response.ok) return parsed;
+    throw new Error("Encrypted response envelope is missing.");
   }
-  const key = await crypto.subtle.importKey("raw", hexToBytes(product.encryptionKey), "AES-GCM", false, ["decrypt"]);
+  const iv = base64UrlToBytes(envelope.iv);
   const ciphertext = base64UrlToBytes(envelope.ciphertext);
   const tag = base64UrlToBytes(envelope.tag);
+  if (iv.length !== 12 || tag.length !== 16) throw new Error("Encrypted response envelope is invalid.");
+  const key = await crypto.subtle.importKey("raw", hexToBytes(product.encryptionKey), "AES-GCM", false, ["decrypt"]);
   const combined = new Uint8Array(ciphertext.length + tag.length);
   combined.set(ciphertext);
   combined.set(tag, ciphertext.length);
   const plaintext = await crypto.subtle.decrypt(
     {
       name: "AES-GCM",
-      iv: base64UrlToBytes(envelope.iv),
+      iv,
       additionalData: new TextEncoder().encode(`POST\n${pathname}\nresponse`),
       tagLength: 128,
     },
