@@ -148,6 +148,20 @@
       "when": 1797426774072,
       "tag": "0020_contributors",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797427476047,
+      "tag": "0021_contributor_roles_array",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797427485174,
+      "tag": "0022_drop_contributor_role",
+      "breakpoints": true
     }
   ]
 }

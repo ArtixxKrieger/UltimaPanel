@@ -1,0 +1,1 @@
+ALTER TABLE "contributors" DROP COLUMN "role";

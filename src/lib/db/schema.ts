@@ -319,7 +319,7 @@ export const contributors = pgTable(
     workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     telegramHandle: text("telegram_handle").notNull(),
-    role: text("role").notNull().default("Contributor"),
+    roles: text("roles").array().notNull().default(sql`'{}'::text[]`),
     bio: text("bio"),
     avatarUrl: text("avatar_url"),
     featured: boolean("featured").notNull().default(false),

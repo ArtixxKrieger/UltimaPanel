@@ -1,20 +1,27 @@
 "use client";
 
-import { Image as ImageIcon, Loader2, RefreshCw, UserPlus } from "lucide-react";
+import { Image as ImageIcon, Loader2, RefreshCw, UserMinus, UserPlus } from "lucide-react";
 import Image from "next/image";
 import { useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { ActionResult } from "@/lib/action-shared";
-import { addContributorAction, previewContributorProfileAction } from "@/actions/contributor-actions";
+import {
+  addContributorAction,
+  previewContributorProfileAction,
+  removeContributorAction,
+} from "@/actions/contributor-actions";
 import {
   CONTRIBUTOR_ROLES,
   isAllowedAvatarUrl,
   normalizeTelegramHandle,
 } from "@/lib/contributors";
+import { contributorRoleStyle } from "@/components/contributor-role-badge";
 import { Button } from "@/components/ui/button";
-import { Field, Input, Select, Textarea } from "@/components/ui/input";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Field, Input, Textarea } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
+import { cn } from "@/lib/utils";
 
 const initial: ActionResult = { ok: false };
 
@@ -23,7 +30,7 @@ export function ContributorManager() {
   const [open, setOpen] = useState(false);
   const [telegram, setTelegram] = useState("");
   const [name, setName] = useState("");
-  const [role, setRole] = useState<string>("Tester");
+  const [roles, setRoles] = useState<string[]>(["Tester"]);
   const [bio, setBio] = useState("");
   const [avatarUrl, setAvatarUrl] = useState("");
   const [fetchedHandle, setFetchedHandle] = useState<string | null>(null);
@@ -34,10 +41,16 @@ export function ContributorManager() {
   function resetForm() {
     setTelegram("");
     setName("");
-    setRole("Tester");
+    setRoles(["Tester"]);
     setBio("");
     setAvatarUrl("");
     setFetchedHandle(null);
+  }
+
+  function toggleRole(role: string) {
+    setRoles((current) =>
+      current.includes(role) ? current.filter((entry) => entry !== role) : [...current, role],
+    );
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -119,7 +132,7 @@ export function ContributorManager() {
                     event.preventDefault();
                     fetchProfile(event.currentTarget.value, { force: true });
                   }}
-                  placeholder="@username or https://t.me/username"
+                  placeholder="@username or https://t.me/username"  
                   autoComplete="off"
                   required
                 />
@@ -145,7 +158,6 @@ export function ContributorManager() {
                   alt={name || "Contributor avatar"}
                   width={48}
                   height={48}
-                  unoptimized
                   className="size-full object-cover"
                 />
               ) : (
@@ -162,27 +174,46 @@ export function ContributorManager() {
 
           <input type="hidden" name="avatarUrl" value={avatarUrl} />
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Display name">
-              <Input
-                name="name"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                maxLength={120}
-                placeholder="Contributor name"
-                required
-              />
-            </Field>
-            <Field label="Title">
-              <Select name="role" value={role} onChange={(event) => setRole(event.target.value)}>
-                {CONTRIBUTOR_ROLES.map((option) => (
-                  <option key={option} value={option}>
+          <Field label="Display name">
+            <Input
+              name="name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              maxLength={120}
+              placeholder="Contributor name"
+              required
+            />
+          </Field>
+
+          <Field label="Titles" hint="Select one or more. Click again to remove.">
+            <div className="flex flex-wrap gap-2">
+              {CONTRIBUTOR_ROLES.map((option) => {
+                const selected = roles.includes(option);
+                const style = contributorRoleStyle(option);
+                const Icon = style.icon;
+                return (
+                  <button
+                    key={option}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => toggleRole(option)}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.1em] transition-[border-color,background-color,color,transform] duration-150 active:scale-[0.98]",
+                      selected
+                        ? style.className
+                        : "border-line-soft bg-ink-2 text-muted hover:border-line hover:text-fg",
+                    )}
+                  >
+                    <Icon className="size-3.5 shrink-0" />
                     {option}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          </div>
+                  </button>
+                );
+              })}
+            </div>
+          </Field>
+          {roles.map((role) => (
+            <input key={role} type="hidden" name="roles" value={role} />
+          ))}
 
           <Field label="Bio" hint="Shown under the contributor's name on the page.">
             <Textarea
@@ -206,6 +237,51 @@ export function ContributorManager() {
           </div>
         </form>
       </Modal>
+    </>
+  );
+}
+
+export function RemoveContributorButton({ id, name }: { id: string; name: string }) {
+  const router = useRouter();
+  const [pending, startRemove] = useTransition();
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  function remove() {
+    startRemove(async () => {
+      const result = await removeContributorAction(id);
+      if (result.ok) {
+        setConfirmOpen(false);
+        toast.success(result.message);
+        router.refresh();
+      } else {
+        toast.error(result.message ?? "Could not remove contributor.");
+      }
+    });
+  }
+
+  return (
+    <>
+      <Button
+        variant="danger"
+        size="sm"
+        onClick={() => setConfirmOpen(true)}
+        disabled={pending}
+        aria-label={`Remove ${name}`}
+      >
+        <UserMinus className="size-3.5" />
+        <span className="hidden sm:inline">Remove</span>
+      </Button>
+      <ConfirmDialog
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        onConfirm={remove}
+        title="Remove contributor?"
+        description={`Remove ${name} from the contributors page?`}
+        confirmLabel="Remove"
+        pendingLabel="Removing…"
+        pending={pending}
+        danger
+      />
     </>
   );
 }
