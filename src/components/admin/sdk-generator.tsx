@@ -152,6 +152,11 @@ export function SdkConsole({
             <p className="mono mt-1 break-all text-[11px] text-muted">
               POST {endpoint}
             </p>
+            {effectiveSdkType === "json" && product.responsePublicKey ? (
+              <p className="mono mt-1 break-all text-[10px] text-muted/80">
+                Response public key (ECDSA P-256): {product.responsePublicKey}
+              </p>
+            ) : null}
           </div>
           <span className="shrink-0 rounded-md border border-line-soft bg-panel-2 px-2.5 py-1.5 text-[10px] font-medium uppercase tracking-wide text-muted">
             {effectiveSdkType === "kuro" ? "Legacy compatibility" : "Recommended"}
@@ -335,7 +340,7 @@ function CodePanel({
             <p>
               The Lua script prompts each user for a key once, stores it in GameGuardian&apos;s files directory,
               and creates a stable device ID automatically.
-              {sdkType === "json" && luaAllowed ? " HMAC request signing is included when the application requires it." : ""}
+              {sdkType === "json" && luaAllowed ? " HMAC request signing is included, but GameGuardian Lua cannot verify ECDSA response signatures; use C++ or Java for signed-response verification." : ""}
             </p>
           </>
         ) : displayedFormat === "java" ? (
@@ -343,7 +348,7 @@ function CodePanel({
             <Check className="mt-0.5 size-3.5 shrink-0 text-accent" />
             <p>
               Java 8+ / Android client with no third-party dependencies. It enforces HTTPS, disables redirects,
-              caps response size, signs every request with HMAC-SHA256{sdkType === "json" ? " (and AES-256-GCM when required)" : ""},
+              caps response size, signs every request with HMAC-SHA256{sdkType === "json" ? ", verifies ECDSA P-256 signed responses, and supports AES-256-GCM when required" : ""},
               and retries once on server clock skew. Call it off the UI thread with a stable installation identifier.
             </p>
           </>
@@ -352,8 +357,8 @@ function CodePanel({
             <Check className="mt-0.5 size-3.5 shrink-0 text-accent" />
             <p>
               Use a stable, app-generated installation identifier for <code className="mono text-fg">hwid</code>.
-              Call this blocking network helper off the ImGui render thread. A client-side “valid” result can still
-              be patched.
+              Call this blocking network helper off the ImGui render thread. It verifies signed server responses
+              with the embedded public key, but a client-side “valid” result can still be patched.
             </p>
           </>
         )}
@@ -450,11 +455,72 @@ async function prepareProtectedRequest(
   headers["x-ultima-timestamp"] = timestamp;
   headers["x-ultima-nonce"] = nonce;
   headers["x-ultima-signature"] = signature;
-  return { body, headers };
+  return { body, headers, nonce };
 }
 
-async function parseProtectedResponse(response: Response, product: ProductOption, pathname: string) {
+function derEcdsaToRawP1363(signature: Uint8Array) {
+  if (signature.length < 8 || signature[0] !== 0x30) throw new Error("Invalid response signature encoding.");
+  let offset = 2;
+  if (signature[1] & 0x80) offset += signature[1] & 0x7f;
+  const readInteger = () => {
+    if (signature[offset] !== 0x02) throw new Error("Invalid response signature encoding.");
+    const length = signature[offset + 1];
+    offset += 2;
+    let integer = signature.subarray(offset, offset + length);
+    offset += length;
+    while (integer.length > 1 && integer[0] === 0) integer = integer.subarray(1);
+    if (integer.length > 32) throw new Error("Invalid response signature encoding.");
+    const padded = new Uint8Array(32);
+    padded.set(integer, 32 - integer.length);
+    return padded;
+  };
+  const r = readInteger();
+  const s = readInteger();
+  const raw = new Uint8Array(64);
+  raw.set(r, 0);
+  raw.set(s, 32);
+  return raw;
+}
+
+async function verifyProtectedResponse(
+  response: Response,
+  rawBody: string,
+  product: ProductOption,
+  pathname: string,
+  requestNonce: string,
+) {
+  const signature = response.headers.get("x-ultima-response-signature");
+  const timestamp = response.headers.get("x-ultima-response-timestamp");
+  const responseNonce = response.headers.get("x-ultima-response-nonce");
+  if (!signature || !timestamp || !responseNonce || responseNonce !== requestNonce) {
+    throw new Error("The server response is missing a valid signature.");
+  }
+  const publicKey = await crypto.subtle.importKey(
+    "spki",
+    base64UrlToBytes(product.responsePublicKey),
+    { name: "ECDSA", namedCurve: "P-256" },
+    false,
+    ["verify"],
+  );
+  const bodyHash = bytesToHex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(rawBody)));
+  const canonical = `ultima-response-v1\nPOST\n${pathname}\n${timestamp}\n${responseNonce}\n${bodyHash}`;
+  const verified = await crypto.subtle.verify(
+    { name: "ECDSA", hash: "SHA-256" },
+    publicKey,
+    derEcdsaToRawP1363(base64UrlToBytes(signature)),
+    new TextEncoder().encode(canonical),
+  );
+  if (!verified) throw new Error("The server response signature is invalid.");
+}
+
+async function parseProtectedResponse(
+  response: Response,
+  product: ProductOption,
+  pathname: string,
+  requestNonce: string,
+) {
   const rawBody = await response.text();
+  await verifyProtectedResponse(response, rawBody, product, pathname, requestNonce);
   const parsed = JSON.parse(rawBody) as unknown;
   if (!product.requireEncryption) return parsed;
   const envelope =
@@ -531,7 +597,7 @@ function ApiTester({
       });
       let body: unknown;
       if (sdkType !== "kuro") {
-        body = await parseProtectedResponse(result, product, new URL(endpoint).pathname);
+        body = await parseProtectedResponse(result, product, new URL(endpoint).pathname, protectedRequest?.nonce ?? "");
       } else {
         const rawBody = await result.text();
         try {

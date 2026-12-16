@@ -10,7 +10,10 @@ import { dbRead } from "@/lib/db";
 import { products, workspaces } from "@/lib/db/schema";
 import { asc, eq } from "drizzle-orm";
 import { deriveLegacyKuroSecret } from "@/lib/kuro-legacy";
-import { deriveApplicationCredentials } from "@/lib/application-security";
+import {
+  deriveApplicationCredentials,
+  deriveApplicationResponsePublicKey,
+} from "@/lib/application-security";
 import { panelOrigin } from "@/lib/request-origin";
 
 const SdkConsole = dynamic(
@@ -65,6 +68,9 @@ export default async function SdkPage() {
     return {
       ...product,
       requireHmac: true,
+      responsePublicKey: legacyConfigured
+        ? deriveApplicationResponsePublicKey(workspaceId, product.id)
+        : "",
       legacySecret:
         legacyConfigured && product.allowLegacyConnect
           ? deriveLegacyKuroSecret(workspaceId, product.id)
@@ -138,11 +144,12 @@ export default async function SdkPage() {
           <div>
             <p className="mb-1 flex items-center gap-2 font-medium text-fg">
               <Code2 className="size-3.5 text-muted" />
-              Protected application API (HMAC + AES-GCM + heartbeat)
+              Protected application API (HMAC + AES-GCM + signed responses + heartbeat)
             </p>
             <p>
               API v1 requires HMAC-SHA256 request signatures on every validation/heartbeat request, with optional AES-256-GCM encrypted request and response bodies.
-              The generated C++ and Java SDKs include validation, heartbeat, HMAC, and AES-GCM helpers.
+              Every validation/heartbeat response is signed with a per-application ECDSA P-256 key; the panel keeps the private key server-side and the generated C++ and Java SDKs verify the response with the embedded public key.
+              The generated C++ and Java SDKs include validation, heartbeat, HMAC, signed-response verification, and AES-GCM helpers.
               The Java client uses only the JDK, enforces HTTPS, disables redirects, caps response size, and retries
               once on server clock skew. The Lua (GameGuardian) SDK supports validation, heartbeat, and HMAC signing,
               but GameGuardian Lua cannot use AES-256-GCM; disable AES or use the C++ or Java SDK for encrypted

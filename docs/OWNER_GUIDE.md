@@ -343,7 +343,13 @@ boundary. Embedded client material can be extracted, so this client is not a sec
 
 These controls raise the cost of casual tampering but are not a secret store: any key or credential
 embedded in a distributed client can be extracted from a determined attacker. Do not claim that
-HMAC or AES makes a client uncrackable. No RSA response-signature protocol is implemented.
+HMAC or AES makes a client uncrackable.
+
+Application API responses are also signed with a per-application ECDSA P-256 key derived from the
+server master secret. The panel keeps the private key server-side and exposes only the public key
+in the SDK generator and API docs; C++ and Java SDK clients verify the ECDSA-SHA256 signature over
+the response timestamp, echoed request nonce, path, and raw body hash before trusting or decrypting
+the response. GameGuardian Lua and the legacy MD5 `/connect` route do not verify these signatures.
 
 ### Application behavior and heartbeat
 

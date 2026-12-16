@@ -7,6 +7,7 @@ export type SdkProductOption = {
   legacySecret: string;
   hmacKey: string;
   encryptionKey: string;
+  responsePublicKey: string;
   currentVersion: string;
   heartbeatIntervalSeconds: number;
   requireHmac: boolean;
@@ -24,14 +25,18 @@ export function jsonCppSdk(
   const heartbeatPath = new URL(heartbeatEndpoint).pathname;
   return `#pragma once
 #include <curl/curl.h>
+#include <algorithm>
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <climits>
 #include <cstddef>
 #include <iomanip>
+#include <map>
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
 #include <openssl/rand.h>
+#include <openssl/x509.h>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -48,6 +53,7 @@ inline constexpr char kProductSlug[] = ${JSON.stringify(product.slug)};
 inline constexpr char kClientVersion[] = ${JSON.stringify(product.currentVersion)};
 inline constexpr char kHmacKeyHex[] = ${JSON.stringify(product.hmacKey)};
 inline constexpr char kEncryptionKeyHex[] = ${JSON.stringify(product.encryptionKey)};
+inline constexpr char kResponsePublicKeySpki[] = ${JSON.stringify(product.responsePublicKey)};
 inline constexpr int kHeartbeatIntervalSeconds = ${product.heartbeatIntervalSeconds};
 inline constexpr bool kRequireHmac = true;
 inline constexpr bool kRequireEncryption = ${product.requireEncryption ? "true" : "false"};
@@ -65,6 +71,27 @@ struct ValidationResult {
 inline std::size_t appendResponse(char* data, std::size_t size, std::size_t count, void* output) {
     const auto bytes = size * count;
     static_cast<std::string*>(output)->append(data, bytes);
+    return bytes;
+}
+
+inline std::string trimHeaderValue(const std::string& value) {
+    const auto first = value.find_first_not_of(" \\t\\r\\n");
+    if (first == std::string::npos) return {};
+    const auto last = value.find_last_not_of(" \\t\\r\\n");
+    return value.substr(first, last - first + 1);
+}
+
+inline std::size_t appendHeader(char* data, std::size_t size, std::size_t count, void* output) {
+    const std::size_t bytes = size * count;
+    const std::string line(data, bytes);
+    const auto colon = line.find(':');
+    if (colon != std::string::npos) {
+        std::string name = line.substr(0, colon);
+        std::transform(name.begin(), name.end(), name.begin(), [](unsigned char character) {
+            return static_cast<char>(std::tolower(character));
+        });
+        (*static_cast<std::map<std::string, std::string>*>(output))[name] = trimHeaderValue(line.substr(colon + 1));
+    }
     return bytes;
 }
 
@@ -136,6 +163,50 @@ inline std::string makeNonce() {
     std::array<unsigned char, 18> bytes{};
     if (RAND_bytes(bytes.data(), static_cast<int>(bytes.size())) != 1) return {};
     return base64UrlEncode(bytes.data(), bytes.size());
+}
+
+inline bool verifyResponseSignature(
+    const std::string& path,
+    const std::string& body,
+    const std::map<std::string, std::string>& headers,
+    const std::string& requestNonce
+) {
+    const auto timestampIter = headers.find("x-ultima-response-timestamp");
+    const auto nonceIter = headers.find("x-ultima-response-nonce");
+    const auto signatureIter = headers.find("x-ultima-response-signature");
+    if (timestampIter == headers.end() || nonceIter == headers.end() || signatureIter == headers.end()) return false;
+    const std::string& timestamp = timestampIter->second;
+    const std::string& nonce = nonceIter->second;
+    if (timestamp.empty() || timestamp.size() > 16 || nonce != requestNonce) return false;
+    for (char character : timestamp) {
+        if (!std::isdigit(static_cast<unsigned char>(character))) return false;
+    }
+    std::vector<unsigned char> signature;
+    std::vector<unsigned char> publicKey;
+    if (!base64UrlDecode(signatureIter->second, signature) ||
+        !base64UrlDecode(kResponsePublicKeySpki, publicKey)) return false;
+    if (signature.empty() || signature.size() > 256 || publicKey.empty() || publicKey.size() > 1024) return false;
+    const std::string canonical =
+        "ultima-response-v1\\nPOST\\n" + path + "\\n" + timestamp + "\\n" + nonce + "\\n" + sha256Hex(body);
+    const unsigned char* keyBytes = publicKey.data();
+    EVP_PKEY* key = d2i_PUBKEY(nullptr, &keyBytes, static_cast<long>(publicKey.size()));
+    if (!key) return false;
+    EVP_MD_CTX* context = EVP_MD_CTX_new();
+    bool verified = false;
+    if (context) {
+        verified =
+            EVP_DigestVerifyInit(context, nullptr, EVP_sha256(), nullptr, key) == 1 &&
+            EVP_DigestVerify(
+                context,
+                signature.data(),
+                signature.size(),
+                reinterpret_cast<const unsigned char*>(canonical.data()),
+                canonical.size()
+            ) == 1;
+        EVP_MD_CTX_free(context);
+    }
+    EVP_PKEY_free(key);
+    return verified;
 }
 
 inline std::string makeSignature(
@@ -256,6 +327,7 @@ inline ValidationResult requestLicense(
         result.message = "Could not allocate request headers.";
         return result;
     }
+    std::string requestNonce;
     if (kRequireHmac) {
         const auto timestamp = std::to_string(
             std::chrono::duration_cast<std::chrono::seconds>(
@@ -264,6 +336,7 @@ inline ValidationResult requestLicense(
         );
         const auto nonce = makeNonce();
         const auto signature = makeSignature(path, timestamp, nonce, requestBody);
+        requestNonce = nonce;
         if (nonce.empty() || signature.empty()) {
             curl_slist_free_all(headers);
             result.code = "client_error";
@@ -294,6 +367,7 @@ inline ValidationResult requestLicense(
         return result;
     }
     std::string responseBody;
+    std::map<std::string, std::string> responseHeaders;
     curl_easy_setopt(curl, CURLOPT_URL, endpoint);
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
     curl_easy_setopt(curl, CURLOPT_POST, 1L);
@@ -306,6 +380,8 @@ inline ValidationResult requestLicense(
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, appendResponse);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &responseBody);
+    curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, appendHeader);
+    curl_easy_setopt(curl, CURLOPT_HEADERDATA, &responseHeaders);
     const CURLcode networkResult = curl_easy_perform(curl);
     long httpStatus = 0;
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpStatus);
@@ -314,6 +390,11 @@ inline ValidationResult requestLicense(
     if (networkResult != CURLE_OK) {
         result.code = "network_error";
         result.message = curl_easy_strerror(networkResult);
+        return result;
+    }
+    if (!verifyResponseSignature(path, responseBody, responseHeaders, requestNonce)) {
+        result.code = "invalid_response_signature";
+        result.message = "The server response signature is invalid.";
         return result;
     }
 
@@ -1501,8 +1582,12 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyFactory;
 import java.security.MessageDigest;
+import java.security.PublicKey;
 import java.security.SecureRandom;
+import java.security.Signature;
+import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -1524,6 +1609,7 @@ public final class UltimaLicenseClient {
     private static final String CLIENT_VERSION = ${JSON.stringify(product.currentVersion)};
     private static final String HMAC_KEY_HEX = ${JSON.stringify(product.hmacKey)};
     private static final String ENCRYPTION_KEY_HEX = ${JSON.stringify(product.encryptionKey)};
+    private static final String RESPONSE_PUBLIC_KEY_SPKI = ${JSON.stringify(product.responsePublicKey)};
     private static final int HEARTBEAT_INTERVAL_SECONDS = ${product.heartbeatIntervalSeconds};
     private static final boolean REQUIRE_ENCRYPTION = ${product.requireEncryption ? "true" : "false"};
     private static final int CONNECT_TIMEOUT_MS = 5000;
@@ -1591,6 +1677,9 @@ public final class UltimaLicenseClient {
                 HttpURLConnection connection = null;
                 int httpStatus;
                 String responseBody;
+                String responseTimestamp = null;
+                String responseNonce = null;
+                String responseSignature = null;
                 try {
                     connection = (HttpURLConnection) uri.toURL().openConnection();
                     connection.setRequestMethod("POST");
@@ -1610,6 +1699,9 @@ public final class UltimaLicenseClient {
                         output.write(requestBytes);
                     }
                     httpStatus = connection.getResponseCode();
+                    responseTimestamp = connection.getHeaderField("X-Ultima-Response-Timestamp");
+                    responseNonce = connection.getHeaderField("X-Ultima-Response-Nonce");
+                    responseSignature = connection.getHeaderField("X-Ultima-Response-Signature");
                     InputStream input = (httpStatus >= 200 && httpStatus < 300)
                         ? connection.getInputStream()
                         : connection.getErrorStream();
@@ -1620,6 +1712,12 @@ public final class UltimaLicenseClient {
                     return result;
                 } finally {
                     if (connection != null) connection.disconnect();
+                }
+
+                if (!verifyResponseSignature(path, responseBody, responseTimestamp, responseNonce, responseSignature, nonce)) {
+                    result.code = "invalid_response_signature";
+                    result.message = "The server response signature is invalid.";
+                    return result;
                 }
 
                 Map<String, Object> json;
@@ -1661,6 +1759,35 @@ public final class UltimaLicenseClient {
             result.code = "client_error";
             result.message = error.getMessage() != null ? error.getMessage() : "Could not prepare the request.";
             return result;
+        }
+    }
+
+    private static boolean verifyResponseSignature(
+        String path,
+        String body,
+        String timestamp,
+        String nonce,
+        String signature,
+        String requestNonce
+    ) {
+        try {
+            if (timestamp == null || timestamp.isEmpty() || timestamp.length() > 16) return false;
+            if (nonce == null || signature == null || requestNonce == null || !requestNonce.equals(nonce)) return false;
+            for (int index = 0; index < timestamp.length(); index++) {
+                if (!Character.isDigit(timestamp.charAt(index))) return false;
+            }
+            byte[] signatureBytes = base64UrlDecode(signature);
+            byte[] publicKeyDer = base64UrlDecode(RESPONSE_PUBLIC_KEY_SPKI);
+            if (signatureBytes == null || publicKeyDer == null) return false;
+            PublicKey publicKey = KeyFactory.getInstance("EC").generatePublic(new X509EncodedKeySpec(publicKeyDer));
+            String canonical = "ultima-response-v1\nPOST\n" + path + "\n" + timestamp + "\n" + nonce + "\n"
+                + sha256Hex(body.getBytes(StandardCharsets.UTF_8));
+            Signature verifier = Signature.getInstance("SHA256withECDSA");
+            verifier.initVerify(publicKey);
+            verifier.update(canonical.getBytes(StandardCharsets.UTF_8));
+            return verifier.verify(signatureBytes);
+        } catch (Exception error) {
+            return false;
         }
     }
 

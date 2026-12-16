@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { decodeApplicationRequest, applicationResponse } from "@/lib/application-security";
+import {
+  applicationResponse,
+  decodeApplicationRequest,
+  deriveApplicationResponsePublicKey,
+} from "@/lib/application-security";
 import { hashKey } from "@/lib/keys";
 import { validateLicense } from "@/lib/license";
 import { fastRateLimit } from "@/lib/rate-limit";
@@ -51,6 +55,12 @@ export async function applicationDocsResponse(
   heartbeatEndpoint: string,
   product: ApplicationProductConfig,
 ) {
+  let responsePublicKeySpki: string | null = null;
+  try {
+    responsePublicKeySpki = deriveApplicationResponsePublicKey(product.workspaceId, product.id);
+  } catch {
+    responsePublicKeySpki = null;
+  }
   return NextResponse.json(
     {
       application: {
@@ -80,6 +90,13 @@ export async function applicationDocsResponse(
         signatureBodyFields: ["ultimaTimestamp", "ultimaNonce", "ultimaSignature"],
         signature: "HMAC-SHA256 over METHOD, path, timestamp, nonce, and SHA-256 of the transmitted body. HMAC is mandatory; fields may be sent in headers, query parameters, or signed JSON body fields for GameGuardian clients.",
         encryption: product.requireEncryption ? "AES-256-GCM envelope for both request and response." : "Not required.",
+        responseSigning: {
+          algorithm: "ECDSA P-256 with SHA-256",
+          publicKeySpki: responsePublicKeySpki,
+          signatureHeaders: ["X-Ultima-Response-Timestamp", "X-Ultima-Response-Nonce", "X-Ultima-Response-Signature"],
+          signature:
+            "ECDSA-SHA256 (DER, base64url) over the newline-joined string: ultima-response-v1, POST, request path, response timestamp, request nonce, SHA-256 hex of the exact raw response body. Verify before decrypting or trusting the response.",
+        },
         note: "Client-embedded API keys can be extracted. HTTPS and server-side authorization remain required.",
       },
       response: {
@@ -128,9 +145,14 @@ export async function handleApplicationRequest(
   }
 
   const pathname = new URL(request.url).pathname;
+  const requestNonce = (() => {
+    const requestUrl = new URL(request.url);
+    const candidate = request.headers.get("x-ultima-nonce") ?? requestUrl.searchParams.get("ultima_nonce") ?? "";
+    return /^[A-Za-z0-9_-]{16,64}$/.test(candidate) ? candidate : "";
+  })();
   const respond = (payload: unknown, status = 200) => {
     try {
-      return applicationResponse(payload, product, pathname, status);
+      return applicationResponse(payload, product, pathname, status, requestNonce);
     } catch (error) {
       return plainError(
         error instanceof Error ? error.message : "Application API protection is unavailable.",
