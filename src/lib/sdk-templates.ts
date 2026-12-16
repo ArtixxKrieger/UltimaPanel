@@ -769,6 +769,14 @@ local function ultimaParseResponse(response)
   }, content
 end
 
+local function ultimaSignedQueryEndpoint(endpoint, signed)
+  local separator = endpoint:find("?", 1, true) and "&" or "?"
+  return endpoint
+    .. separator .. "ultima_timestamp=" .. ultimaUrlEncode(signed["x-ultima-timestamp"])
+    .. "&ultima_nonce=" .. ultimaUrlEncode(signed["x-ultima-nonce"])
+    .. "&ultima_signature=" .. ultimaUrlEncode(signed["x-ultima-signature"])
+end
+
 local function ultimaRequest(endpoint, path, key, hwid)
   local body = string.format(
     '{"key":"%s","hwid":"%s","product":"%s","appVersion":"%s"}',
@@ -779,15 +787,27 @@ local function ultimaRequest(endpoint, path, key, hwid)
   )
   local response = gg.makeRequest(endpoint, ultimaRequestHeaders(body, path), body)
   local result, content = ultimaParseResponse(response)
-  if ULTIMA_REQUIRE_HMAC and result.code == "signature_required" and ultimaSyncServerTime(content) then
-    response = gg.makeRequest(endpoint, ultimaRequestHeaders(body, path), body)
-    result, content = ultimaParseResponse(response)
+  if ULTIMA_REQUIRE_HMAC
+    and (result.code == "signature_required" or result.code == "invalid_signature")
+  then
+    ultimaSyncServerTime(content)
+    local signed = ultimaSignRequest(body, path)
+    local fallbackEndpoint = ultimaSignedQueryEndpoint(endpoint, signed)
+    local fallbackResponse = gg.makeRequest(
+      fallbackEndpoint,
+      { ["content-type"] = "application/json" },
+      body
+    )
+    local fallbackResult, fallbackContent = ultimaParseResponse(fallbackResponse)
+    result, content = fallbackResult, fallbackContent
   end
-  if result.code == "signature_required" then
+  if result.code == "signature_required" or result.code == "invalid_signature" then
     if not ULTIMA_REQUIRE_HMAC then
       result.message = "This license endpoint requires HMAC signing. Regenerate the Lua SDK in Ultima Panel > SDK & API."
-    else
+    elseif result.code == "signature_required" then
       result.message = "The request timestamp or signature headers were rejected. Check that the device clock is correct, then try again."
+    else
+      result.message = "The request signature was rejected. Regenerate the Lua SDK in Ultima Panel > SDK & API."
     end
   end
   if result.code == "network_error" then
@@ -823,8 +843,11 @@ local ULTIMA_HEARTBEAT_INTERVAL = ${product.heartbeatIntervalSeconds}
 local ULTIMA_REQUIRE_HMAC = ${hmacRequired ? "true" : "false"}
 local ULTIMA_HMAC_KEY_HEX = ${JSON.stringify(product.hmacKey)}
 local ULTIMA_LICENSE_KEY = "" -- Optional default key shown prefilled in the prompt.
+local ULTIMA_EXT_DIR = (gg.EXT_FILES_DIR and gg.EXT_FILES_DIR ~= "") and gg.EXT_FILES_DIR or gg.FILES_DIR
 local ULTIMA_KEY_FILE = gg.FILES_DIR .. "/ultima_key_" .. ULTIMA_PRODUCT .. ".lua"
+local ULTIMA_KEY_EXT_FILE = ULTIMA_EXT_DIR .. "/ultima_key_" .. ULTIMA_PRODUCT .. ".lua"
 local ULTIMA_HWID_FILE = gg.FILES_DIR .. "/ultima_device_id.lua"
+local ULTIMA_HWID_EXT_FILE = ULTIMA_EXT_DIR .. "/ultima_device_id.lua"
 
 math.randomseed(os.time())
 
@@ -890,6 +913,12 @@ local function ultimaFindInteger(body, key)
 end
 
 local function ultimaLoadSaved(path)
+  if type(gg.loadVariable) == "function" then
+    local loaded, value = pcall(gg.loadVariable, path)
+    if loaded and value ~= nil then
+      return value
+    end
+  end
   local chunk = loadfile(path)
   if not chunk then
     return nil
@@ -901,12 +930,70 @@ local function ultimaLoadSaved(path)
   return nil
 end
 
-local function ultimaGetSavedKey()
-  local saved = ultimaLoadSaved(ULTIMA_KEY_FILE)
+local function ultimaWriteSavedFile(path, value)
+  if type(io) ~= "table" or type(io.open) ~= "function" then
+    return false
+  end
+  local opened, handle = pcall(io.open, path, "wb")
+  if not opened or not handle then
+    return false
+  end
+  local written = pcall(function()
+    handle:write("return " .. string.format("%q", tostring(value)))
+    handle:close()
+  end)
+  if not written then
+    pcall(function()
+      handle:close()
+    end)
+    return false
+  end
+  return ultimaLoadSaved(path) == value
+end
+
+local function ultimaLoadSavedPair(file, extFile)
+  local saved = ultimaLoadSaved(file)
   if type(saved) == "string" and saved ~= "" then
     return saved
   end
+  if extFile and extFile ~= file then
+    saved = ultimaLoadSaved(extFile)
+    if type(saved) == "string" and saved ~= "" then
+      return saved
+    end
+  end
   return ""
+end
+
+local function ultimaSaveVariablePair(value, file, extFile)
+  pcall(gg.saveVariable, value, file)
+  if ultimaLoadSaved(file) == value then
+    return file
+  end
+  if extFile and extFile ~= file then
+    pcall(gg.saveVariable, value, extFile)
+    if ultimaLoadSaved(extFile) == value then
+      return extFile
+    end
+  end
+  if ultimaWriteSavedFile(file, value) then
+    return file
+  end
+  if extFile and extFile ~= file and ultimaWriteSavedFile(extFile, value) then
+    return extFile
+  end
+  return nil
+end
+
+local function ultimaRemoveSavedPair(file, extFile)
+  pcall(os.remove, file)
+  if extFile and extFile ~= file then
+    pcall(os.remove, extFile)
+  end
+end
+
+local function ultimaGetSavedKey()
+  return ultimaLoadSavedPair(ULTIMA_KEY_FILE, ULTIMA_KEY_EXT_FILE)
 end
 
 local function ultimaPromptLicenseKey(prefill)
@@ -930,35 +1017,45 @@ end
 
 local function ultimaSaveLicenseKey(key)
   if key ~= "" then
-    pcall(gg.saveVariable, key, ULTIMA_KEY_FILE)
+    ultimaSaveVariablePair(key, ULTIMA_KEY_FILE, ULTIMA_KEY_EXT_FILE)
   end
 end
 
 local function ultimaGetHwid()
-  local saved = ultimaLoadSaved(ULTIMA_HWID_FILE)
-  if type(saved) == "string" and #saved >= 8 then
+  local saved = ultimaLoadSavedPair(ULTIMA_HWID_FILE, ULTIMA_HWID_EXT_FILE)
+  if #saved >= 8 then
     return saved
   end
   local ok, info = pcall(gg.getTargetInfo)
   if not ok or type(info) ~= "table" then
-    info = {}
+    local targetOk, targetPackage = pcall(gg.getTargetPackage)
+    info = (targetOk and type(targetPackage) == "string" and targetPackage ~= "")
+      and { packageName = targetPackage }
+      or {}
   end
   local packageName = tostring(info.packageName or "device")
-  local fallback = ("gg-%s-%s"):format(packageName, tostring(info.firstInstallTime or info.lastUpdateTime or "0"))
+  local installTime = info.firstInstallTime or info.lastUpdateTime
+  local fallback = ("gg-%s-%s"):format(packageName, tostring(installTime or "0"))
   fallback = fallback:gsub("[^%w%-_]", "-"):sub(1, 180)
-  local generated = ("gg-%x%08x-%s"):format(
+  local generated = ("gg-%x%08x%08x%08x-%s"):format(
     math.floor(os.time()),
+    math.random(0, 0x7fffffff),
+    math.random(0, 0x7fffffff),
     math.random(0, 0x7fffffff),
     packageName
   )
   generated = generated:gsub("[^%w%-_]", "-"):sub(1, 180)
-  if pcall(gg.saveVariable, generated, ULTIMA_HWID_FILE) then
-    local check = ultimaLoadSaved(ULTIMA_HWID_FILE)
-    if type(check) == "string" and check ~= "" then
+  local savedPath = ultimaSaveVariablePair(generated, ULTIMA_HWID_FILE, ULTIMA_HWID_EXT_FILE)
+  if savedPath then
+    local check = ultimaLoadSavedPair(savedPath, nil)
+    if #check >= 8 then
       return check
     end
   end
-  return fallback
+  if packageName ~= "device" and installTime ~= nil then
+    return fallback
+  end
+  return generated
 end
 ${hmacHelpers}
 ${requestBlock}
@@ -988,7 +1085,7 @@ while true do
       or ultimaResult.code == "disabled"
       or ultimaResult.code == "product_mismatch"
     if keyDead and ultimaSavedKey ~= "" and ultimaKey == ultimaSavedKey then
-      pcall(os.remove, ULTIMA_KEY_FILE)
+      ultimaRemoveSavedPair(ULTIMA_KEY_FILE, ULTIMA_KEY_EXT_FILE)
       ultimaSavedKey = ""
     end
     local keyFailure = keyDead

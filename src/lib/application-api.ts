@@ -73,7 +73,10 @@ export async function applicationDocsResponse(
         signatureHeaders: product.requireHmac
           ? ["X-Ultima-Timestamp", "X-Ultima-Nonce", "X-Ultima-Signature"]
           : [],
-        signature: "HMAC-SHA256 over METHOD, path, timestamp, nonce, and SHA-256 of the transmitted body.",
+        signatureQueryParameters: product.requireHmac
+          ? ["ultima_timestamp", "ultima_nonce", "ultima_signature"]
+          : [],
+        signature: "HMAC-SHA256 over METHOD, path, timestamp, nonce, and SHA-256 of the transmitted body. Signature fields may be sent in headers or query parameters.",
         encryption: product.requireEncryption ? "AES-256-GCM envelope for both request and response." : "Not required.",
         note: "Client-embedded API keys can be extracted. HTTPS and server-side authorization remain required.",
       },

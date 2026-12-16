@@ -302,20 +302,28 @@ For Android GameGuardian scripts, open **SDK & API**, select the application and
    revoked, blacklisted, or device limit reached), the script shows the server message and opens the
    prompt again so the user can enter a different key or cancel to exit. Leave `ULTIMA_LICENSE_KEY`
    empty unless you want a default key pre-filled when no saved key exists.
-4. The script creates a stable device ID on the first run and sends it as `hwid`. Keep the
-   GameGuardian files directory intact so the same device keeps the same ID; a key reset in the
-   panel is needed if the user clears that data or reinstalls.
+4. The script creates a stable device ID on the first run and sends it as `hwid`. It does not read
+   Android UUIDs, so it works on rooted and virtual devices where UUID access can be restricted.
+   It stores the generated ID in GameGuardian's files directory (`FILES_DIR`, with `EXT_FILES_DIR`
+   and the selected target package/install time as fallbacks). Keep the GameGuardian files
+   directory intact so the same device keeps the same ID; a key reset in the panel is needed if the
+   user clears that data or reinstalls.
 5. The generated start-up block calls `validateUltimaLicense(key, hwid)` and exits the script when
    the key is invalid. It also provides `heartbeatUltimaLicense(key, hwid)` for periodic checks in
    long-running scripts. Remove the start-up check block if you want to control timing yourself.
 6. If you generated a Lua script before this update and see `signature_required`, regenerate and
-   replace the block from **SDK & API**. Older scripts did not retry after a device clock mismatch.
+   replace the block from **SDK & API**. The current client retries after a device clock mismatch
+   and falls back to sending the signed timestamp, nonce, and signature as query parameters
+   (`ultima_timestamp`, `ultima_nonce`, `ultima_signature`) when GameGuardian drops the custom
+   `x-ultima-*` headers.
 
 GameGuardian Lua cannot perform AES-256-GCM decryption, so the Lua format is disabled when
 **Require AES-256-GCM** is enabled for the application. Use the generated C++ SDK or disable AES for
 Lua integrations. The HMAC Lua client targets modern GameGuardian versions with Lua 5.3 bitwise
 support. It automatically synchronizes its signing timestamp with the server if the device clock is
-skewed, so a wrong phone clock does not cause `signature_required` errors. GameGuardian validates
+skewed, so a wrong phone clock does not cause `signature_required` errors. If GameGuardian does not
+forward the custom `x-ultima-*` headers, the client re-signs the same request and sends the signed
+fields in the URL query string instead; the server accepts either location. GameGuardian validates
 HTTPS certificates with Android's platform trust store; a device with an outdated or modified trust
 store may still fail to connect. Embedded client material can be extracted, so this client is a
 licensing deterrent, not a secure secret store.

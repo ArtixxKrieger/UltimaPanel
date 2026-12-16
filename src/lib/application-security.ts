@@ -112,9 +112,13 @@ export async function decodeApplicationRequest(
   }
 
   if (product.requireHmac) {
-    const timestamp = request.headers.get("x-ultima-timestamp") ?? "";
-    const nonce = request.headers.get("x-ultima-nonce") ?? "";
-    const signature = request.headers.get("x-ultima-signature") ?? "";
+    const requestUrl = new URL(request.url);
+    const timestamp =
+      request.headers.get("x-ultima-timestamp") ?? requestUrl.searchParams.get("ultima_timestamp") ?? "";
+    const nonce =
+      request.headers.get("x-ultima-nonce") ?? requestUrl.searchParams.get("ultima_nonce") ?? "";
+    const signature =
+      request.headers.get("x-ultima-signature") ?? requestUrl.searchParams.get("ultima_signature") ?? "";
     const timestampSeconds = Number(timestamp);
     if (
       !/^\d{10}$/.test(timestamp) ||
@@ -134,7 +138,7 @@ export async function decodeApplicationRequest(
 
     const expected = requestSignature(
       request.method,
-      new URL(request.url).pathname,
+      requestUrl.pathname,
       timestamp,
       nonce,
       rawBody,
