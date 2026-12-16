@@ -50,7 +50,7 @@ when adding routes, actions, tables, settings keys, or shared modules.
     `src/components/admin/analytics/`; shared queries/types live in `src/lib/analytics.ts`.
   - `src/app/admin/loading.tsx` — route-level skeleton for instant navigation.
   - `src/app/admin/template.tsx` — short page-enter transition.
-  - `src/app/admin/contributors/page.tsx` — hardcoded contributors with Telegram links; owner uses a featured gold badge.
+  - `src/app/admin/contributors/page.tsx` — DB-backed contributors (`contributors`) with Telegram links; owner uses a featured gold badge. Only `shyttyplays@gmail.com` can add contributors via `src/components/admin/contributor-manager.tsx`, which auto-fetches public name/bio/avatar from the Telegram `t.me` preview (`src/lib/telegram-profile.ts`).
   - `src/app/offline/page.tsx` — PWA offline fallback; kept public in `src/proxy.ts`.
   - `src/app/auth/` — sign-in/sign-up, forgot password, email verification, `/auth/two-factor`.
   - `src/app/api/v1/` — public license validation, heartbeat, and legacy `/connect` endpoints.

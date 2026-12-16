@@ -17,6 +17,14 @@ const rustAuthFiles = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  images: {
+    remotePatterns: [
+      { protocol: "https", hostname: "t.me" },
+      { protocol: "https", hostname: "**.t.me" },
+      { protocol: "https", hostname: "**.telesco.pe" },
+      { protocol: "https", hostname: "**.telegram-cdn.org" },
+    ],
+  },
   outputFileTracingIncludes: {
     "/api/v1/**": rustAuthFiles,
   },

@@ -76,7 +76,7 @@ export const admins = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     userId: text("user_id").unique(),
     workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
-    name: text("name"),
+    name: text("name"), 
     email: text("email").notNull().unique(),
     role: adminRole("role").notNull().default("admin"),
     creditBalance: integer("credit_balance").notNull().default(0),
@@ -312,6 +312,25 @@ export const blacklistEntries = pgTable(
   ],
 );
 
+export const contributors = pgTable(
+  "contributors",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    telegramHandle: text("telegram_handle").notNull(),
+    role: text("role").notNull().default("Contributor"),
+    bio: text("bio"),
+    avatarUrl: text("avatar_url"),
+    featured: boolean("featured").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("contributors_workspace_handle_idx").on(t.workspaceId, sql`lower(${t.telegramHandle})`),
+    index("contributors_workspace_created_idx").on(t.workspaceId, t.createdAt),
+  ],
+);
+
 export const licensesRelations = relations(licenses, ({ one, many }) => ({
   product: one(products, { fields: [licenses.productId], references: [products.id] }),
   reseller: one(resellers, { fields: [licenses.resellerId], references: [resellers.id] }),
@@ -334,6 +353,7 @@ export type ResellerTransaction = typeof resellerTransactions.$inferSelect;
 export type BlacklistEntry = typeof blacklistEntries.$inferSelect;
 export type PanelSession = typeof panelSessions.$inferSelect;
 export type PanelTwoFactor = typeof panelTwoFactor.$inferSelect;
+export type Contributor = typeof contributors.$inferSelect;
 export type LicenseStatus = (typeof licenseStatus.enumValues)[number];
 
 export const DEFAULT_WORKSPACE_ID = "00000000-0000-0000-0000-000000000001";
