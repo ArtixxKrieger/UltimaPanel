@@ -9,8 +9,14 @@
     "start": "next start",
     "lint": "eslint"
   },
+  "allowScripts": {
+    "esbuild": true
+  },
+  "overrides": {
+    "esbuild@0.18.20": "0.25.12"
+  },
   "dependencies": {
-    "@neon/auth": "^0.8.2",
+    "@neon/auth": "^0.9.0",
     "@neondatabase/serverless": "^1.2.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -33,7 +39,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "drizzle-kit": "^0.31.11",
-    "eslint": "^10",
+    "eslint": "^9.39.5",
     "eslint-config-next": "16.5.1",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
