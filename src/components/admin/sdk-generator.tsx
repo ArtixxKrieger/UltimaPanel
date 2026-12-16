@@ -11,6 +11,7 @@ import "prismjs/components/prism-cpp";
 import "prismjs/components/prism-java";
 import "prismjs/components/prism-lua";
 import { toast } from "sonner";
+import { CopyButton } from "@/components/copy-button";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input, Select } from "@/components/ui/input";
@@ -82,6 +83,30 @@ export function SdkConsole({
   const heartbeatEndpoint = `${productBase}/heartbeat`;
   const curlAllowed = effectiveSdkType === "kuro" || !product.requireEncryption;
   const luaAllowed = effectiveSdkType === "kuro" || !product.requireEncryption;
+  const javaConfigSnippet = `UltimaLicenseClient client = new UltimaLicenseClient(
+    UltimaLicenseClient.Config.builder()
+        .validateEndpoint(${JSON.stringify(endpoint)})
+        .heartbeatEndpoint(${JSON.stringify(heartbeatEndpoint)})
+        .productSlug(${JSON.stringify(product.slug)})
+        .appVersion(${JSON.stringify(product.currentVersion)})
+        .hmacKeyHex(${JSON.stringify(product.hmacKey)})
+        .encryptionKeyHex(${JSON.stringify(product.encryptionKey)})
+        .responsePublicKeySpki(${JSON.stringify(product.responsePublicKey)})
+        .requireEncryption(${product.requireEncryption})
+        .heartbeatIntervalSeconds(${product.heartbeatIntervalSeconds})
+        .build()
+);`;
+  const cppConfigSnippet = `ultima::LicenseClientConfig config;
+config.validate_endpoint = ${JSON.stringify(endpoint)};
+config.heartbeat_endpoint = ${JSON.stringify(heartbeatEndpoint)};
+config.product_slug = ${JSON.stringify(product.slug)};
+config.app_version = ${JSON.stringify(product.currentVersion)};
+config.hmac_key_hex = ${JSON.stringify(product.hmacKey)};
+config.encryption_key_hex = ${JSON.stringify(product.encryptionKey)};
+config.response_public_key_spki = ${JSON.stringify(product.responsePublicKey)};
+config.require_encryption = ${product.requireEncryption ? "true" : "false"};
+config.heartbeat_interval_seconds = ${product.heartbeatIntervalSeconds};
+ultima::LicenseClient client(config);`;
   const code = (format: CodeFormat) => {
     if (format === "cpp") {
       return effectiveSdkType === "kuro"
@@ -169,6 +194,23 @@ export function SdkConsole({
           luaAllowed={luaAllowed}
         />
       </Card>
+
+      {effectiveSdkType === "json" ? (
+        <Card>
+          <div className="border-b border-line-soft px-4 py-4 sm:px-5">
+            <p className="text-sm font-semibold tracking-tight text-fg">Generic SDK config</p>
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              Use the packaged <code className="mono text-fg">sdk/java</code> (Maven/Gradle) or{" "}
+              <code className="mono text-fg">sdk/cpp</code> (CMake) library and paste these values. The standalone
+              clients in the code panel remain available as a zero-build-system fallback.
+            </p>
+          </div>
+          <div className="grid gap-4 p-4 sm:p-5 lg:grid-cols-2">
+            <ConfigSnippet title="Java / Android · com.ultimapanel:ultima-license-sdk" snippet={javaConfigSnippet} />
+            <ConfigSnippet title="C++ · target ultima::license" snippet={cppConfigSnippet} />
+          </div>
+        </Card>
+      ) : null}
 
       <ApiTester key={product.id} endpoint={endpoint} sdkType={effectiveSdkType} product={product} />
     </div>
@@ -578,6 +620,20 @@ async function parseProtectedResponse(
     combined,
   );
   return JSON.parse(new TextDecoder().decode(plaintext)) as unknown;
+}
+
+function ConfigSnippet({ title, snippet }: { title: string; snippet: string }) {
+  return (
+    <div className="min-w-0 overflow-hidden rounded-lg border border-line-soft bg-ink-2">
+      <div className="flex items-center justify-between gap-2 border-b border-line-soft px-3 py-2">
+        <span className="text-[11px] font-medium text-fg">{title}</span>
+        <CopyButton value={snippet} label="Copy" className="shrink-0" />
+      </div>
+      <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all p-3 text-[10px] leading-relaxed text-fg/85 sm:text-[11px]">
+        {snippet}
+      </pre>
+    </div>
+  );
 }
 
 function ApiTester({

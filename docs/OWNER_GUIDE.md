@@ -256,7 +256,10 @@ content-type: application/json
 ```
 
 In **SDK & API**, select the application and SDK type, then copy or download the generated client.
-Changing the application changes both endpoint paths; the server scopes every check to that
+For dependency-based apps, use the packaged Java/Android Maven library (`sdk/java`) or C++ CMake
+library (`sdk/cpp`) and copy the values from **Generic SDK config**; the
+[`examples/android`](../examples/android) and [`examples/cpp`](../examples/cpp) sample projects show
+the wiring. Changing the application changes both endpoint paths; the server scopes every check to that
 application, so a key generated for another application will fail before activation or device
 binding. Each key stores its own device limit and record of active devices. The key prefix is not fixed: the client must send the exact key entered/generated in the
 panel, not assume a prefix such as `ULTA`. `YOUR-PROJECT-ID` is a public workspace identifier, not

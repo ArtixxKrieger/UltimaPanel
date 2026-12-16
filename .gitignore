@@ -42,3 +42,9 @@ next-env.d.ts
 
 # keep the env template
 !.env.example
+
+# SDK builds
+/sdk/java/target/
+/examples/android/.gradle/
+/examples/android/local.properties
+/examples/**/build/

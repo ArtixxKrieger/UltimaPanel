@@ -98,6 +98,12 @@ when adding routes, actions, tables, settings keys, or shared modules.
   - `analytics/` — `owner-analytics.tsx`, `admin-analytics.tsx`, `reseller-analytics.tsx`, `analytics-widgets.tsx`.
   - `accent-color-form.tsx`, `panel-name-form.tsx`, `sdk-generator.tsx`, `product-dialog.tsx`, etc.
 - `src/components/ui/` — small shared UI primitives.
+- `sdk/` — reusable configurable client libraries: `sdk/java` (`com.ultimapanel:ultima-license-sdk`,
+  Java 8+/Android, Maven) and `sdk/cpp` (C++17 CMake package exporting `ultima::license`). Keep
+  these in sync with the standalone templates in `src/lib/sdk-templates.ts`.
+- `examples/` — sample apps (`examples/android`, `examples/cpp`) consuming the packaged SDKs.
+- `scripts/check-sdks.sh` + `.github/workflows/sdk-check.yml` — compile/test checks for the Java
+  SDK, C++ SDK, and C++ example. Run with `--allow-missing` when a JDK/CMake is not installed.
 - `src/components/pwa-register.tsx`, `pwa-install-button.tsx`, `navigation-progress.tsx`, `accent-theme.tsx`.
 - `public/sw.js` — service worker; caches static assets and `/offline` only. Never cache `/api`, `/auth`, or admin HTML.
 - `public/icons/` — generated PWA icons (192/512/maskable/apple/favicon).
@@ -210,6 +216,7 @@ npx tsc --noEmit
 npm run build
 npx drizzle-kit check
 rust-anything gate rust/verify-application-request-rs
+./scripts/check-sdks.sh
 ```
 
 There is no automated test suite; verify auth/security changes manually and keep the change scoped.

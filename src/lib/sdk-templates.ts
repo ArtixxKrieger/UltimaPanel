@@ -343,15 +343,15 @@ inline ValidationResult requestLicense(
             result.message = "Could not create the request signature.";
             return result;
         }
-        const auto appendHeader = [&headers](const std::string& value) {
+        const auto appendRequestHeader = [&headers](const std::string& value) {
             curl_slist* updated = curl_slist_append(headers, value.c_str());
             if (!updated) return false;
             headers = updated;
             return true;
         };
-        if (!appendHeader("X-Ultima-Timestamp: " + timestamp) ||
-            !appendHeader("X-Ultima-Nonce: " + nonce) ||
-            !appendHeader("X-Ultima-Signature: " + signature)) {
+        if (!appendRequestHeader("X-Ultima-Timestamp: " + timestamp) ||
+            !appendRequestHeader("X-Ultima-Nonce: " + nonce) ||
+            !appendRequestHeader("X-Ultima-Signature: " + signature)) {
             curl_slist_free_all(headers);
             result.code = "client_error";
             result.message = "Could not allocate signature headers.";
@@ -392,7 +392,19 @@ inline ValidationResult requestLicense(
         result.message = curl_easy_strerror(networkResult);
         return result;
     }
-    if (!verifyResponseSignature(path, responseBody, responseHeaders, requestNonce)) {
+    const auto hasHeader = [&responseHeaders](const char* name) {
+        const auto found = responseHeaders.find(name);
+        return found != responseHeaders.end() && !found->second.empty();
+    };
+    const bool signedResponse = hasHeader("x-ultima-response-timestamp") &&
+        hasHeader("x-ultima-response-nonce") && hasHeader("x-ultima-response-signature");
+    if (signedResponse) {
+        if (!verifyResponseSignature(path, responseBody, responseHeaders, requestNonce)) {
+            result.code = "invalid_response_signature";
+            result.message = "The server response signature is invalid.";
+            return result;
+        }
+    } else if (httpStatus >= 200 && httpStatus < 300) {
         result.code = "invalid_response_signature";
         result.message = "The server response signature is invalid.";
         return result;
@@ -1714,7 +1726,16 @@ public final class UltimaLicenseClient {
                     if (connection != null) connection.disconnect();
                 }
 
-                if (!verifyResponseSignature(path, responseBody, responseTimestamp, responseNonce, responseSignature, nonce)) {
+                boolean signedResponse = responseTimestamp != null && !responseTimestamp.isEmpty()
+                    && responseNonce != null && !responseNonce.isEmpty()
+                    && responseSignature != null && !responseSignature.isEmpty();
+                if (signedResponse) {
+                    if (!verifyResponseSignature(path, responseBody, responseTimestamp, responseNonce, responseSignature, nonce)) {
+                        result.code = "invalid_response_signature";
+                        result.message = "The server response signature is invalid.";
+                        return result;
+                    }
+                } else if (httpStatus >= 200 && httpStatus < 300) {
                     result.code = "invalid_response_signature";
                     result.message = "The server response signature is invalid.";
                     return result;

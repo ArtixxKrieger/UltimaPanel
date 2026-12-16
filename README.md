@@ -11,6 +11,7 @@ no customer login or customer dashboard: customer apps validate license keys thr
 - Owner, admin, and reseller management with role-specific credits and per-application license duration/credit options.
 - Role-specific analytics pages for owners, admins, and resellers covering keys, validations, devices, application performance, credit usage, issuer performance, and reseller leaderboards.
 - Application service status, version gates, heartbeat settings, remote config, HMAC request signing, and optional AES-GCM payload encryption. GameGuardian Lua supports HMAC but not AES-GCM.
+- Reusable client libraries for Java/Android (Maven/Gradle) and C++ (CMake), plus Android and C++ sample apps; the in-panel generator can also emit standalone single-file clients.
 - Random or custom key generation, bulk CSV export, reveal-on-demand, and encrypted key recovery.
 - Single-key and owner-only bulk reset, extend (hours or days), edit-duration, delete, revoke, and enable/disable actions. Extensions on expired keys continue from the current time.
 - Owner/admin referral attribution for invited admins and resellers; manual reseller credit rewards.
@@ -50,7 +51,10 @@ content-type: application/json
 HMAC-SHA256 request signatures are mandatory for all API v1 application endpoints; optional
 AES-256-GCM encrypts and authenticates request and response bodies. The SDK generator builds the
 selected application's endpoint and includes validation and heartbeat helpers for C++, Java, signed
-cURL scripts (when AES is disabled), and GameGuardian Lua. The Java
+cURL scripts (when AES is disabled), and GameGuardian Lua. For dependency-based integration, use
+the packaged libraries in [`sdk/java`](./sdk/java) (Maven/Gradle) and [`sdk/cpp`](./sdk/cpp)
+(CMake) with the config values shown under **SDK & API → Generic SDK config**; samples live in
+[`examples/android`](./examples/android) and [`examples/cpp`](./examples/cpp). The Java
 client uses only the JDK (Java 8+ / Android), enforces HTTPS, disables redirects, caps response size,
 includes HMAC-SHA256 and AES-256-GCM support, and retries once on server clock skew. The Lua
 client supports HMAC signing with automatic server-time synchronization when the device clock is off,
@@ -97,6 +101,7 @@ npm run lint
 npx tsc --noEmit
 npm run build
 npx drizzle-kit check
+./scripts/check-sdks.sh --allow-missing
 ```
 
 Database migrations are consolidated into a single idempotent baseline,

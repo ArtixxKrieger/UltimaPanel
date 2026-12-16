@@ -1,0 +1,84 @@
+# Ultima License SDK — Java / Android
+
+Reusable Java 8+ / Android client for the Ultima Panel HTTPS/JSON license API. It handles:
+
+- HMAC-SHA256 request signing, timestamps, nonces, and clock-skew retry
+- Optional AES-256-GCM request/response envelopes
+- ECDSA P-256 signed-response verification
+- HTTPS enforcement, redirect blocking, response size limits, and JSON parsing with no third-party dependencies
+
+## Install
+
+From this directory, publish to your local Maven repository:
+
+```bash
+mvn -q -DskipTests install
+```
+
+Or publish to GitHub Packages (configure a `~/.m2/settings.xml` server with a GitHub token that has `write:packages`):
+
+```bash
+mvn -q -DskipTests deploy
+```
+
+Then add the dependency:
+
+```kotlin
+// Gradle
+repositories {
+    mavenLocal()
+    maven {
+        url = uri("https://maven.pkg.github.com/ArtixxKrieger/UltimaPanel")
+        credentials {
+            username = System.getenv("GITHUB_ACTOR")
+            password = System.getenv("GITHUB_TOKEN")
+        }
+    }
+}
+dependencies {
+    implementation("com.ultimapanel:ultima-license-sdk:1.0.0")
+}
+```
+
+```xml
+<dependency>
+  <groupId>com.ultimapanel</groupId>
+  <artifactId>ultima-license-sdk</artifactId>
+  <version>1.0.0</version>
+</dependency>
+```
+
+## Configure and call
+
+Copy the values from **Ultima Panel → SDK & API → Generic SDK config** into your app configuration
+(BuildConfig, resources, or a generated config file):
+
+```java
+UltimaLicenseClient client = new UltimaLicenseClient(
+    UltimaLicenseClient.Config.builder()
+        .validateEndpoint("https://YOUR-PANEL-DOMAIN/api/v1/projects/PROJECT_ID/applications/APP_SLUG/validate")
+        .heartbeatEndpoint("https://YOUR-PANEL-DOMAIN/api/v1/projects/PROJECT_ID/applications/APP_SLUG/heartbeat")
+        .productSlug("APP_SLUG")
+        .appVersion("1.0.0")
+        .hmacKeyHex("YOUR_64_HEX_HMAC_KEY")
+        .encryptionKeyHex("") // required when requireEncryption is true
+        .responsePublicKeySpki("YOUR_RESPONSE_PUBLIC_KEY")
+        .requireEncryption(false)
+        .heartbeatIntervalSeconds(60)
+        .build()
+);
+
+// Blocking calls: run off the UI thread.
+UltimaLicenseClient.ValidationResult result = client.validateLicense(licenseKey, stableHwid);
+if (result.valid) {
+    // license is valid
+} else {
+    // result.code and result.message describe the rejection
+}
+```
+
+The same class is available as a standalone generated file from the panel's SDK generator if you
+prefer zero build-system setup.
+
+**Security note:** any HMAC/encryption key embedded in a distributed app can be extracted. These
+controls raise the cost of casual tampering; they are not a secret trust boundary.
