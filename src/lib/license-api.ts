@@ -49,12 +49,25 @@ export function docsResponse(endpoint: string, productSlug?: string) {
   );
 }
 
+const workspacePublicIdCache = new Map<string, string>();
+const WORKSPACE_PUBLIC_ID_CACHE_LIMIT = 1024;
+
 export async function findWorkspaceByPublicId(publicId: string) {
   if (!z.string().uuid().safeParse(publicId).success) return null;
-  return dbRead.query.workspaces.findFirst({
+  const cached = workspacePublicIdCache.get(publicId);
+  if (cached) return { id: cached };
+  const workspace = await dbRead.query.workspaces.findFirst({
     where: eq(workspaces.publicId, publicId),
     columns: { id: true },
   });
+  if (workspace) {
+    workspacePublicIdCache.set(publicId, workspace.id);
+    if (workspacePublicIdCache.size > WORKSPACE_PUBLIC_ID_CACHE_LIMIT) {
+      const oldest = workspacePublicIdCache.keys().next().value;
+      if (oldest !== undefined) workspacePublicIdCache.delete(oldest);
+    }
+  }
+  return workspace;
 }
 
 export async function enforcePublicApiRateLimit(

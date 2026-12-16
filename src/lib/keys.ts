@@ -54,7 +54,18 @@ export function decryptSecret(payload: string): string {
   if (!ivPart || !tagPart || !dataPart) {
     throw new UserError("Stored key data could not be decrypted.");
   }
-  const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), Buffer.from(ivPart, "base64url"));
-  decipher.setAuthTag(Buffer.from(tagPart, "base64url"));
-  return Buffer.concat([decipher.update(Buffer.from(dataPart, "base64url")), decipher.final()]).toString("utf8");
+  try {
+    const iv = Buffer.from(ivPart, "base64url");
+    const tag = Buffer.from(tagPart, "base64url");
+    const data = Buffer.from(dataPart, "base64url");
+    if (iv.length !== 12 || tag.length !== 16) {
+      throw new UserError("Stored key data could not be decrypted.");
+    }
+    const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
+  } catch (error) {
+    if (error instanceof UserError) throw error;
+    throw new UserError("Stored key data could not be decrypted.");
+  }
 }

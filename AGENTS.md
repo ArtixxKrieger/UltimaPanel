@@ -178,7 +178,7 @@ Keep this list and `src/lib/two-factor-policy.ts` in sync when adding destructiv
 
 - `src/security/application-auth.ts` holds the pure request-authentication core (`verifyApplicationRequest`): HMAC verification, canonical field signing, AES-256-GCM decryption, and JSON parsing. Keep it free of UI/React imports so rust-anything keeps the unit portable.
 - `verifyApplicationRequest` is ported to Rust in `rust/verify-application-request-rs` (napi-rs, `sha2`/`hmac`/`aes-gcm`) and enabled in place. Recorded differential cases live in `rust/verify-application-request-rs/cases.jsonl`; `rust/PORT_MAP.md` tracks the port.
-- Build the native module before `next build`/`next start`: `rust-anything build rust/verify-application-request-rs` (`.node` is gitignored). If the module is missing, the enabled block falls back to the TypeScript implementation; `RUST_ANYTHING_MODE=new` makes load failures fatal, and `RUST_ANYTHING_MODE=old` or `RUST_ANYTHING_UNIT_VERIFY_APPLICATION_REQUEST=original` runs the original TypeScript.
+- Rebuild the native module after changing Rust code: `npm run build:rust` (or `rust-anything build rust/verify-application-request-rs`). The built linux-x64 `.node` is tracked so deployments use Rust without a Rust toolchain; `next.config.ts` traces it into the public API functions. If the module cannot be loaded, the enabled block falls back to the TypeScript implementation; `RUST_ANYTHING_MODE=new` makes load failures fatal, and `RUST_ANYTHING_MODE=old` or `RUST_ANYTHING_UNIT_VERIFY_APPLICATION_REQUEST=original` runs the original TypeScript.
 
 ## Checks
 

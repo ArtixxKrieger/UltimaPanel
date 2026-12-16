@@ -10,8 +10,16 @@ const securityHeaders = [
   { key: "X-DNS-Prefetch-Control", value: "off" },
 ];
 
+const rustAuthFiles = [
+  "./rust/verify-application-request-rs/index.cjs",
+  "./rust/verify-application-request-rs/verify_application_request_rs.node",
+];
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  outputFileTracingIncludes: {
+    "/api/v1/**": rustAuthFiles,
+  },
   turbopack: {
     rules: {
       "*.css": {

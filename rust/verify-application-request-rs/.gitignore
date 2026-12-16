@@ -1,5 +1,6 @@
 target/
 *.node
+!verify_application_request_rs.node
 pkg/
 .rust-anything/
 *.so

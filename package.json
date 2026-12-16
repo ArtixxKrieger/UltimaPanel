@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:rust": "rust-anything build rust/verify-application-request-rs",
     "start": "next start",
     "lint": "eslint"
   },
