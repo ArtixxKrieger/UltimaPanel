@@ -1,4 +1,5 @@
-import { BarChart3, Boxes } from "lucide-react";
+import { Boxes, ChartLine } from "lucide-react";
+import { DailyLineChart } from "@/components/admin/analytics/daily-activity-chart";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
@@ -14,51 +15,23 @@ export function DailyActivity({
   keyCounts: Map<string, number>;
   activationCounts: Map<string, number>;
 }) {
-  const max = Math.max(
-    1,
-    ...days.map((day) => Math.max(keyCounts.get(day.key) ?? 0, activationCounts.get(day.key) ?? 0)),
-  );
+  const points = days.map((day) => ({
+    key: day.key,
+    label: day.label,
+    keys: keyCounts.get(day.key) ?? 0,
+    activations: activationCounts.get(day.key) ?? 0,
+  }));
   return (
     <Card>
       <CardHeader>
         <div>
           <CardTitle>7-day activity</CardTitle>
-          <CardDescription>Keys created and first-time device activations per day.</CardDescription>
+          <CardDescription>Keys created and first-time device activations per day. Hover, tap, or use arrow keys to inspect.</CardDescription>
         </div>
-        <BarChart3 className="size-4 text-accent" />
+        <ChartLine className="size-4 text-accent" />
       </CardHeader>
       <CardContent>
-        <div className="flex items-end justify-between gap-2 sm:gap-4">
-          {days.map((day) => {
-            const keys = keyCounts.get(day.key) ?? 0;
-            const activations = activationCounts.get(day.key) ?? 0;
-            return (
-              <div key={day.key} className="flex min-w-0 flex-1 flex-col items-center gap-2">
-                <div className="flex h-28 w-full items-end justify-center gap-1">
-                  <div
-                    title={`${keys} key${keys === 1 ? "" : "s"}`}
-                    className="w-1/2 max-w-7 rounded-t bg-accent/80"
-                    style={{ height: `${Math.max(2, (keys / max) * 100)}%` }}
-                  />
-                  <div
-                    title={`${activations} activation${activations === 1 ? "" : "s"}`}
-                    className="w-1/2 max-w-7 rounded-t bg-info/60"
-                    style={{ height: `${Math.max(2, (activations / max) * 100)}%` }}
-                  />
-                </div>
-                <span className="text-[10px] text-muted">{day.label}</span>
-              </div>
-            );
-          })}
-        </div>
-        <div className="mt-4 flex flex-wrap gap-4 text-[11px] text-muted">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="size-2 rounded-full bg-accent/80" /> New keys
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="size-2 rounded-full bg-info/60" /> Device activations
-          </span>
-        </div>
+        <DailyLineChart points={points} />
       </CardContent>
     </Card>
   );
