@@ -7,6 +7,11 @@ import { requireAdmin, requireOwner, requireTwoFactorEnabled } from "@/lib/admin
 import { errorMessage, type ActionResult } from "@/lib/action-shared";
 import { logAudit } from "@/lib/audit";
 import { databaseErrorText, db, dbRead } from "@/lib/db";
+import {
+  deriveApplicationCredentials,
+  deriveApplicationResponsePublicKey,
+} from "@/lib/application-security";
+import { deriveLegacyKuroSecret } from "@/lib/kuro-legacy";
 import { licenses, products } from "@/lib/db/schema";
 import { slugify } from "@/lib/utils";
 import { minimumDailyRate, normalizeLicenseOptions } from "@/lib/license-options";
@@ -264,6 +269,108 @@ export async function deleteProductAction(id: string): Promise<ActionResult> {
     revalidatePath("/admin/sdk");
     revalidatePath("/admin");
     return { ok: true, message: "Application removed." };
+  } catch (error) {
+    return { ok: false, message: errorMessage(error) };
+  }
+}
+
+export async function getProductCredentialsAction(productId: string): Promise<{
+  ok: boolean;
+  message?: string;
+  credentials?: {
+    hmacKey: string;
+    encryptionKey: string;
+    legacySecret: string;
+    responsePublicKey: string;
+    secretVersion: number;
+  };
+}> {
+  try {
+    const admin = await requireAdmin();
+    if (!isSafeUuid(productId)) return { ok: false, message: "Application not found." };
+    const product = await dbRead.query.products.findFirst({
+      where: and(eq(products.id, productId), eq(products.workspaceId, admin.workspaceId)),
+      columns: { id: true, name: true, slug: true, secretVersion: true, allowLegacyConnect: true },
+    });
+    if (!product) return { ok: false, message: "Application not found." };
+
+    let credentials: { hmacKey: string; encryptionKey: string };
+    let responsePublicKey: string;
+    let legacySecret = "";
+    try {
+      credentials = deriveApplicationCredentials(admin.workspaceId, product.id, product.secretVersion);
+      responsePublicKey = deriveApplicationResponsePublicKey(
+        admin.workspaceId,
+        product.id,
+        product.secretVersion,
+      );
+      if (product.allowLegacyConnect) {
+        legacySecret = deriveLegacyKuroSecret(admin.workspaceId, product.id, product.secretVersion);
+      }
+    } catch (error) {
+      return { ok: false, message: errorMessage(error) };
+    }
+
+    await logAudit({
+      workspaceId: admin.workspaceId,
+      actorType: "admin",
+      actorId: admin.id,
+      actorLabel: admin.email,
+      action: "application.secrets_viewed",
+      targetType: "application",
+      targetId: product.id,
+      metadata: { name: product.name, slug: product.slug, secretVersion: product.secretVersion },
+    });
+
+    return {
+      ok: true,
+      credentials: {
+        ...credentials,
+        legacySecret,
+        responsePublicKey,
+        secretVersion: product.secretVersion,
+      },
+    };
+  } catch (error) {
+    return { ok: false, message: errorMessage(error) };
+  }
+}
+
+export async function rotateProductSecretsAction(id: string): Promise<ActionResult> {
+  try {
+    const owner = await requireOwner();
+    await requireTwoFactorEnabled(owner.id);
+    if (!isSafeUuid(id)) return { ok: false, message: "Invalid application." };
+
+    const [updated] = await db
+      .update(products)
+      .set({
+        secretVersion: sql`${products.secretVersion} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(products.id, id), eq(products.workspaceId, owner.workspaceId)))
+      .returning({ id: products.id, name: products.name, secretVersion: products.secretVersion });
+    if (!updated) return { ok: false, message: "Application not found." };
+
+    await logAudit({
+      workspaceId: owner.workspaceId,
+      actorType: "admin",
+      actorId: owner.id,
+      actorLabel: owner.email,
+      action: "application.secrets_rotated",
+      targetType: "application",
+      targetId: updated.id,
+      metadata: { name: updated.name, secretVersion: updated.secretVersion },
+    });
+
+    revalidateTag(publicProductConfigTag(owner.workspaceId), { expire: 0 });
+    revalidatePath("/admin/products");
+    revalidatePath("/admin/licenses");
+    revalidatePath("/admin/sdk");
+    return {
+      ok: true,
+      message: `Secrets rotated for ${updated.name}. Regenerate its SDK clients with the new keys.`,
+    };
   } catch (error) {
     return { ok: false, message: errorMessage(error) };
   }

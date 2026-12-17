@@ -1579,6 +1579,13 @@
           "notNull": true,
           "default": false
         },
+        "secret_version": {
+          "name": "secret_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "remote_config": {
           "name": "remote_config",
           "type": "jsonb",

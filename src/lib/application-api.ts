@@ -47,7 +47,11 @@ export async function applicationDocsResponse(
 ) {
   let responsePublicKeySpki: string | null = null;
   try {
-    responsePublicKeySpki = deriveApplicationResponsePublicKey(product.workspaceId, product.id);
+    responsePublicKeySpki = deriveApplicationResponsePublicKey(
+      product.workspaceId,
+      product.id,
+      product.secretVersion,
+    );
   } catch {
     responsePublicKeySpki = null;
   }

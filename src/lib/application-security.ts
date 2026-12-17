@@ -18,6 +18,15 @@ const responseKeyCache = new Map<string, { privateKey: KeyObject; publicKeySpki:
 const CREDENTIAL_CACHE_LIMIT = 256;
 let cachedMasterSecret: string | null = null;
 
+function normalizeSecretVersion(secretVersion: number | undefined): number {
+  if (!Number.isFinite(secretVersion)) return 0;
+  return Math.max(0, Math.trunc(secretVersion ?? 0));
+}
+
+function secretVersionSuffix(secretVersion: number): string {
+  return secretVersion > 0 ? `:v${secretVersion}` : "";
+}
+
 function getMasterSecret(): string {
   const masterSecret = process.env.APPLICATION_API_SECRET || process.env.KEY_ENCRYPTION_SECRET;
   if (!masterSecret) {
@@ -31,14 +40,16 @@ function getMasterSecret(): string {
   return masterSecret;
 }
 
-export function deriveApplicationCredentials(workspaceId: string, productId: string) {
+export function deriveApplicationCredentials(workspaceId: string, productId: string, secretVersion = 0) {
   const masterSecret = getMasterSecret();
-  const cacheKey = `${workspaceId}:${productId}`;
+  const version = normalizeSecretVersion(secretVersion);
+  const cacheKey = `${workspaceId}:${productId}:${version}`;
   const cached = credentialCache.get(cacheKey);
   if (cached) return cached;
+  const suffix = secretVersionSuffix(version);
   const derive = (purpose: string) =>
     createHmac("sha256", masterSecret)
-      .update(`ultima-panel:application-api:${purpose}:v1:${workspaceId}:${productId}`)
+      .update(`ultima-panel:application-api:${purpose}:v1:${workspaceId}:${productId}${suffix}`)
       .digest("hex");
   const credentials = { hmacKey: derive("hmac"), encryptionKey: derive("aes-256-gcm") };
   credentialCache.set(cacheKey, credentials);
@@ -49,17 +60,19 @@ export function deriveApplicationCredentials(workspaceId: string, productId: str
   return credentials;
 }
 
-function deriveApplicationResponseKey(workspaceId: string, productId: string) {
+function deriveApplicationResponseKey(workspaceId: string, productId: string, secretVersion = 0) {
   const masterSecret = getMasterSecret();
-  const cacheKey = `${workspaceId}:${productId}`;
+  const version = normalizeSecretVersion(secretVersion);
+  const cacheKey = `${workspaceId}:${productId}:${version}`;
   const cached = responseKeyCache.get(cacheKey);
   if (cached) return cached;
+  const suffix = secretVersionSuffix(version);
 
   let privateScalar: Buffer | null = null;
   const ecdh = createECDH("prime256v1");
   for (let counter = 0; counter < 32; counter += 1) {
     const candidate = createHmac("sha256", masterSecret)
-      .update(`ultima-panel:application-response:p256:v1:${workspaceId}:${productId}:${counter}`)
+      .update(`ultima-panel:application-response:p256:v1:${workspaceId}:${productId}${suffix}:${counter}`)
       .digest();
     try {
       ecdh.setPrivateKey(candidate);
@@ -99,8 +112,12 @@ function deriveApplicationResponseKey(workspaceId: string, productId: string) {
   return entry;
 }
 
-export function deriveApplicationResponsePublicKey(workspaceId: string, productId: string): string {
-  return deriveApplicationResponseKey(workspaceId, productId).publicKeySpki;
+export function deriveApplicationResponsePublicKey(
+  workspaceId: string,
+  productId: string,
+  secretVersion = 0,
+): string {
+  return deriveApplicationResponseKey(workspaceId, productId, secretVersion).publicKeySpki;
 }
 
 function sha256Hex(value: string): string {
@@ -123,7 +140,11 @@ function responseSignatureHeaders(
     nonce,
     sha256Hex(body),
   ].join("\n");
-  const { privateKey } = deriveApplicationResponseKey(product.workspaceId, product.id);
+  const { privateKey } = deriveApplicationResponseKey(
+    product.workspaceId,
+    product.id,
+    product.secretVersion,
+  );
   const signature = cryptoSign("sha256", Buffer.from(canonical, "utf8"), {
     key: privateKey,
     dsaEncoding: "der",
@@ -171,7 +192,7 @@ export async function decodeApplicationRequest(
 ): Promise<ApplicationSecurityResult> {
   let credentials: ReturnType<typeof deriveApplicationCredentials>;
   try {
-    credentials = deriveApplicationCredentials(product.workspaceId, product.id);
+    credentials = deriveApplicationCredentials(product.workspaceId, product.id, product.secretVersion);
   } catch (error) {
     return {
       ok: false,
@@ -234,7 +255,7 @@ export function applicationResponse(
   const bodyObject = product.requireEncryption
     ? encryptApplicationPayload(
         payload,
-        deriveApplicationCredentials(product.workspaceId, product.id).encryptionKey,
+        deriveApplicationCredentials(product.workspaceId, product.id, product.secretVersion).encryptionKey,
         pathname,
         "response",
       )

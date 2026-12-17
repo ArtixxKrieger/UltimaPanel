@@ -182,6 +182,15 @@ Auth; that identity can no longer access the panel unless invited again.
    field blank. Custom keys must contain 12–72 uppercase letters, digits, or hyphens and be unique.
 6. Copy or download the result immediately. Plaintext is only returned at generation time.
 
+Each application card shows its service state, capability badges (HMAC signature, AES-256-GCM,
+legacy `/connect`), version/minimum, active and total key counts, heartbeat interval, and truncated
+HMAC/AES/legacy credential previews. Copying a credential fetches the full value on demand and is
+written to the audit log as `application.secrets_viewed`. Owners with 2FA enabled can use
+**Rotate Secrets** to generate a new HMAC, AES-256-GCM, response-signing, and legacy Kuro secret set
+for one application; all existing SDK clients for that application must be regenerated with the new
+keys. Rotating `APPLICATION_API_SECRET` remains the global emergency rotation and affects every
+application.
+
 Each license has controls to reveal its key, enable/disable/revoke it, reset its device bindings,
 extend it, change its duration (including lifetime), or delete it. Revealing a key is audited.
 Resellers can use these controls only on keys they issued. Extending or changing the duration of paid keys is owner-only so admins and resellers cannot bypass time-based pricing.

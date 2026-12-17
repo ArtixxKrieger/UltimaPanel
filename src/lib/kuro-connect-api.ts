@@ -185,7 +185,7 @@ export async function kuroConnectPost(request: Request, projectId: string, scope
 
   let compatibilitySecret: string;
   try {
-    compatibilitySecret = deriveLegacyKuroSecret(workspace.id, product.id);
+    compatibilitySecret = deriveLegacyKuroSecret(workspace.id, product.id, product.secretVersion);
   } catch {
     return connectResponse(
       false,

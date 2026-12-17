@@ -18,6 +18,7 @@ export type ApplicationProductConfig = Pick<
   | "requireHmac"
   | "requireEncryption"
   | "allowLegacyConnect"
+  | "secretVersion"
   | "remoteConfig"
   | "apiQuotaPerMinute"
 >;
@@ -50,6 +51,7 @@ export async function getPublicProductConfig(
           requireHmac: true,
           requireEncryption: true,
           allowLegacyConnect: true,
+          secretVersion: true,
           remoteConfig: true,
           apiQuotaPerMinute: true,
         },

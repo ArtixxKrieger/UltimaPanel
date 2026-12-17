@@ -34,6 +34,7 @@ when adding routes, actions, tables, settings keys, or shared modules.
 | Applications, pricing, API security settings | `src/actions/product-actions.ts`, `src/components/admin/product-dialog.tsx` |
 | Team, admins, resellers, credits | `src/actions/team-actions.ts`, `src/app/admin/team/page.tsx`, `src/app/admin/resellers/page.tsx` |
 | Panel name, accent color, blacklist | `src/actions/settings-actions.ts`, `src/lib/workspace-settings.ts`, `src/lib/accent.ts` |
+| Application credential previews, copy, and per-app rotation | `src/app/admin/products/page.tsx`, `src/components/admin/product-secrets.tsx`, `src/actions/product-actions.ts` |
 | Analytics | `src/lib/analytics.ts`, `src/app/admin/analytics/page.tsx`, `src/components/admin/analytics/` |
 | SDK generator | `src/lib/sdk-templates.ts`, `src/components/admin/sdk-generator.tsx` |
 | PWA / install / offline | `src/app/manifest.ts`, `public/sw.js`, `src/app/offline/page.tsx`, `src/components/pwa-*.tsx` |
@@ -96,7 +97,7 @@ when adding routes, actions, tables, settings keys, or shared modules.
   - `feature-catalog.ts` — landing-page feature copy.
 - `src/components/admin/` — client/server admin UI. Server pages fetch data and pass props down.
   - `analytics/` — `owner-analytics.tsx`, `admin-analytics.tsx`, `reseller-analytics.tsx`, `analytics-widgets.tsx`.
-  - `accent-color-form.tsx`, `panel-name-form.tsx`, `sdk-generator.tsx`, `product-dialog.tsx`, etc.
+  - `accent-color-form.tsx`, `panel-name-form.tsx`, `sdk-generator.tsx`, `product-dialog.tsx`, `product-secrets.tsx`, etc.
 - `src/components/ui/` — small shared UI primitives.
 - `sdk/` — reusable configurable client libraries: `sdk/java` (`com.ultimapanel:ultima-license-sdk`,
   Java 8+/Android, Maven) and `sdk/cpp` (C++17 CMake package exporting `ultima::license`). Keep
@@ -143,6 +144,8 @@ when adding routes, actions, tables, settings keys, or shared modules.
 - All tenant data carries `workspace_id` and is always queried with the authenticated workspace.
 - `licenses` stores `key_hash`, encrypted recoverable `key_cipher`, `device_limit` (1–10,000), duration,
   pricing snapshot (`sale_price_credits`), owner/reseller attribution, and validation counters.
+- `products` stores application protocol settings, `license_options`, and `secret_version`; rotating
+  application secrets increments `secret_version` and changes that application's derived HMAC/AES/ECDSA/legacy keys.
 - `activations` stores one row per `(license_id, hwid)` with `is_active` and `deactivated_at`; resets
   deactivate rows instead of deleting history.
 - Credit movements are append-only in `admin_transactions` and `reseller_transactions`; balances live on
@@ -171,7 +174,7 @@ when adding routes, actions, tables, settings keys, or shared modules.
 - bulk delete of all keys and bulk device reset;
 - bulk extension beyond 72 hours (`TWO_FACTOR_EXTENSION_LIMIT_MINUTES`);
 - generating a batch of `TWO_FACTOR_LARGE_BATCH_THRESHOLD` (100) or more keys;
-- deleting an application; removing an admin/reseller.
+- deleting an application; rotating an application's API secrets; removing an admin/reseller.
 
 Keep this list and `src/lib/two-factor-policy.ts` in sync when adding destructive admin operations.
 
@@ -181,7 +184,7 @@ Keep this list and `src/lib/two-factor-policy.ts` in sync when adding destructiv
 - Every application has `api_quota_per_minute` (default 1200, check 60–100000). Enforce it via `fastRateLimit` before license validation on API v1 and legacy `/connect`; expose it in product settings.
 - License duration tiers live in `products.license_options` and are validated with `normalizeLicenseOptions` (`src/lib/license-options.ts`); update `licenseOptions` in product actions and keep the product config cache invalidation tag. Lifetime (0 days) is generated only for owners and is never stored as a product option.
 - Public/auth hot paths must use `fastRateLimit` (never Postgres). Only low-volume 2FA `rateLimit` may use the Postgres fallback. Rejected-validation audit rows are deduplicated/capped; do not remove that guard.
-- Application API responses are signed with a per-application ECDSA P-256 key derived from the server master secret (`deriveApplicationResponsePublicKey`); headers are `x-ultima-response-timestamp`, `x-ultima-response-nonce`, and `x-ultima-response-signature` over path + timestamp + request nonce + raw-body SHA-256. C++/Java SDKs verify responses; legacy `/connect` does not. Never expose the derived private key.
+- Application API responses are signed with a per-application ECDSA P-256 key derived from the server master secret (`deriveApplicationResponsePublicKey`); headers are `x-ultima-response-timestamp`, `x-ultima-response-nonce`, and `x-ultima-response-signature` over path + timestamp + request nonce + raw-body SHA-256. C++/Java SDKs verify responses; legacy `/connect` does not. Never expose the derived private key. Per-application credentials include `products.secret_version`; rotating secrets increments that column and requires regenerating that application's SDK clients. Pass `secretVersion` to every derivation call (`deriveApplicationCredentials`, `deriveApplicationResponsePublicKey`, `deriveLegacyKuroSecret`).
 - Public API handlers must call `publicApiShouldShed(workspaceId)` before product/license DB work and return `apiLoadSheddingResponse()` (503, `retry-after`). Owner switch is `app_settings.public_api_mode` (`normal`/`shed`) with tag invalidation; env override is `PUBLIC_API_MODE=shed`; each workspace has a burst budget (`PUBLIC_API_WORKSPACE_BREAKER_PER_10S`, default max(50, ceiling/4)) and `PUBLIC_API_BREAKER_PER_10S` is the higher per-instance ceiling.
 - Client IP rate-limit and attribution keys come from `ipFromHeaders` in `src/lib/ip.ts`: on Vercel it trusts `x-vercel-forwarded-for`; elsewhere `TRUST_PROXY_IP_HEADERS=true` is required to trust `x-forwarded-for`/`x-real-ip`.
 - Product config cache (`getPublicProductConfig`) is keyed per workspace; call `revalidateTag(publicProductConfigTag(workspaceId), { expire: 0 })` after product create/update/toggle/delete. Keep workspace public-id positive/negative cache bounded.

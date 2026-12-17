@@ -50,6 +50,7 @@ export default async function SdkPage() {
         requireHmac: true,
         requireEncryption: true,
         allowLegacyConnect: true,
+        secretVersion: true,
         active: true,
       },
       orderBy: [asc(products.name)],
@@ -63,17 +64,17 @@ export default async function SdkPage() {
   const legacyConfigured = Boolean(process.env.APPLICATION_API_SECRET || process.env.KEY_ENCRYPTION_SECRET);
   const sdkProducts = productsForSdk.map((product) => {
     const credentials = legacyConfigured
-      ? deriveApplicationCredentials(workspaceId, product.id)
+      ? deriveApplicationCredentials(workspaceId, product.id, product.secretVersion)
       : { hmacKey: "", encryptionKey: "" };
     return {
       ...product,
       requireHmac: true,
       responsePublicKey: legacyConfigured
-        ? deriveApplicationResponsePublicKey(workspaceId, product.id)
+        ? deriveApplicationResponsePublicKey(workspaceId, product.id, product.secretVersion)
         : "",
       legacySecret:
         legacyConfigured && product.allowLegacyConnect
-          ? deriveLegacyKuroSecret(workspaceId, product.id)
+          ? deriveLegacyKuroSecret(workspaceId, product.id, product.secretVersion)
           : "",
       ...credentials,
     };

@@ -86,7 +86,7 @@ Watch these during a launch or attack:
 4. Check Neon compute/connections; if one application is being targeted, lower its
    **API quota** in Applications and/or set it to maintenance/offline.
 5. Disable **Allow legacy MD5 /connect** for any application that does not need old clients.
-6. If an `APPLICATION_API_SECRET` or app SDK key may have leaked, rotate the secret (this breaks
+6. If a single application's SDK key may have leaked, use **Rotate Secrets** on that application card (owner-only, requires 2FA) and regenerate its clients. If `APPLICATION_API_SECRET` may have leaked, rotate the master secret (this breaks
    existing generated clients — regenerate/distribute SDKs) and re-enable traffic gradually.
 7. Restore mode to **Normal** in small steps; watch 429/503 and Neon metrics.
 8. After the incident: review audit/Vercel logs, prune old logs, confirm backup/usage, and record

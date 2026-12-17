@@ -1,12 +1,13 @@
 "use client";
 
-import { AppWindow, Check, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { AppWindow, Check, Loader2, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useActionState, useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { ActionResult } from "@/lib/action-shared";
 import {
   deleteProductAction,
+  rotateProductSecretsAction,
   toggleProductAction,
   upsertProductAction,
 } from "@/actions/product-actions";
@@ -49,9 +50,11 @@ function initialLicenseOptions(product: ProductRecord | undefined, allowFreeOpti
 export function ProductDialog({
   product,
   allowFreeOptions = true,
+  trigger = "icon",
 }: {
   product?: ProductRecord;
   allowFreeOptions?: boolean;
+  trigger?: "icon" | "button";
 }) {
   const [open, setOpen] = useState(false);
   const [session, setSession] = useState(0);
@@ -61,17 +64,31 @@ export function ProductDialog({
   return (
     <>
       {editing ? (
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={() => {
-            setSession((value) => value + 1);
-            setOpen(true);
-          }}
-          aria-label={`Edit ${product?.name}`}
-        >
-          <Pencil className="size-4" />
-        </Button>
+        trigger === "button" ? (
+          <Button
+            size="sm"
+            onClick={() => {
+              setSession((value) => value + 1);
+              setOpen(true);
+            }}
+            aria-label={`Edit ${product?.name}`}
+          >
+            <Pencil className="size-3.5" />
+            Settings &amp; Remote Config
+          </Button>
+        ) : (
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => {
+              setSession((value) => value + 1);
+              setOpen(true);
+            }}
+            aria-label={`Edit ${product?.name}`}
+          >
+            <Pencil className="size-4" />
+          </Button>
+        )
       ) : (
         <Button
           onClick={() => {
@@ -322,7 +339,15 @@ function ProductDialogSession({
   );
 }
 
-export function ProductDeleteButton({ id, name }: { id: string; name: string }) {
+export function ProductDeleteButton({
+  id,
+  name,
+  withLabel = false,
+}: {
+  id: string;
+  name: string;
+  withLabel?: boolean;
+}) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -342,17 +367,30 @@ export function ProductDeleteButton({ id, name }: { id: string; name: string }) 
 
   return (
     <>
-      <Button
-        variant="ghost"
-        size="icon"
-        onClick={() => setConfirmOpen(true)}
-        disabled={pending}
-        aria-label={`Remove ${name}`}
-        title="Remove application"
-        className="text-muted hover:bg-danger/10 hover:text-danger"
-      >
-        {pending ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
-      </Button>
+      {withLabel ? (
+        <Button
+          variant="danger"
+          size="sm"
+          onClick={() => setConfirmOpen(true)}
+          disabled={pending}
+          aria-label={`Remove ${name}`}
+        >
+          {pending ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+          Delete
+        </Button>
+      ) : (
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => setConfirmOpen(true)}
+          disabled={pending}
+          aria-label={`Remove ${name}`}
+          title="Remove application"
+          className="text-muted hover:bg-danger/10 hover:text-danger"
+        >
+          {pending ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+        </Button>
+      )}
       <ConfirmDialog
         open={confirmOpen}
         onClose={() => setConfirmOpen(false)}
@@ -361,6 +399,45 @@ export function ProductDeleteButton({ id, name }: { id: string; name: string }) 
         description={`Remove ${name}? Applications with linked keys cannot be removed. Delete those keys first; this action never deletes keys automatically.`}
         confirmLabel="Remove application"
         pendingLabel="Removing…"
+        pending={pending}
+        danger
+      />
+    </>
+  );
+}
+
+export function ProductRotateSecretsButton({ id, name }: { id: string; name: string }) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  function rotate() {
+    startTransition(async () => {
+      const result = await rotateProductSecretsAction(id);
+      if (result.ok) {
+        setConfirmOpen(false);
+        toast.success(result.message);
+        router.refresh();
+      } else {
+        toast.error(result.message ?? "Could not rotate application secrets.");
+      }
+    });
+  }
+
+  return (
+    <>
+      <Button variant="secondary" size="sm" onClick={() => setConfirmOpen(true)} disabled={pending}>
+        {pending ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />}
+        Rotate Secrets
+      </Button>
+      <ConfirmDialog
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        onConfirm={rotate}
+        title="Rotate application secrets?"
+        description={`Rotate the HMAC, AES-256-GCM, response-signing, and legacy Kuro secrets for ${name}? Existing generated SDK clients for this application will stop validating until they are regenerated with the new keys.`}
+        confirmLabel="Rotate secrets"
+        pendingLabel="Rotating…"
         pending={pending}
         danger
       />

@@ -54,6 +54,7 @@ export const products = pgTable("products", {
   requireHmac: boolean("require_hmac").notNull().default(true),
   requireEncryption: boolean("require_encryption").notNull().default(false),
   allowLegacyConnect: boolean("allow_legacy_connect").notNull().default(false),
+  secretVersion: integer("secret_version").notNull().default(0),
   remoteConfig: jsonb("remote_config").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
   defaultDurationDays: integer("default_duration_days").notNull().default(30),
   licenseOptions: jsonb("license_options").$type<LicenseOption[]>().notNull().default(sql`'[]'::jsonb`),

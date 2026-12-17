@@ -10,7 +10,7 @@ no customer login or customer dashboard: customer apps validate license keys thr
 - Separate owner workspaces with isolated applications, licenses, settings, audit history, and application-specific API URLs.
 - Owner, admin, and reseller management with role-specific credits and per-application license duration/credit options.
 - Role-specific analytics pages for owners, admins, and resellers covering keys, validations, devices, application performance, credit usage, issuer performance, and reseller leaderboards.
-- Application service status, version gates, heartbeat settings, remote config, HMAC request signing, and optional AES-GCM payload encryption.
+- Application service status, version gates, heartbeat settings, remote config, HMAC request signing, optional AES-GCM payload encryption, credential previews with audited on-demand copy, and owner-only per-application secret rotation.
 - Reusable client libraries for Java/Android (Maven/Gradle) and C++ (CMake), plus Android and C++ sample apps; the in-panel generator can also emit standalone single-file clients.
 - Random or custom key generation, bulk CSV export, reveal-on-demand, and encrypted key recovery.
 - Single-key and owner-only bulk reset, extend (hours or days), edit-duration, delete, revoke, and enable/disable actions. Extensions on expired keys continue from the current time.
