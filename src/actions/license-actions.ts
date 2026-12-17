@@ -1,6 +1,6 @@
 "use server";
 
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import {
@@ -284,14 +284,23 @@ export async function licenseCommand(input: {
             .where(and(eq(licenses.id, license.id), eq(licenses.workspaceId, workspaceId)));
           message = "License disabled.";
           break;
-        case "enable":
+        case "enable": {
           if (license.status === "revoked") return { ok: false, message: "Revoked licenses cannot be enabled." };
-          await db
+          const [enabled] = await db
             .update(licenses)
             .set({ status: "active", updatedAt: now })
-            .where(and(eq(licenses.id, license.id), eq(licenses.workspaceId, workspaceId)));
+            .where(
+              and(
+                eq(licenses.id, license.id),
+                eq(licenses.workspaceId, workspaceId),
+                ne(licenses.status, "revoked"),
+              ),
+            )
+            .returning({ id: licenses.id });
+          if (!enabled) return { ok: false, message: "Revoked licenses cannot be enabled." };
           message = "License enabled.";
           break;
+        }
         case "revoke":
           await db
             .update(licenses)

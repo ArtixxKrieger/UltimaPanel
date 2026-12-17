@@ -137,6 +137,9 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
         .returning({ id: products.id });
       if (!updated) return { ok: false, message: "Application not found." };
     } else {
+      if (admin.role !== "owner" && licenseOptions.some((option) => option.priceCredits <= 0)) {
+        return { ok: false, message: "Only the owner can create free license options." };
+      }
       const existing = await dbRead.query.products.findFirst({
         where: and(eq(products.workspaceId, admin.workspaceId), eq(products.slug, slug)),
         columns: { id: true },

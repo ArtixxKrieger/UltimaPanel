@@ -318,6 +318,8 @@ export async function validateLicense(args: ValidateArgs): Promise<ValidationRes
   `);
   const claim = claimResult.rows[0];
   if (!claim || claim.outcome === "missing") return await reject("invalid_key", args);
+  if (claim.outcome === "revoked") return await reject("revoked", args, license.id);
+  if (claim.outcome === "disabled") return await reject("disabled", args, license.id);
   if (claim.outcome === "limit_reached") {
     return await reject("device_limit_reached", args, license.id);
   }

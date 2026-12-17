@@ -101,9 +101,11 @@ Set these values in `.env.local`:
 | `APPLICATION_API_SECRET` | Optional separate secret used to derive application HMAC/AES-GCM and legacy Kuro credentials. Falls back to `KEY_ENCRYPTION_SECRET`. |
 | `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Optional Upstash Redis REST credentials for distributed rate limits and nonce replay protection. |
 | `PUBLIC_API_MODE` | Optional emergency override (`shed`) that pauses public API traffic while keeping the panel online. Normally controlled from Settings. |
-| `PUBLIC_API_BREAKER_PER_10S` | Per-instance public API burst threshold before load shedding (default 800). |
+| `PUBLIC_API_BREAKER_PER_10S` | Per-instance global public API burst ceiling before load shedding (default 800). |
+| `PUBLIC_API_WORKSPACE_BREAKER_PER_10S` | Optional per-workspace burst threshold (defaults to max(50, global ceiling / 4)). |
+| `TRUST_PROXY_IP_HEADERS` | Set `true` only when a reverse proxy overwrites `x-forwarded-for` / `x-real-ip`; Vercel uses `x-vercel-forwarded-for` automatically. |
 | `AUDIT_REJECTION_LIMIT` | Maximum rejected-validation audit rows per instance per minute (default 300). |
-| `CRON_SECRET` | Header-safe random secret used to authenticate Vercel's hourly housekeeping cron request. |
+| `CRON_SECRET` | Header-safe random secret used to authenticate the housekeeping cron request. |
 | `NEXT_PUBLIC_APP_URL` | Local or deployed app origin, without a trailing slash. |
 | `ADMIN_EMAILS` | Optional comma-separated owner email allowlist for recovery/bootstrap. |
 
@@ -117,7 +119,7 @@ openssl rand -hex 32     # CRON_SECRET
 ```
 
 Use the third value as `CRON_SECRET` in Vercel's Production environment variables. Redeploy after
-adding it so the hourly `/api/cron/prune-audit-logs` housekeeping job can authenticate. The job removes
+adding it so the `/api/cron/prune-audit-logs` housekeeping job can authenticate. `vercel.json` schedules it daily (`0 3 * * *`) for Hobby compatibility; an external scheduler can call it more often with the same bearer secret. The job removes
 audit-log records older than 30 days, stale rate-limit rows, and expired
 blacklist entries in bounded batches. Do not commit `.env.local` or copy server
 secrets into a client app.
@@ -488,13 +490,13 @@ The panel applies several defense layers:
 - **Security headers:** CSP, frame denial, MIME sniffing protection, referrer policy, permissions policy, HSTS, and disabled X-Powered-By. Panel and API responses are marked noindex.
 - **Edge request throttling:** middleware limits requests per IP for pages, auth, API, admin, health, and cron routes, and blocks common scanner paths such as `.env`, `.git`, and PHP probes.
 - **Rate limits and quotas:** public validation/heartbeat and legacy `/connect` use fast in-memory/Redis limits plus per-application quotas (default 1200 requests/minute, configurable in Applications) and mandatory HMAC, keeping Postgres out of flood hot paths. Auth proxy mutations use fast limits; only low-volume 2FA limits fall back to Postgres when Redis is not configured. Rejected-validation audit rows are deduplicated/capped per instance.
-- **Emergency load shedding:** owner can pause public API traffic from **Settings → Public API load shedding** (or set `PUBLIC_API_MODE=shed`), returning fast `503 api_load_shedding` while admin/login stay available. `PUBLIC_API_BREAKER_PER_10S` provides a per-instance burst breaker.
+- **Emergency load shedding:** owner can pause public API traffic from **Settings → Public API load shedding** (or set `PUBLIC_API_MODE=shed`), returning fast `503 api_load_shedding` while admin/login stay available. `PUBLIC_API_WORKSPACE_BREAKER_PER_10S` bounds each workspace's burst and `PUBLIC_API_BREAKER_PER_10S` is the higher per-instance ceiling.
 - **Payload limits:** public API routes reject wrong content types and oversized bodies before parsing.
 - **CSRF/origin checks:** cookie-authenticated mutation requests must match the panel host; public API endpoints remain CORS-enabled for client apps.
 - **XSS/input safety:** React escapes rendered values, no raw HTML sinks are used, free-text inputs are sanitized, output URLs are restricted to http(s), JSON config strings have control characters stripped, and IDs are UUID-validated.
 - **Account controls:** verified email required for panel access, one active panel session per account, encrypted TOTP secrets with replay protection and recovery codes, 2FA required for major actions, and email changes blocked at the auth proxy.
 - **Headers:** scripts use a per-request nonce CSP with `strict-dynamic`; style-src still permits inline styles required by the UI.
-- **Housekeeping:** an hourly cron removes audit logs older than 30 days, stale rate-limit rows, and expired blacklist entries in bounded batches.
+- **Housekeeping:** the scheduled cron removes audit logs older than 30 days, stale rate-limit rows, and expired blacklist entries in bounded batches.
 
 For production on Vercel, enable Vercel Firewall/WAF rules: challenge `/admin` and `/auth`, rate limit `/api/auth/*` and `/api/v1/*`, and block junk paths. Keep `LICENSE_KEY_ENCRYPTION_SECRET`, `APPLICATION_API_SECRET`, `NEON_AUTH_COOKIE_SECRET`, and `CRON_SECRET` long and secret, and never expose `DATABASE_URL` to the browser. See [ATTACK_PLAYBOOK.md](./ATTACK_PLAYBOOK.md) for the full Vercel setup, monitoring, and incident checklist.
 

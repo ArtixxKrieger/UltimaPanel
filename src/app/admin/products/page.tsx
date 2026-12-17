@@ -76,7 +76,7 @@ export default async function ProductsPage() {
       <PageHeader
         title="Applications"
         description="Configure app endpoints, service status, versions, security, and license options."
-        actions={<ProductDialog />}
+        actions={<ProductDialog allowFreeOptions={role === "owner"} />}
       />
 
       {rows.length === 0 ? (
@@ -84,7 +84,7 @@ export default async function ProductsPage() {
           <EmptyState
             title="No applications yet"
             description="Create an application to scope keys and connect its app to a dedicated API endpoint."
-            action={<ProductDialog />}
+            action={<ProductDialog allowFreeOptions={role === "owner"} />}
           />
         </Card>
       ) : (
@@ -135,7 +135,7 @@ export default async function ProductsPage() {
                     </TD>
                     <TD>
                       <div className="flex items-center justify-end gap-1">
-                        <ProductDialog product={record} />
+                        <ProductDialog product={record} allowFreeOptions={role === "owner"} />
                         {role === "owner" ? <ProductDeleteButton id={product.id} name={product.name} /> : null}
                       </div>
                     </TD>
@@ -186,7 +186,7 @@ export default async function ProductsPage() {
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line-soft pt-3">
                     <ProductStateToggle id={product.id} name={product.name} active={product.active} />
                     <div className="flex flex-wrap items-center justify-end gap-1">
-                      <ProductDialog product={record} />
+                      <ProductDialog product={record} allowFreeOptions={role === "owner"} />
                       {role === "owner" ? <ProductDeleteButton id={product.id} name={product.name} /> : null}
                     </div>
                   </div>

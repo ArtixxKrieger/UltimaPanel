@@ -11,7 +11,7 @@ import { panelSessions, panelTwoFactor } from "@/lib/db/schema";
 import { decryptSecret } from "@/lib/keys";
 import { rateLimit } from "@/lib/rate-limit";
 import { createOrResumeTwoFactorSetup } from "@/lib/two-factor-setup";
-import { generateRecoveryCodes, hashRecoveryCode, normalizeRecoveryCode, verifyTotpStep } from "@/lib/totp";
+import { generateRecoveryCodes, hashRecoveryCode, normalizeRecoveryCode, verifyRecoveryCode, verifyTotpStep } from "@/lib/totp";
 
 async function consumeSecondFactor(
   userId: string,
@@ -34,16 +34,21 @@ async function consumeSecondFactor(
   }
 
   const recovery = normalizeRecoveryCode(normalized);
-  if (recovery.length === 8) {
-    const hash = hashRecoveryCode(recovery);
+  if (recovery.length >= 8 && recovery.length <= 32) {
+    const record = await dbRead.query.panelTwoFactor.findFirst({
+      where: eq(panelTwoFactor.userId, userId),
+      columns: { recoveryCodeHashes: true },
+    });
+    const matched = record?.recoveryCodeHashes?.find((hash) => verifyRecoveryCode(recovery, hash));
+    if (!matched) return { ok: false, usedRecovery: false };
     const result = await db.execute<{ user_id: string }>(sql`
       UPDATE panel_two_factor
-      SET recovery_code_hashes = array_remove(recovery_code_hashes, ${hash}::text),
+      SET recovery_code_hashes = array_remove(recovery_code_hashes, ${matched}::text),
           updated_at = now()
       WHERE user_id = ${userId}
         AND enabled_at IS NOT NULL
         AND recovery_code_hashes IS NOT NULL
-        AND ${hash}::text = ANY(recovery_code_hashes)
+        AND ${matched}::text = ANY(recovery_code_hashes)
       RETURNING user_id
     `);
     return { ok: result.rows.length > 0, usedRecovery: true };
@@ -53,7 +58,7 @@ async function consumeSecondFactor(
 }
 export async function bindPanelSessionAction(): Promise<ActionResult> {
   try {
-    const { user, sessionId } = await getSessionContext();
+    const { user, sessionId, sessionCreatedAt } = await getSessionContext();
     if (!user) return { ok: false, message: "Sign in first." };
     if (!user.emailVerified) {
       return {
@@ -70,13 +75,26 @@ export async function bindPanelSessionAction(): Promise<ActionResult> {
     if (!membership) await createOwnerWorkspace(user);
     const now = new Date();
     const verifiedAt = requiresTwoFactor ? null : now;
-    await db
+    const createdAt = sessionCreatedAt instanceof Date ? sessionCreatedAt : new Date(sessionCreatedAt ?? 0);
+    const canReplaceSession = Number.isFinite(createdAt.getTime());
+    const setWhere = canReplaceSession
+      ? sql`${panelSessions.sessionId} = ${sessionId} OR ${panelSessions.updatedAt} < ${createdAt}`
+      : sql`${panelSessions.sessionId} = ${sessionId}`;
+    const [saved] = await db
       .insert(panelSessions)
       .values({ userId: user.id, sessionId, twoFactorVerifiedAt: verifiedAt, updatedAt: now })
       .onConflictDoUpdate({
         target: panelSessions.userId,
         set: { sessionId, twoFactorVerifiedAt: verifiedAt, updatedAt: now },
-      });
+        setWhere,
+      })
+      .returning({ sessionId: panelSessions.sessionId });
+    if (!saved) {
+      return {
+        ok: false,
+        message: "You were signed out because this account is active on another device.",
+      };
+    }
     return { ok: true, requiresTwoFactor };
   } catch (error) {
     return { ok: false, message: errorMessage(error) };
@@ -173,7 +191,7 @@ export async function disableTwoFactorAction(input: { code: string }): Promise<A
     const limit = await rateLimit(`two-factor:disable:${context.user.id}`, 8, 60);
     if (!limit.allowed) return { ok: false, message: "Too many verification attempts. Wait a minute and try again." };
     const code = String(input?.code ?? "").trim();
-    if (!code || code.length > 20) {
+    if (!code || code.length > 40) {
       return { ok: false, message: "Enter a verification code or recovery code." };
     }
 
@@ -220,7 +238,7 @@ export async function verifyTwoFactorLoginAction(input: { code: string }): Promi
     const limit = await rateLimit(`two-factor:login:${user.id}`, 8, 60);
     if (!limit.allowed) return { ok: false, message: "Too many verification attempts. Wait a minute and try again." };
     const code = String(input?.code ?? "").trim();
-    if (!code || code.length > 20) {
+    if (!code || code.length > 40) {
       return { ok: false, message: "Enter a verification code or recovery code." };
     }
 

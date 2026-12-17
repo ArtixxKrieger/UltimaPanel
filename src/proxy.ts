@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth/server";
 import { edgeRateLimit } from "@/lib/edge-rate-limit";
+import { ipFromHeaders } from "@/lib/ip";
 
 const authMiddleware = auth.middleware({
   loginUrl: "/auth/sign-in",
@@ -23,10 +24,7 @@ const BLOCKED_PATH_PATTERNS = [
 ];
 
 function clientIp(request: NextRequest): string {
-  const forwarded = request.headers.get("x-vercel-forwarded-for") ?? request.headers.get("x-forwarded-for");
-  const raw = forwarded?.split(",")[0] ?? request.headers.get("x-real-ip");
-  const cleaned = raw?.replace(/[\u0000-\u001F\u007F]/g, "").trim();
-  return cleaned ? cleaned.slice(0, 64) : "unknown";
+  return ipFromHeaders(request.headers) ?? "unknown";
 }
 
 function ratePolicy(pathname: string): { bucket: string; limit: number; windowMs: number } {

@@ -21,7 +21,7 @@ function otpValue(value: string) {
 }
 
 function secondFactorValue(value: string) {
-  return value.replace(/[^A-Za-z0-9-]/g, "").toUpperCase().slice(0, 10);
+  return value.replace(/[^A-Za-z0-9-]/g, "").toUpperCase().slice(0, 40);
 }
 
 type PendingSetup = { secret: string; uri: string; qr: string };
@@ -215,8 +215,8 @@ export function TwoFactorSetup({
                     value={disableCode}
                     onChange={(event) => setDisableCode(secondFactorValue(event.target.value))}
                     autoComplete="one-time-code"
-                    maxLength={10}
-                    placeholder="123456 or ABCD-EFGH"
+                    maxLength={40}
+                    placeholder="123456 or ABCD-EFGH-JKLM-NPQR"
                     className="mono max-w-64"
                   />
                 </Field>

@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { unstable_cache } from "next/cache";
 import { dbRead } from "@/lib/db";
 import { products, type Product } from "@/lib/db/schema";
@@ -34,8 +34,8 @@ export async function getPublicProductConfig(
 
   const load = unstable_cache(
     async () => {
-      const product = await dbRead.query.products.findFirst({
-        where: and(eq(products.workspaceId, workspaceId), eq(products.slug, slug)),
+      const rows = await dbRead.query.products.findMany({
+        where: eq(products.workspaceId, workspaceId),
         columns: {
           id: true,
           workspaceId: true,
@@ -54,10 +54,11 @@ export async function getPublicProductConfig(
           apiQuotaPerMinute: true,
         },
       });
-      return product ?? null;
+      return rows;
     },
-    [`public-product-config:${workspaceId}:${slug}`],
+    [`public-product-config:${workspaceId}`],
     { revalidate: 30, tags: [publicProductConfigTag(workspaceId)] },
   );
-  return load();
+  const rows = await load();
+  return rows.find((product) => product.slug === slug) ?? null;
 }

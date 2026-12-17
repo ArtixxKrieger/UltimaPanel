@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from "node:crypto";
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const STEP_SECONDS = 30;
@@ -76,6 +76,10 @@ export function verifyTotpStep(secret: string, code: string, window = 1): number
 }
 
 const RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const RECOVERY_CODE_LENGTH = 16;
+const RECOVERY_SALT_BYTES = 16;
+const RECOVERY_KEY_BYTES = 32;
+const RECOVERY_SCRYPT_OPTIONS = { N: 16_384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 
 export function normalizeRecoveryCode(code: string): string {
   return code.toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -85,16 +89,43 @@ export function generateRecoveryCodes(count = 8): string[] {
   const codes: string[] = [];
   for (let index = 0; index < count; index += 1) {
     let raw = "";
-    for (let i = 0; i < 8; i += 1) {
+    for (let i = 0; i < RECOVERY_CODE_LENGTH; i += 1) {
       raw += RECOVERY_ALPHABET[randomInt(RECOVERY_ALPHABET.length)];
     }
-    codes.push(`${raw.slice(0, 4)}-${raw.slice(4)}`);
+    codes.push(raw.match(/.{1,4}/g)?.join("-") ?? raw);
   }
   return codes;
 }
 
 export function hashRecoveryCode(code: string): string {
-  return createHash("sha256").update(normalizeRecoveryCode(code)).digest("hex");
+  const normalized = normalizeRecoveryCode(code);
+  const salt = randomBytes(RECOVERY_SALT_BYTES);
+  const derived = scryptSync(normalized, salt, RECOVERY_KEY_BYTES, RECOVERY_SCRYPT_OPTIONS);
+  return `scrypt$${salt.toString("base64url")}$${derived.toString("base64url")}`;
+}
+
+export function verifyRecoveryCode(code: string, storedHash: string): boolean {
+  const normalized = normalizeRecoveryCode(code);
+  if (!normalized) return false;
+  if (storedHash.startsWith("scrypt$")) {
+    const [prefix, saltPart, hashPart] = storedHash.split("$");
+    if (prefix !== "scrypt" || !saltPart || !hashPart) return false;
+    try {
+      const salt = Buffer.from(saltPart, "base64url");
+      const expected = Buffer.from(hashPart, "base64url");
+      if (salt.length !== RECOVERY_SALT_BYTES || expected.length !== RECOVERY_KEY_BYTES) return false;
+      const derived = scryptSync(normalized, salt, expected.length, RECOVERY_SCRYPT_OPTIONS);
+      return derived.length === expected.length && timingSafeEqual(derived, expected);
+    } catch {
+      return false;
+    }
+  }
+  if (/^[a-f0-9]{64}$/i.test(storedHash)) {
+    const expected = Buffer.from(storedHash, "hex");
+    const derived = createHash("sha256").update(normalized).digest();
+    return expected.length === derived.length && timingSafeEqual(expected, derived);
+  }
+  return false;
 }
 
 export function buildTotpUri(secret: string, email: string, issuer = "Ultima Panel"): string {

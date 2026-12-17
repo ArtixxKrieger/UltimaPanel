@@ -3,8 +3,7 @@ import { z } from "zod";
 import { dbRead } from "@/lib/db";
 import { workspaces } from "@/lib/db/schema";
 import { fastRateLimit } from "@/lib/rate-limit";
-import { ipFromHeaders } from "@/lib/utils";
-import { normalizeIpAddress } from "@/lib/ip";
+import { ipFromHeaders } from "@/lib/ip";
 import { eq } from "drizzle-orm";
 import { PUBLIC_API_RETRY_AFTER_SECONDS, publicApiEnvShed } from "@/lib/public-api-guard";
 
@@ -64,7 +63,7 @@ export async function enforcePublicApiRateLimit(
   windowSeconds = 60,
 ): Promise<NextResponse | null> {
   if (publicApiEnvShed()) return apiLoadSheddingResponse();
-  const ip = normalizeIpAddress(ipFromHeaders(request.headers)) ?? "unknown";
+  const ip = ipFromHeaders(request.headers) ?? "unknown";
   const result = await fastRateLimit(`public:${scope}:${ip}`, limit, windowSeconds);
   if (result.allowed) return null;
   return NextResponse.json(

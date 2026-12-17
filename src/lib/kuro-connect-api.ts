@@ -7,8 +7,7 @@ import { hashKey } from "@/lib/keys";
 import { fastRateLimit } from "@/lib/rate-limit";
 import { getPublicProductConfig } from "@/lib/public-api-config";
 import { publicApiEnvShed, publicApiShouldShed, PUBLIC_API_RETRY_AFTER_SECONDS } from "@/lib/public-api-guard";
-import { ipFromHeaders } from "@/lib/utils";
-import { normalizeIpAddress } from "@/lib/ip";
+import { ipFromHeaders } from "@/lib/ip";
 import { readTextLimited } from "@/lib/read-body";
 
 const formSchema = z.object({
@@ -50,7 +49,7 @@ export async function kuroConnectGet(
   if (publicApiEnvShed()) {
     return connectResponse(false, { token: "" }, "api_load_shedding", "The license API is temporarily shedding load. Try again shortly.", 503);
   }
-  const ip = normalizeIpAddress(ipFromHeaders(request.headers)) ?? "unknown";
+  const ip = ipFromHeaders(request.headers) ?? "unknown";
   const globalLimit = await fastRateLimit(`kuro-connect:get:ip:${ip}`, 120, 60);
   if (!globalLimit.allowed) {
     return connectResponse(false, { token: "" }, "rate_limited", "Too many requests. Slow down.", 429);
@@ -99,7 +98,7 @@ export async function kuroConnectPost(request: Request, projectId: string, scope
   if (publicApiEnvShed()) {
     return connectResponse(false, { token: "" }, "api_load_shedding", "The license API is temporarily shedding load. Try again shortly.", 503);
   }
-  const ip = normalizeIpAddress(ipFromHeaders(request.headers)) ?? "unknown";
+  const ip = ipFromHeaders(request.headers) ?? "unknown";
   const globalLimit = await fastRateLimit(`kuro-connect:ip:${ip}`, 120, 60);
   if (!globalLimit.allowed) {
     return connectResponse(false, { token: "" }, "rate_limited", "Too many requests. Slow down.", 429);
@@ -175,15 +174,6 @@ export async function kuroConnectPost(request: Request, projectId: string, scope
     return connectResponse(false, { token: "" }, "application_maintenance", product.maintenanceMessage, 503);
   }
 
-  const quotaLimit = await fastRateLimit(
-    `kuro-connect:quota:${product.id}`,
-    product.apiQuotaPerMinute,
-    60,
-  );
-  if (!quotaLimit.allowed) {
-    return connectResponse(false, { token: "" }, "rate_limited", "This application has reached its API quota. Try again shortly.", 429);
-  }
-
   const keyLimit = await fastRateLimit(
     `kuro-connect:key:${workspace.id}:${hashKey(key).slice(0, 24)}`,
     20,
@@ -215,6 +205,16 @@ export async function kuroConnectPost(request: Request, projectId: string, scope
     userAgent: request.headers.get("user-agent"),
     allowLegacyVersionBypass: true,
   });
+  if (validation.valid) {
+    const quotaLimit = await fastRateLimit(
+      `kuro-connect:quota:${product.id}`,
+      product.apiQuotaPerMinute,
+      60,
+    );
+    if (!quotaLimit.allowed) {
+      return connectResponse(false, { token: "" }, "rate_limited", "This application has reached its API quota. Try again shortly.", 429);
+    }
+  }
   const token = validation.valid
     ? legacyKuroToken(
         product.slug.toUpperCase(),

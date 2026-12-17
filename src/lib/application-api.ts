@@ -16,8 +16,7 @@ import {
 } from "@/lib/license-api";
 import { getPublicProductConfig, type ApplicationProductConfig } from "@/lib/public-api-config";
 import { publicApiShouldShed } from "@/lib/public-api-guard";
-import { ipFromHeaders } from "@/lib/utils";
-import { normalizeIpAddress } from "@/lib/ip";
+import { ipFromHeaders } from "@/lib/ip";
 import { readTextLimited } from "@/lib/read-body";
 import { compareVersions } from "@/lib/version";
 
@@ -115,7 +114,7 @@ export async function handleApplicationRequest(
 ) {
   if (await publicApiShouldShed(workspaceId)) return apiLoadSheddingResponse();
 
-  const ip = normalizeIpAddress(ipFromHeaders(request.headers)) ?? "unknown";
+  const ip = ipFromHeaders(request.headers) ?? "unknown";
   const ipLimit = await fastRateLimit(`application:ip:${workspaceId}:${ip}`, 60, 60);
   if (!ipLimit.allowed) {
     return plainError("Too many requests. Slow down.", "rate_limited", 429);
@@ -186,18 +185,6 @@ export async function handleApplicationRequest(
     );
   }
 
-  const quotaLimit = await fastRateLimit(
-    `application:quota:${product.id}`,
-    product.apiQuotaPerMinute,
-    60,
-  );
-  if (!quotaLimit.allowed) {
-    return respond(
-      { valid: false, code: "rate_limited", message: "This application has reached its API quota. Try again shortly." },
-      429,
-    );
-  }
-
   const keyLimit = await fastRateLimit(
     `application:key:${product.id}:${hashKey(parsed.data.key).slice(0, 24)}`,
     20,
@@ -256,6 +243,19 @@ export async function handleApplicationRequest(
     ip,
     userAgent: request.headers.get("user-agent"),
   });
+  if (validation.valid) {
+    const quotaLimit = await fastRateLimit(
+      `application:quota:${product.id}`,
+      product.apiQuotaPerMinute,
+      60,
+    );
+    if (!quotaLimit.allowed) {
+      return respond(
+        { valid: false, code: "rate_limited", message: "This application has reached its API quota. Try again shortly." },
+        429,
+      );
+    }
+  }
   return respond({
     ...validation,
     ...(validation.valid

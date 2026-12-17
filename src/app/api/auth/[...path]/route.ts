@@ -1,7 +1,7 @@
+import { createHash } from "node:crypto";
 import { auth } from "@/lib/auth/server";
 import { fastRateLimit } from "@/lib/rate-limit";
-import { ipFromHeaders } from "@/lib/utils";
-import { normalizeIpAddress } from "@/lib/ip";
+import { ipFromHeaders } from "@/lib/ip";
 import { readBytesLimited } from "@/lib/read-body";
 
 const handlers = auth.handler();
@@ -34,11 +34,56 @@ function rebuildRequest(request: Request, bytes: Uint8Array): Request {
   });
 }
 
+const EMAIL_SENDING_AUTH_PATHS = new Set([
+  "sign-in/email-otp",
+  "email-otp/send-verification-otp",
+  "send-verification-email",
+  "request-password-reset",
+  "forget-password",
+  "two-factor/send-otp",
+]);
+
+function authPathIsSafe(segments: string[]): boolean {
+  if (segments.length === 0) return false;
+  return segments.every(
+    (segment) =>
+      segment.length > 0 &&
+      segment !== "." &&
+      segment !== ".." &&
+      !segment.includes("/") &&
+      !segment.includes("\\") &&
+      !/[\u0000-\u001F\u007F]/.test(segment),
+  );
+}
+
+function extractBodyEmail(bytes: Uint8Array, contentType: string | null): string | null {
+  const text = new TextDecoder().decode(bytes);
+  let email: unknown;
+  if (contentType?.includes("application/x-www-form-urlencoded")) {
+    email = new URLSearchParams(text).get("email");
+  } else {
+    try {
+      const parsed = JSON.parse(text) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        email = (parsed as Record<string, unknown>).email;
+      }
+    } catch {
+      return null;
+    }
+  }
+  if (typeof email !== "string") return null;
+  const normalized = email.trim().toLowerCase();
+  return normalized.length > 0 && normalized.length <= 320 ? normalized : null;
+}
+
 async function prepareRequest(
   request: Request,
   context: { params: Promise<{ path: string[] }> },
 ): Promise<{ request: Request; response: null } | { request: null; response: Response }> {
   const { path } = await context.params;
+  if (!authPathIsSafe(path)) {
+    return { request: null, response: jsonError("Invalid authentication path.", 400) };
+  }
   const joined = path.join("/");
   const method = request.method.toUpperCase();
   const isMutation = !["GET", "HEAD", "OPTIONS"].includes(method);
@@ -48,7 +93,7 @@ async function prepareRequest(
     if (Number.isFinite(contentLength) && contentLength > MAX_AUTH_BODY_BYTES) {
       return { request: null, response: jsonError("Request body is too large.", 413) };
     }
-    const ip = normalizeIpAddress(ipFromHeaders(request.headers)) ?? "unknown";
+    const ip = ipFromHeaders(request.headers) ?? "unknown";
     const limit = await fastRateLimit(`auth:mutate:${ip}`, 20, 60);
     if (!limit.allowed) {
       return {
@@ -58,8 +103,7 @@ async function prepareRequest(
     }
 
     const body = await readBytesLimited(request, MAX_AUTH_BODY_BYTES);
-    if (!body.ok) return { request: null, response: jsonError("Request body is too large.", 413) };
-    const rebuilt = rebuildRequest(request, body.bytes);
+    if (!body.ok) return { request: null, response: jsonError("Request body could not be read.", 413) };
 
     if (BLOCKED_AUTH_PATHS.has(joined)) return { request: null, response: emailChangeBlocked() };
     if (joined === "update-user") {
@@ -71,6 +115,23 @@ async function prepareRequest(
       } catch {
       }
     }
+
+    if (EMAIL_SENDING_AUTH_PATHS.has(joined)) {
+      const email = extractBodyEmail(body.bytes, request.headers.get("content-type"));
+      if (email) {
+        const digest = createHash("sha256").update(email).digest("hex").slice(0, 32);
+        const perTemplate = await fastRateLimit(`auth:email:${joined}:${digest}`, 5, 60);
+        const perRecipient = await fastRateLimit(`auth:email-total:${digest}`, 10, 60);
+        if (!perTemplate.allowed || !perRecipient.allowed) {
+          return {
+            request: null,
+            response: jsonError("Too many email requests. Wait a minute and try again.", 429, { "retry-after": "60" }),
+          };
+        }
+      }
+    }
+
+    const rebuilt = rebuildRequest(request, body.bytes);
     return { request: rebuilt, response: null };
   }
 

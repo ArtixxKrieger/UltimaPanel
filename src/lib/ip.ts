@@ -1,5 +1,19 @@
 import { isIP } from "node:net";
 
+export function ipFromHeaders(headers: Headers): string | null {
+  const onVercel = process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV);
+  const trustCustomProxy = process.env.TRUST_PROXY_IP_HEADERS === "true";
+  let raw: string | null = null;
+  if (onVercel) {
+    raw = headers.get("x-vercel-forwarded-for");
+  } else if (trustCustomProxy) {
+    raw = headers.get("x-vercel-forwarded-for") ?? headers.get("x-forwarded-for") ?? headers.get("x-real-ip");
+  }
+  if (!raw) return null;
+  const first = raw.split(",")[0]?.replace(/[\u0000-\u001F\u007F]/g, "").trim();
+  return normalizeIpAddress(first);
+}
+
 export function normalizeIpAddress(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const value = raw.trim().replace(/[\u0000-\u001F\u007F]/g, "");

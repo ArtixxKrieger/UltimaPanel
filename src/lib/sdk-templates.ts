@@ -68,9 +68,29 @@ struct ValidationResult {
     nlohmann::json remoteConfig = nlohmann::json::object();
 };
 
+inline constexpr std::size_t kMaxResponseBytes = 65'536;
+inline constexpr std::size_t kMaxHeaderBytes = 65'536;
+inline constexpr std::size_t kMaxJsonDepth = 32;
+
+struct ResponseBuffer {
+    std::string body;
+    std::map<std::string, std::string> headers;
+    std::size_t headerBytes = 0;
+    bool tooLarge = false;
+};
+
 inline std::size_t appendResponse(char* data, std::size_t size, std::size_t count, void* output) {
-    const auto bytes = size * count;
-    static_cast<std::string*>(output)->append(data, bytes);
+    auto* buffer = static_cast<ResponseBuffer*>(output);
+    if (count != 0 && size > kMaxResponseBytes / count) {
+        buffer->tooLarge = true;
+        return 0;
+    }
+    const std::size_t bytes = size * count;
+    if (bytes > kMaxResponseBytes - buffer->body.size()) {
+        buffer->tooLarge = true;
+        return 0;
+    }
+    buffer->body.append(data, bytes);
     return bytes;
 }
 
@@ -82,7 +102,17 @@ inline std::string trimHeaderValue(const std::string& value) {
 }
 
 inline std::size_t appendHeader(char* data, std::size_t size, std::size_t count, void* output) {
+    auto* buffer = static_cast<ResponseBuffer*>(output);
+    if (count != 0 && size > kMaxHeaderBytes / count) {
+        buffer->tooLarge = true;
+        return 0;
+    }
     const std::size_t bytes = size * count;
+    if (bytes > kMaxHeaderBytes - buffer->headerBytes) {
+        buffer->tooLarge = true;
+        return 0;
+    }
+    buffer->headerBytes += bytes;
     const std::string line(data, bytes);
     const auto colon = line.find(':');
     if (colon != std::string::npos) {
@@ -90,9 +120,47 @@ inline std::size_t appendHeader(char* data, std::size_t size, std::size_t count,
         std::transform(name.begin(), name.end(), name.begin(), [](unsigned char character) {
             return static_cast<char>(std::tolower(character));
         });
-        (*static_cast<std::map<std::string, std::string>*>(output))[name] = trimHeaderValue(line.substr(colon + 1));
+        buffer->headers[name] = trimHeaderValue(line.substr(colon + 1));
     }
     return bytes;
+}
+
+inline bool jsonDepthWithin(const std::string& text, std::size_t maxDepth) {
+    std::size_t depth = 0;
+    bool inString = false;
+    bool escaped = false;
+    for (char character : text) {
+        if (inString) {
+            if (escaped) {
+                escaped = false;
+            } else if (character == '\\\\') {
+                escaped = true;
+            } else if (character == '"') {
+                inString = false;
+            }
+            continue;
+        }
+        if (character == '"') {
+            inString = true;
+        } else if (character == '{' || character == '[') {
+            ++depth;
+            if (depth > maxDepth) return false;
+        } else if (character == '}' || character == ']') {
+            if (depth == 0) return false;
+            --depth;
+        }
+    }
+    return !inString && depth == 0;
+}
+
+inline bool parseJsonLimited(const std::string& text, nlohmann::json& output) {
+    if (!jsonDepthWithin(text, kMaxJsonDepth)) return false;
+    try {
+        output = nlohmann::json::parse(text);
+        return true;
+    } catch (const std::exception&) {
+        return false;
+    }
 }
 
 inline std::vector<unsigned char> fromHex(const std::string& value) {
@@ -267,7 +335,8 @@ inline bool encryptBody(const std::string& plain, const std::string& path, std::
 }
 
 inline bool decryptBody(const std::string& encrypted, const std::string& path, std::string& output) {
-    const auto envelope = nlohmann::json::parse(encrypted);
+    nlohmann::json envelope;
+    if (!parseJsonLimited(encrypted, envelope)) return false;
     if (!envelope.is_object() || envelope.value("v", 0) != 1) return false;
     std::vector<unsigned char> key = fromHex(kEncryptionKeyHex);
     std::vector<unsigned char> iv, ciphertext, tag;
@@ -366,8 +435,7 @@ inline ValidationResult requestLicense(
         result.message = "Could not initialize libcurl.";
         return result;
     }
-    std::string responseBody;
-    std::map<std::string, std::string> responseHeaders;
+    ResponseBuffer response;
     curl_easy_setopt(curl, CURLOPT_URL, endpoint);
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
     curl_easy_setopt(curl, CURLOPT_POST, 1L);
@@ -379,27 +447,32 @@ inline ValidationResult requestLicense(
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 15L);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, appendResponse);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &responseBody);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
     curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, appendHeader);
-    curl_easy_setopt(curl, CURLOPT_HEADERDATA, &responseHeaders);
+    curl_easy_setopt(curl, CURLOPT_HEADERDATA, &response);
     const CURLcode networkResult = curl_easy_perform(curl);
     long httpStatus = 0;
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpStatus);
     curl_slist_free_all(headers);
     curl_easy_cleanup(curl);
+    if (response.tooLarge) {
+        result.code = "response_too_large";
+        result.message = "The server response exceeded the allowed size.";
+        return result;
+    }
     if (networkResult != CURLE_OK) {
         result.code = "network_error";
         result.message = curl_easy_strerror(networkResult);
         return result;
     }
-    const auto hasHeader = [&responseHeaders](const char* name) {
-        const auto found = responseHeaders.find(name);
-        return found != responseHeaders.end() && !found->second.empty();
+    const auto hasHeader = [&response](const char* name) {
+        const auto found = response.headers.find(name);
+        return found != response.headers.end() && !found->second.empty();
     };
     const bool signedResponse = hasHeader("x-ultima-response-timestamp") &&
         hasHeader("x-ultima-response-nonce") && hasHeader("x-ultima-response-signature");
     if (signedResponse) {
-        if (!verifyResponseSignature(path, responseBody, responseHeaders, requestNonce)) {
+        if (!verifyResponseSignature(path, response.body, response.headers, requestNonce)) {
             result.code = "invalid_response_signature";
             result.message = "The server response signature is invalid.";
             return result;
@@ -411,16 +484,25 @@ inline ValidationResult requestLicense(
     }
 
     try {
-        nlohmann::json json = nlohmann::json::parse(responseBody);
+        nlohmann::json json;
+        if (!parseJsonLimited(response.body, json)) {
+            result.code = "bad_response";
+            result.message = "The server returned an invalid response.";
+            return result;
+        }
         if (kRequireEncryption && json.is_object() && json.value("v", 0) == 1
             && json.contains("iv") && json.contains("ciphertext") && json.contains("tag")) {
             std::string decrypted;
-            if (!decryptBody(responseBody, path, decrypted)) {
+            if (!decryptBody(response.body, path, decrypted)) {
                 result.code = "bad_response";
                 result.message = "Could not decrypt the server response.";
                 return result;
             }
-            json = nlohmann::json::parse(decrypted);
+            if (!parseJsonLimited(decrypted, json)) {
+                result.code = "bad_response";
+                result.message = "The server returned an invalid response.";
+                return result;
+            }
         }
         result.code = json.value("code", std::string("unknown"));
         result.message = json.value("message", std::string("No response message."));
@@ -479,6 +561,8 @@ namespace ultima_kuro_legacy {
 inline constexpr char kConnectEndpoint[] = ${JSON.stringify(endpoint)};
 inline constexpr char kGame[] = ${JSON.stringify(game)};
 inline constexpr char kCompatibilitySecret[] = ${JSON.stringify(product.legacySecret)};
+inline constexpr std::size_t kMaxResponseBytes = 65'536;
+inline constexpr std::size_t kMaxJsonDepth = 32;
 
 struct ConnectResult {
     bool valid;
@@ -486,10 +570,62 @@ struct ConnectResult {
     std::string message;
 };
 
+struct ResponseBuffer {
+    std::string body;
+    bool tooLarge = false;
+};
+
 inline std::size_t appendResponse(char* data, std::size_t size, std::size_t count, void* output) {
-    const auto bytes = size * count;
-    static_cast<std::string*>(output)->append(data, bytes);
+    auto* buffer = static_cast<ResponseBuffer*>(output);
+    if (count != 0 && size > kMaxResponseBytes / count) {
+        buffer->tooLarge = true;
+        return 0;
+    }
+    const std::size_t bytes = size * count;
+    if (bytes > kMaxResponseBytes - buffer->body.size()) {
+        buffer->tooLarge = true;
+        return 0;
+    }
+    buffer->body.append(data, bytes);
     return bytes;
+}
+
+inline bool jsonDepthWithin(const std::string& text, std::size_t maxDepth) {
+    std::size_t depth = 0;
+    bool inString = false;
+    bool escaped = false;
+    for (char character : text) {
+        if (inString) {
+            if (escaped) {
+                escaped = false;
+            } else if (character == '\\\\') {
+                escaped = true;
+            } else if (character == '"') {
+                inString = false;
+            }
+            continue;
+        }
+        if (character == '"') {
+            inString = true;
+        } else if (character == '{' || character == '[') {
+            ++depth;
+            if (depth > maxDepth) return false;
+        } else if (character == '}' || character == ']') {
+            if (depth == 0) return false;
+            --depth;
+        }
+    }
+    return !inString && depth == 0;
+}
+
+inline bool parseJsonLimited(const std::string& text, nlohmann::json& output) {
+    if (!jsonDepthWithin(text, kMaxJsonDepth)) return false;
+    try {
+        output = nlohmann::json::parse(text);
+        return true;
+    } catch (const std::exception&) {
+        return false;
+    }
 }
 
 inline std::string md5Hex(const std::string& value) {
@@ -540,7 +676,7 @@ inline ConnectResult connect(const std::string& userKey, const std::string& seri
     curl_free(encodedKey);
     curl_free(encodedSerial);
 
-    std::string responseBody;
+    ResponseBuffer response;
     curl_slist* headers = curl_slist_append(nullptr, "Content-Type: application/x-www-form-urlencoded");
     if (!headers) {
         curl_easy_cleanup(curl);
@@ -558,13 +694,16 @@ inline ConnectResult connect(const std::string& userKey, const std::string& seri
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 15L);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, appendResponse);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &responseBody);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
 
     const CURLcode result = curl_easy_perform(curl);
     long httpStatus = 0;
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpStatus);
     curl_slist_free_all(headers);
     curl_easy_cleanup(curl);
+    if (response.tooLarge) {
+        return {false, "response_too_large", "The server response exceeded the allowed size."};
+    }
     if (result != CURLE_OK) {
         return {false, "network_error", curl_easy_strerror(result)};
     }
@@ -573,7 +712,10 @@ inline ConnectResult connect(const std::string& userKey, const std::string& seri
     }
 
     try {
-        const auto json = nlohmann::json::parse(responseBody);
+        nlohmann::json json;
+        if (!parseJsonLimited(response.body, json)) {
+            return {false, "bad_response", "The server returned an invalid response."};
+        }
         if (!json.value("status", false) || !json.contains("data") || !json["data"].is_object()) {
             return {
                 false,

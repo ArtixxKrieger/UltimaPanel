@@ -151,8 +151,9 @@ when adding routes, actions, tables, settings keys, or shared modules.
 - `app_settings` is a per-workspace key/value table (`panel_name`, `accent_color`, `public_api_mode`).
   Legacy tables from removed features (`webhook_deliveries`, `automation_tokens`, `app_users`) are gone;
   do not reintroduce removed tables without a migration.
-- `audit_logs` are append-only and pruned after 30 days by the hourly housekeeping cron (`/api/cron/prune-audit-logs`),
-  which also prunes stale rate limits and expired blacklist entries. `vercel.json` has no cron schedule on Hobby.
+- `audit_logs` are append-only and pruned after 30 days by the housekeeping cron (`/api/cron/prune-audit-logs`),
+  which also prunes stale rate limits and expired blacklist entries. `vercel.json` schedules it daily
+  (`0 3 * * *`) so it works on Hobby; an external scheduler can invoke the endpoint more often with `CRON_SECRET`.
 - Device activation history is paginated in the license modal; HWID/IP blocks are workspace-scoped.
 
 ## Pricing and exploit safeguards
@@ -181,7 +182,8 @@ Keep this list and `src/lib/two-factor-policy.ts` in sync when adding destructiv
 - License duration tiers live in `products.license_options` and are validated with `normalizeLicenseOptions` (`src/lib/license-options.ts`); update `licenseOptions` in product actions and keep the product config cache invalidation tag. Lifetime (0 days) is generated only for owners and is never stored as a product option.
 - Public/auth hot paths must use `fastRateLimit` (never Postgres). Only low-volume 2FA `rateLimit` may use the Postgres fallback. Rejected-validation audit rows are deduplicated/capped; do not remove that guard.
 - Application API responses are signed with a per-application ECDSA P-256 key derived from the server master secret (`deriveApplicationResponsePublicKey`); headers are `x-ultima-response-timestamp`, `x-ultima-response-nonce`, and `x-ultima-response-signature` over path + timestamp + request nonce + raw-body SHA-256. C++/Java SDKs verify responses; Lua and legacy `/connect` do not. Never expose the derived private key.
-- Public API handlers must call `publicApiShouldShed(workspaceId)` before product/license DB work and return `apiLoadSheddingResponse()` (503, `retry-after`). Owner switch is `app_settings.public_api_mode` (`normal`/`shed`) with tag invalidation; env override is `PUBLIC_API_MODE=shed`; per-instance breaker is `PUBLIC_API_BREAKER_PER_10S`.
+- Public API handlers must call `publicApiShouldShed(workspaceId)` before product/license DB work and return `apiLoadSheddingResponse()` (503, `retry-after`). Owner switch is `app_settings.public_api_mode` (`normal`/`shed`) with tag invalidation; env override is `PUBLIC_API_MODE=shed`; each workspace has a burst budget (`PUBLIC_API_WORKSPACE_BREAKER_PER_10S`, default max(50, ceiling/4)) and `PUBLIC_API_BREAKER_PER_10S` is the higher per-instance ceiling.
+- Client IP rate-limit and attribution keys come from `ipFromHeaders` in `src/lib/ip.ts`: on Vercel it trusts `x-vercel-forwarded-for`; elsewhere `TRUST_PROXY_IP_HEADERS=true` is required to trust `x-forwarded-for`/`x-real-ip`.
 - Product config cache (`getPublicProductConfig`) is keyed by workspace+slug; call `revalidateTag(publicProductConfigTag(workspaceId), { expire: 0 })` after product create/update/toggle/delete. Keep workspace public-id positive/negative cache bounded.
 - See `docs/ATTACK_PLAYBOOK.md` for Vercel Firewall rules, monitoring, and incident steps. Vercel DDoS mitigation/WAF/Attack Mode/rate limits are available without Cloudflare; Attack Mode may block standalone API clients.
 

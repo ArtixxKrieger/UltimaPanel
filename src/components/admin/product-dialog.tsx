@@ -40,13 +40,19 @@ export type ProductRecord = {
 
 type LicenseOptionDraft = { days: string; priceCredits: string };
 
-function initialLicenseOptions(product?: ProductRecord): LicenseOptionDraft[] {
+function initialLicenseOptions(product: ProductRecord | undefined, allowFreeOptions: boolean): LicenseOptionDraft[] {
   const options = product?.licenseOptions?.filter((option) => option.days >= 1 && option.priceCredits >= 0) ?? [];
-  if (options.length === 0) return [{ days: "30", priceCredits: "0" }];
+  if (options.length === 0) return [{ days: "30", priceCredits: allowFreeOptions ? "0" : "1" }];
   return options.map((option) => ({ days: String(option.days), priceCredits: String(option.priceCredits) }));
 }
 
-export function ProductDialog({ product }: { product?: ProductRecord }) {
+export function ProductDialog({
+  product,
+  allowFreeOptions = true,
+}: {
+  product?: ProductRecord;
+  allowFreeOptions?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [session, setSession] = useState(0);
   const editing = Boolean(product);
@@ -78,23 +84,33 @@ export function ProductDialog({ product }: { product?: ProductRecord }) {
         </Button>
       )}
 
-      <ProductDialogSession key={session} product={product} open={open} onClose={close} />
+      <ProductDialogSession
+        key={session}
+        product={product}
+        allowFreeOptions={allowFreeOptions}
+        open={open}
+        onClose={close}
+      />
     </>
   );
 }
 
 function ProductDialogSession({
   product,
+  allowFreeOptions,
   open,
   onClose,
 }: {
   product?: ProductRecord;
+  allowFreeOptions: boolean;
   open: boolean;
   onClose: () => void;
 }) {
   const router = useRouter();
   const [state, formAction] = useActionState(upsertProductAction, initial);
-  const [licenseOptions, setLicenseOptions] = useState<LicenseOptionDraft[]>(() => initialLicenseOptions(product));
+  const [licenseOptions, setLicenseOptions] = useState<LicenseOptionDraft[]>(() =>
+    initialLicenseOptions(product, allowFreeOptions),
+  );
   const editing = Boolean(product);
   const serializedLicenseOptions: LicenseOption[] = licenseOptions.map((option) => ({
     days: Number(option.days),
@@ -118,7 +134,7 @@ function ProductDialogSession({
         nextDays = 1;
         while (usedDays.has(nextDays) && nextDays < 36_500) nextDays += 1;
       }
-      return [...current, { days: String(nextDays), priceCredits: "0" }];
+      return [...current, { days: String(nextDays), priceCredits: allowFreeOptions ? "0" : "1" }];
     });
   }
 

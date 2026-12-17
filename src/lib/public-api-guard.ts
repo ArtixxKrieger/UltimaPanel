@@ -38,6 +38,11 @@ export async function getPublicApiMode(workspaceId: string): Promise<PublicApiMo
   return load();
 }
 
+type WorkspaceBreaker = { windowStartedAt: number; count: number };
+
+const workspaceBreakers = new Map<string, WorkspaceBreaker>();
+const MAX_WORKSPACE_BREAKERS = 2_048;
+const BREAKER_WINDOW_MS = 10_000;
 let breakerWindowStartedAt = 0;
 let breakerCount = 0;
 let lastShedLogAt = 0;
@@ -54,10 +59,30 @@ function breakerLimit(): number {
   return Number.isFinite(configured) && configured > 0 ? Math.floor(configured) : 800;
 }
 
+function workspaceBreakerLimit(): number {
+  const configured = Number(process.env.PUBLIC_API_WORKSPACE_BREAKER_PER_10S ?? 0);
+  if (Number.isFinite(configured) && configured > 0) return Math.floor(configured);
+  return Math.max(50, Math.floor(breakerLimit() / 4));
+}
+
+function pruneWorkspaceBreakers(now: number) {
+  if (workspaceBreakers.size <= MAX_WORKSPACE_BREAKERS) return;
+  for (const [workspaceId, entry] of workspaceBreakers) {
+    if (now - entry.windowStartedAt >= BREAKER_WINDOW_MS) workspaceBreakers.delete(workspaceId);
+    if (workspaceBreakers.size <= MAX_WORKSPACE_BREAKERS / 2) break;
+  }
+  while (workspaceBreakers.size > MAX_WORKSPACE_BREAKERS) {
+    const oldest = workspaceBreakers.keys().next().value;
+    if (oldest === undefined) break;
+    workspaceBreakers.delete(oldest);
+  }
+}
+
 /**
- * Cheap global load-shedding check for public API handlers. It runs before
- * database work: an optional env override or the cached owner switch pauses
- * the API, and a per-instance request-rate breaker sheds bursts automatically.
+ * Cheap load-shedding check for public API handlers. It runs before database
+ * work: an optional env override or the cached owner switch pauses the API,
+ * each workspace has its own burst budget, and a higher per-instance ceiling
+ * bounds total traffic across workspaces.
  */
 export async function publicApiShouldShed(workspaceId: string): Promise<boolean> {
   if (publicApiEnvShed()) {
@@ -66,7 +91,19 @@ export async function publicApiShouldShed(workspaceId: string): Promise<boolean>
   }
 
   const now = Date.now();
-  if (now - breakerWindowStartedAt >= 10_000) {
+  let workspaceBreaker = workspaceBreakers.get(workspaceId);
+  if (!workspaceBreaker || now - workspaceBreaker.windowStartedAt >= BREAKER_WINDOW_MS) {
+    workspaceBreaker = { windowStartedAt: now, count: 0 };
+    workspaceBreakers.set(workspaceId, workspaceBreaker);
+    pruneWorkspaceBreakers(now);
+  }
+  workspaceBreaker.count += 1;
+  if (workspaceBreaker.count > workspaceBreakerLimit()) {
+    logShed("workspace-breaker", workspaceId);
+    return true;
+  }
+
+  if (now - breakerWindowStartedAt >= BREAKER_WINDOW_MS) {
     breakerWindowStartedAt = now;
     breakerCount = 0;
   }

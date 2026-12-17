@@ -19,7 +19,7 @@ export function TwoFactorChallenge({ email }: { email: string }) {
     event.preventDefault();
     const normalized = code.replace(/[^A-Z0-9]/g, "");
     if (!/^\d{6}$/.test(code) && normalized.length !== 8) {
-      setError("Enter a 6-digit authenticator code or an 8-character recovery code.");
+      setError("Enter a 6-digit authenticator code or a recovery code.");
       return;
     }
     setPending(true);
@@ -49,16 +49,16 @@ export function TwoFactorChallenge({ email }: { email: string }) {
         Enter the 6-digit code from your authenticator app for <span className="text-fg">{email}</span>.
       </p>
       <form onSubmit={submit} className="mt-6 space-y-4">
-        <Field label="Verification or recovery code" hint="Enter the 6-digit authenticator code, or an 8-character recovery code if you lost your device.">
+        <Field label="Verification or recovery code" hint="Enter the 6-digit authenticator code, or a recovery code if you lost your device.">
           <Input
             value={code}
             onChange={(event) =>
-              setCode(event.target.value.replace(/[^A-Za-z0-9-]/g, "").toUpperCase().slice(0, 10))
+              setCode(event.target.value.replace(/[^A-Za-z0-9-]/g, "").toUpperCase().slice(0, 40))
             }
             autoComplete="one-time-code"
             autoFocus
-            maxLength={10}
-            placeholder="123456 or ABCD-EFGH"
+            maxLength={40}
+            placeholder="123456 or ABCD-EFGH-JKLM-NPQR"
             className="mono text-center text-lg tracking-[0.2em]"
           />
         </Field>

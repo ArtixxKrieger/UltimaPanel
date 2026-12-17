@@ -112,7 +112,7 @@ existing databases receive them.
 
 Keys are SHA-256 hashed for lookups and encrypted with AES-256-GCM for authorized reveal. Expiry
 starts on first successful activation; `durationDays: 0` means lifetime and is owner-only to generate or change. Each license records its
-own device limit. Applications store multiple license duration/credit options (`products.license_options`). Audit records are retained for 30 days, and an hourly Vercel Cron job prunes audit
+own device limit. Applications store multiple license duration/credit options (`products.license_options`). Audit records are retained for 30 days, and a scheduled Vercel Cron job (daily on Hobby-compatible plans) prunes audit
 logs, stale rate-limit rows, and expired blacklist entries in bounded
 batches; configure `CRON_SECRET` in the Vercel project for the cleanup endpoint to authenticate.
 Public API endpoints use per-application quotas, mandatory HMAC, fast in-memory/Redis rate limits

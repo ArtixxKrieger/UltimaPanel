@@ -43,6 +43,9 @@ next-env.d.ts
 # keep the env template
 !.env.example
 
+# private database baseline (kept locally)
+/drizzle/0000_init.sql
+
 # SDK builds
 /sdk/java/target/
 /examples/android/.gradle/
