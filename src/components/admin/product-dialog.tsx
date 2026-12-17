@@ -267,7 +267,7 @@ function ProductDialogSession({
               <input type="checkbox" name="requireEncryption" defaultChecked={product?.requireEncryption ?? false} className="mt-0.5 size-3.5 accent-[var(--color-accent)]" />
               <span>
                 Require AES-256-GCM request and response encryption
-                <span className="mt-1 block text-[11px] leading-relaxed text-warning">Not supported by GameGuardian Lua scripts.</span>
+                <span className="mt-1 block text-[11px] leading-relaxed text-warning">Requires clients that support AES-256-GCM.</span>
               </span>
             </label>
             <label className="flex items-start gap-2 text-xs text-fg">

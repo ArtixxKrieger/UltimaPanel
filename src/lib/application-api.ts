@@ -78,7 +78,7 @@ export async function applicationDocsResponse(
         signatureHeaders: ["X-Ultima-Timestamp", "X-Ultima-Nonce", "X-Ultima-Signature"],
         signatureQueryParameters: ["ultima_timestamp", "ultima_nonce", "ultima_signature"],
         signatureBodyFields: ["ultimaTimestamp", "ultimaNonce", "ultimaSignature"],
-        signature: "HMAC-SHA256 over METHOD, path, timestamp, nonce, and SHA-256 of the transmitted body. HMAC is mandatory; fields may be sent in headers, query parameters, or signed JSON body fields for GameGuardian clients.",
+        signature: "HMAC-SHA256 over METHOD, path, timestamp, nonce, and SHA-256 of the transmitted body. HMAC is mandatory; fields may be sent in headers, query parameters, or signed JSON body fields.",
         encryption: product.requireEncryption ? "AES-256-GCM envelope for both request and response." : "Not required.",
         responseSigning: {
           algorithm: "ECDSA P-256 with SHA-256",

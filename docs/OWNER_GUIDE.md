@@ -171,9 +171,8 @@ Auth; that identity can no longer access the panel unless invited again.
 
 1. Add an application under **Applications**. Creating an application does not cost credits.
    Configure its API slug, status, version requirements, heartbeat interval, security options,
-   remote config, and multiple license duration/credit options. Each option sets how many days a key lasts and how many credits it costs; only owners can generate lifetime keys. GameGuardian Lua scripts support HMAC signatures but
-   cannot use AES-256-GCM; enabling **Require AES-256-GCM request and response encryption** disables
-   the Lua (GameGuardian) SDK format for that application.
+   remote config, and multiple license duration/credit options. Each option sets how many days a key lasts and how many credits it costs; only owners can generate lifetime keys. Enabling
+   **Require AES-256-GCM request and response encryption** requires clients that support AES-256-GCM.
 2. Add one or more **License options** in Application settings: each row is a duration in days and
    the credits one key costs (for example, 3 days = 15 credits, 30 days = 60 credits). A price of `0`
    makes that option free for admins and resellers. Only owners can generate lifetime keys.
@@ -298,49 +297,6 @@ blocking network calls off the UI thread, enforce HTTPS, disable redirects, cap 
 verify/decrypt encrypted responses when required. Regenerate the Java file after changing the
 application slug, protocol settings, or client version.
 
-### GameGuardian Lua SDK
-
-For Android GameGuardian scripts, open **SDK & API**, select the application and SDK type, choose
-**Lua (GameGuardian)**, then copy or download the `.lua` file and paste it at the top of your script.
-
-1. Select **Ultima API · HTTPS / JSON** for HMAC-signed requests. HMAC signing is generated
-   automatically when the application requires it.
-2. Select **Kuro-compatible legacy** if the application allows `/connect` and you want the legacy
-   form protocol.
-3. The generated script opens a license prompt on every run with the previously saved key
-   pre-filled. The user confirms the pre-filled key or replaces it with another key. A key is saved
-   only after the server accepts it. If validation fails (for example invalid, expired, disabled,
-   revoked, blacklisted, or device limit reached), the script shows the server message and opens the
-   prompt again so the user can enter a different key or cancel to exit. Leave `ULTIMA_LICENSE_KEY`
-   empty unless you want a default key pre-filled when no saved key exists.
-4. The script creates a stable device ID on the first run and sends it as `hwid`. It does not read
-   Android UUIDs, so it works on rooted and virtual devices where UUID access can be restricted.
-   It stores the generated ID in GameGuardian's files directory (`FILES_DIR`, with `EXT_FILES_DIR`
-   and the selected target package/install time as fallbacks). Keep the GameGuardian files
-   directory intact so the same device keeps the same ID; a key reset in the panel is needed if the
-   user clears that data or reinstalls.
-5. The generated start-up block calls `validateUltimaLicense(key, hwid)` and exits the script when
-   the key is invalid. It also provides `heartbeatUltimaLicense(key, hwid)` for periodic checks in
-   long-running scripts. Remove the start-up check block if you want to control timing yourself.
-6. If you generated a Lua script before this update and see `signature_required`, regenerate and
-   replace the block from **SDK & API**. The current client retries after a device clock mismatch,
-   falls back to sending the signed timestamp, nonce, and signature as query parameters
-   (`ultima_timestamp`, `ultima_nonce`, `ultima_signature`) when GameGuardian drops the custom
-   `x-ultima-*` headers, and finally sends the signature as JSON body fields
-   (`ultimaTimestamp`, `ultimaNonce`, `ultimaSignature`) if headers and query parameters are both
-   unavailable.
-
-GameGuardian Lua cannot perform AES-256-GCM decryption, so the Lua format is disabled when
-**Require AES-256-GCM** is enabled for the application. Use the generated C++ or Java SDK or disable
-AES for Lua integrations. The HMAC Lua client targets modern GameGuardian versions with Lua 5.3 bitwise
-support. It automatically synchronizes its signing timestamp with the server if the device clock is
-skewed, so a wrong phone clock does not cause `signature_required` errors. If GameGuardian does not
-forward the custom `x-ultima-*` headers, the client re-signs the same request and sends the signed
-fields in the URL query string, then in signed JSON body fields if needed; the server accepts any of
-the three locations. GameGuardian's Lua HTTP client does not validate HTTPS certificates, so keep
-the endpoint on HTTPS and treat the client as a licensing deterrent rather than a secure transport
-boundary. Embedded client material can be extracted, so this client is not a secure secret store.
-
 These controls raise the cost of casual tampering but are not a secret store: any key or credential
 embedded in a distributed client can be extracted from a determined attacker. Do not claim that
 HMAC or AES makes a client uncrackable.
@@ -349,7 +305,7 @@ Application API responses are also signed with a per-application ECDSA P-256 key
 server master secret. The panel keeps the private key server-side and exposes only the public key
 in the SDK generator and API docs; C++ and Java SDK clients verify the ECDSA-SHA256 signature over
 the response timestamp, echoed request nonce, path, and raw body hash before trusting or decrypting
-the response. GameGuardian Lua and the legacy MD5 `/connect` route do not verify these signatures.
+the response. The legacy MD5 `/connect` route does not verify these signatures.
 
 ### Application behavior and heartbeat
 
@@ -374,7 +330,7 @@ failure; API requests are rate-limited by IP and by key.
 
 ### Kuro-compatible legacy clients
 
-The SDK page can generate a legacy-compatible C++/ImGui, Java, or GameGuardian Lua request for:
+The SDK page can generate a legacy-compatible C++/ImGui or Java request for:
 
 ```http
 POST https://YOUR-APP-DOMAIN/api/v1/projects/YOUR-PROJECT-ID/applications/YOUR-APPLICATION-SLUG/connect
@@ -398,8 +354,8 @@ disabled by default); it does not use HMAC, AES-GCM, or ECDSA response signature
 
 The following minimal examples show the request body shape but omit the mandatory HMAC-SHA256
 signature headers; live API v1 requests without a valid signature are rejected. Use the generated
-modern C++ or Java SDK (or the GameGuardian Lua SDK), which include signing, validation, and
-heartbeat helpers. The legacy selection generates the Kuro-compatible C++/ImGui, Java, or Lua protocol.
+modern C++ or Java SDK, which include signing, validation, and heartbeat helpers. The legacy selection
+generates the Kuro-compatible C++/ImGui or Java protocol.
 
 ```ts
 type Validation = { valid: boolean; code: string; message: string };

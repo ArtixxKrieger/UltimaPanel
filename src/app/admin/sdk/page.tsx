@@ -83,7 +83,7 @@ export default async function SdkPage() {
     <div className="space-y-5">
       <PageHeader
         title="SDK & API"
-        description="Choose an application, protocol, and code format to generate product-bound client code for C++, Java, cURL, or GameGuardian Lua."
+        description="Choose an application, protocol, and code format to generate product-bound client code for C++, Java, or cURL."
       />
 
       <SdkConsole projectBase={projectBase} products={sdkProducts} />
@@ -151,16 +151,14 @@ export default async function SdkPage() {
               Every validation/heartbeat response is signed with a per-application ECDSA P-256 key; the panel keeps the private key server-side and the generated C++ and Java SDKs verify the response with the embedded public key.
               The generated C++ and Java SDKs include validation, heartbeat, HMAC, signed-response verification, and AES-GCM helpers.
               The Java client uses only the JDK, enforces HTTPS, disables redirects, caps response size, and retries
-              once on server clock skew. The Lua (GameGuardian) SDK supports validation, heartbeat, and HMAC signing,
-              but GameGuardian Lua cannot use AES-256-GCM; disable AES or use the C++ or Java SDK for encrypted
-              applications. Embedded key material can still be extracted from a distributed binary; these controls
+              once on server clock skew. Embedded key material can still be extracted from a distributed binary; these controls
               deter tampering but are not a secret trust boundary. Keep protected actions server-authorized.
             </p>
           </div>
           <div className="border-t border-line-soft pt-4">
             <p className="mb-1 font-medium text-fg">Kuro-compatible MD5 `/connect`</p>
             <p>
-              The generator provides this legacy form protocol for C++, Java, and Lua at an application-scoped{" "}
+              The generator provides this legacy form protocol for C++ and Java at an application-scoped{" "}
               <code className="mono text-fg">/api/v1/projects/&lt;id&gt;/applications/&lt;slug&gt;/connect</code> route. Its MD5 token and
               client-embedded compatibility secret are extractable; use the live JSON API for new integrations.
               The compatibility secret is derived from <code className="mono text-fg">APPLICATION_API_SECRET</code> (or the legacy <code className="mono text-fg">KEY_ENCRYPTION_SECRET</code>),

@@ -91,7 +91,7 @@ when adding routes, actions, tables, settings keys, or shared modules.
     search indexes, and seed rows. Add future schema changes as new files via
     `npx drizzle-kit generate --name <change>`; when custom SQL changes, also add the updated
     statement to a new migration so existing databases receive it. Keep the baseline idempotent.
-  - `sdk-templates.ts` — generated C++ / Java / cURL / GameGuardian Lua SDK templates (pure string builders);
+  - `sdk-templates.ts` — generated C++ / Java / cURL SDK templates (pure string builders);
     UI lives in `src/components/admin/sdk-generator.tsx`.
   - `feature-catalog.ts` — landing-page feature copy.
 - `src/components/admin/` — client/server admin UI. Server pages fetch data and pass props down.
@@ -181,28 +181,20 @@ Keep this list and `src/lib/two-factor-policy.ts` in sync when adding destructiv
 - Every application has `api_quota_per_minute` (default 1200, check 60–100000). Enforce it via `fastRateLimit` before license validation on API v1 and legacy `/connect`; expose it in product settings.
 - License duration tiers live in `products.license_options` and are validated with `normalizeLicenseOptions` (`src/lib/license-options.ts`); update `licenseOptions` in product actions and keep the product config cache invalidation tag. Lifetime (0 days) is generated only for owners and is never stored as a product option.
 - Public/auth hot paths must use `fastRateLimit` (never Postgres). Only low-volume 2FA `rateLimit` may use the Postgres fallback. Rejected-validation audit rows are deduplicated/capped; do not remove that guard.
-- Application API responses are signed with a per-application ECDSA P-256 key derived from the server master secret (`deriveApplicationResponsePublicKey`); headers are `x-ultima-response-timestamp`, `x-ultima-response-nonce`, and `x-ultima-response-signature` over path + timestamp + request nonce + raw-body SHA-256. C++/Java SDKs verify responses; Lua and legacy `/connect` do not. Never expose the derived private key.
+- Application API responses are signed with a per-application ECDSA P-256 key derived from the server master secret (`deriveApplicationResponsePublicKey`); headers are `x-ultima-response-timestamp`, `x-ultima-response-nonce`, and `x-ultima-response-signature` over path + timestamp + request nonce + raw-body SHA-256. C++/Java SDKs verify responses; legacy `/connect` does not. Never expose the derived private key.
 - Public API handlers must call `publicApiShouldShed(workspaceId)` before product/license DB work and return `apiLoadSheddingResponse()` (503, `retry-after`). Owner switch is `app_settings.public_api_mode` (`normal`/`shed`) with tag invalidation; env override is `PUBLIC_API_MODE=shed`; each workspace has a burst budget (`PUBLIC_API_WORKSPACE_BREAKER_PER_10S`, default max(50, ceiling/4)) and `PUBLIC_API_BREAKER_PER_10S` is the higher per-instance ceiling.
 - Client IP rate-limit and attribution keys come from `ipFromHeaders` in `src/lib/ip.ts`: on Vercel it trusts `x-vercel-forwarded-for`; elsewhere `TRUST_PROXY_IP_HEADERS=true` is required to trust `x-forwarded-for`/`x-real-ip`.
-- Product config cache (`getPublicProductConfig`) is keyed by workspace+slug; call `revalidateTag(publicProductConfigTag(workspaceId), { expire: 0 })` after product create/update/toggle/delete. Keep workspace public-id positive/negative cache bounded.
+- Product config cache (`getPublicProductConfig`) is keyed per workspace; call `revalidateTag(publicProductConfigTag(workspaceId), { expire: 0 })` after product create/update/toggle/delete. Keep workspace public-id positive/negative cache bounded.
 - See `docs/ATTACK_PLAYBOOK.md` for Vercel Firewall rules, monitoring, and incident steps. Vercel DDoS mitigation/WAF/Attack Mode/rate limits are available without Cloudflare; Attack Mode may block standalone API clients.
 
-## GameGuardian Lua / AES note
+## Application API signature compatibility
 
-- Lua SDK supports HMAC-SHA256 signing with automatic server-time sync/retry for skewed device clocks,
-  signed-query fallback (`ultima_timestamp`, `ultima_nonce`, `ultima_signature`), signed-body fallback
-  (`ultimaTimestamp`, `ultimaNonce`, `ultimaSignature`) when GameGuardian drops custom headers/query
-  strings, a pre-filled key confirmation prompt with retry on any validation failure, full server
-  license-state checks, and valid-key/HWID persistence without Android UUID access; it does **not**
-  support AES-256-GCM.
 - HMAC auth errors include `serverTime` so client SDKs can recover from device clock skew. Keep that
   field when editing `src/lib/application-security.ts` or `src/lib/application-api.ts`. HMAC verification
   accepts signature fields from `x-ultima-*` headers, query parameters, or signed JSON body fields;
-  keep all three paths working, and keep the server's fallback to body-field verification when
-  header/query signatures are missing or fail. The Lua SDK sends all three forms in one request and
-  retries after syncing `serverTime`.
-- Product settings and SDK page show a warning when AES is enabled; the Lua format is disabled for
-  AES protected applications. Keep this behavior when editing `product-dialog.tsx` or `sdk-generator.tsx`.
+  keep those paths working for backwards compatibility.
+- Product settings show an AES-256-GCM warning; cURL generation is disabled for AES-protected applications.
+  Keep this behavior when editing `product-dialog.tsx` or `sdk-generator.tsx`.
 
 ## Rust fast path
 

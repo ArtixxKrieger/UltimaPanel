@@ -54,7 +54,7 @@ project's **Firewall** section:
    - `/.env`, `/.git`, `/wp-admin`, `*.php`, `*.sql`, etc. → **Deny**.
 5. **Attack Mode (emergency only)**
    - Vercel Attack Mode challenges all browser traffic and is enabled for 1/6/24 hours.
-   - Standalone API clients (GameGuardian/C++ SDK) cannot solve browser challenges and may be
+   - Standalone API clients (C++ SDK) cannot solve browser challenges and may be
      blocked. If API availability matters, prefer custom rules for `/api/v1/*` and the owner load
      shedding switch; enable Attack Mode only when you accept temporarily pausing API clients.
 6. **Spend/usage controls** (Pro plan where available)

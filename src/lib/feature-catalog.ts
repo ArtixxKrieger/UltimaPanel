@@ -112,7 +112,7 @@ export const panelFeatureGroups = [
       },
       {
         title: "SDK generator & tester",
-        body: "Download C++, Java, cURL, or GameGuardian Lua clients and test keys live from the console.",
+        body: "Download C++, Java, or cURL clients and test keys live from the console.",
       },
     ],
   },

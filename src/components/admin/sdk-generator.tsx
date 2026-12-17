@@ -9,7 +9,6 @@ import "prismjs/components/prism-bash";
 import "prismjs/components/prism-c";
 import "prismjs/components/prism-cpp";
 import "prismjs/components/prism-java";
-import "prismjs/components/prism-lua";
 import { toast } from "sonner";
 import { CopyButton } from "@/components/copy-button";
 import { Button } from "@/components/ui/button";
@@ -21,7 +20,6 @@ import {
   jsonJavaSdk,
   kuroCppSdk,
   kuroJavaSdk,
-  luaGameGuardianSdk,
   type CodeFormat,
   type SdkProductOption as ProductOption,
   type SdkType,
@@ -82,7 +80,6 @@ export function SdkConsole({
   const endpoint = effectiveSdkType === "kuro" ? `${productBase}/connect` : `${productBase}/validate`;
   const heartbeatEndpoint = `${productBase}/heartbeat`;
   const curlAllowed = effectiveSdkType === "kuro" || !product.requireEncryption;
-  const luaAllowed = effectiveSdkType === "kuro" || !product.requireEncryption;
   const javaConfigSnippet = `UltimaLicenseClient client = new UltimaLicenseClient(
     UltimaLicenseClient.Config.builder()
         .validateEndpoint(${JSON.stringify(endpoint)})
@@ -112,9 +109,6 @@ ultima::LicenseClient client(config);`;
       return effectiveSdkType === "kuro"
         ? kuroCppSdk(endpoint, product)
         : jsonCppSdk(endpoint, heartbeatEndpoint, product);
-    }
-    if (format === "lua") {
-      return luaGameGuardianSdk(endpoint, heartbeatEndpoint, product, effectiveSdkType);
     }
     if (format === "java") {
       return effectiveSdkType === "kuro"
@@ -191,7 +185,6 @@ ultima::LicenseClient client(config);`;
           sdkType={effectiveSdkType}
           code={code}
           curlAllowed={curlAllowed}
-          luaAllowed={luaAllowed}
         />
       </Card>
 
@@ -239,29 +232,20 @@ function CodePanel({
   sdkType,
   code,
   curlAllowed,
-  luaAllowed,
 }: {
   sdkType: SdkType;
   code: (format: CodeFormat) => string;
   curlAllowed: boolean;
-  luaAllowed: boolean;
 }) {
   const [format, setFormat] = useState<CodeFormat>("cpp");
-  const displayedFormat: CodeFormat =
-    format === "curl" && !curlAllowed
-      ? "cpp"
-      : format === "lua" && !luaAllowed
-        ? "cpp"
-        : format;
+  const displayedFormat: CodeFormat = format === "curl" && !curlAllowed ? "cpp" : format;
   const source = code(displayedFormat);
   const grammar =
     displayedFormat === "cpp"
       ? Prism.languages.cpp
-      : displayedFormat === "lua"
-        ? Prism.languages.lua
-        : displayedFormat === "java"
-          ? Prism.languages.java
-          : Prism.languages.bash;
+      : displayedFormat === "java"
+        ? Prism.languages.java
+        : Prism.languages.bash;
   const highlighted = useMemo(
     () => (grammar ? Prism.tokenize(source, grammar) : source),
     [grammar, source],
@@ -282,21 +266,17 @@ function CodePanel({
     const anchor = document.createElement("a");
     anchor.href = url;
     anchor.download =
-      displayedFormat === "lua"
+      displayedFormat === "java"
         ? sdkType === "kuro"
-          ? "ultima-kuro-legacy-sdk.lua"
-          : "ultima-license-sdk.lua"
-        : displayedFormat === "java"
+          ? "UltimaKuroClient.java"
+          : "UltimaLicenseClient.java"
+        : displayedFormat === "cpp"
           ? sdkType === "kuro"
-            ? "UltimaKuroClient.java"
-            : "UltimaLicenseClient.java"
-          : displayedFormat === "cpp"
-            ? sdkType === "kuro"
-              ? "ultima-kuro-legacy-sdk.hpp"
-              : "ultima-license-sdk.hpp"
-            : sdkType === "kuro"
-              ? "ultima-kuro-connect.sh"
-              : "ultima-validate.sh";
+            ? "ultima-kuro-legacy-sdk.hpp"
+            : "ultima-license-sdk.hpp"
+          : sdkType === "kuro"
+            ? "ultima-kuro-connect.sh"
+            : "ultima-validate.sh";
     anchor.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -304,7 +284,7 @@ function CodePanel({
   return (
     <>
       <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-        <div className="grid w-full grid-cols-2 gap-0.5 rounded-lg border border-line bg-ink-2 p-0.5 sm:inline-flex sm:w-auto sm:gap-0" aria-label="Code format">
+        <div className="grid w-full grid-cols-3 gap-0.5 rounded-lg border border-line bg-ink-2 p-0.5 sm:inline-flex sm:w-auto sm:gap-0" aria-label="Code format">
           <button
             type="button"
             onClick={() => setFormat("cpp")}
@@ -321,17 +301,6 @@ function CodePanel({
             className={`min-w-0 rounded-md px-2 py-2 text-[11px] font-medium transition-colors sm:px-3 sm:py-1.5 sm:text-xs ${displayedFormat === "java" ? "bg-panel-2 text-fg" : "text-muted hover:text-fg"}`}
           >
             Java
-          </button>
-          <button
-            type="button"
-            onClick={() => setFormat("lua")}
-            aria-pressed={displayedFormat === "lua"}
-            disabled={!luaAllowed}
-            title={!luaAllowed ? "GameGuardian Lua cannot use AES-256-GCM. Disable AES encryption or choose the Kuro-compatible legacy SDK type." : undefined}
-            className={`min-w-0 rounded-md px-2 py-2 text-[11px] font-medium transition-colors sm:px-3 sm:py-1.5 sm:text-xs ${displayedFormat === "lua" ? "bg-panel-2 text-fg" : "text-muted hover:text-fg"} disabled:cursor-not-allowed disabled:opacity-40`}
-          >
-            <span className="sm:hidden">Lua</span>
-            <span className="hidden sm:inline">Lua (GameGuardian)</span>
           </button>
           <button
             type="button"
@@ -355,15 +324,6 @@ function CodePanel({
           </Button>
         </div>
       </div>
-      {!luaAllowed ? (
-        <div className="mx-4 mb-3 flex items-start gap-2 rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-[11px] leading-relaxed text-warning sm:mx-5">
-          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-          <p>
-            Lua (GameGuardian) is disabled because this application requires AES-256-GCM encryption. Turn off AES
-            encryption in Applications, use the C++ or Java SDK, or switch SDK type to Kuro-compatible legacy if legacy connect is enabled.
-          </p>
-        </div>
-      ) : null}
       <pre className="code-highlight max-h-[34rem] max-w-full overflow-auto whitespace-pre-wrap break-all rounded-b-xl bg-ink-2 p-3 text-[10px] leading-relaxed text-fg/85 sm:whitespace-pre sm:break-normal sm:p-4 sm:text-[11px]">
         <code>{typeof highlighted === "string" ? highlighted : renderPrismStream(highlighted, "sdk")}</code>
       </pre>
@@ -372,17 +332,7 @@ function CodePanel({
           <>
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" />
             <p>
-              Legacy MD5 compatibility only. The legacy route skips HMAC/AES protection, and the Lua sample checks
-              only the status and a non-empty token.
-            </p>
-          </>
-        ) : displayedFormat === "lua" ? (
-          <>
-            <Check className="mt-0.5 size-3.5 shrink-0 text-accent" />
-            <p>
-              The Lua script prompts each user for a key once, stores it in GameGuardian&apos;s files directory,
-              and creates a stable device ID automatically.
-              {sdkType === "json" && luaAllowed ? " HMAC request signing is included, but GameGuardian Lua cannot verify ECDSA response signatures; use C++ or Java for signed-response verification." : ""}
+              Legacy MD5 compatibility only. The legacy route skips HMAC/AES protection.
             </p>
           </>
         ) : displayedFormat === "java" ? (
@@ -413,15 +363,7 @@ function CodePanel({
           </>
         )}
       </div>
-      {displayedFormat === "lua" ? (
-        <p className="px-4 pb-4 text-[11px] leading-relaxed text-muted sm:px-5">
-          Paste the generated block at the top of your GameGuardian <code className="mono text-fg">.lua</code>{" "}
-          script. It validates once at start-up and exposes{" "}
-          <code className="mono text-fg">validateUltimaLicense(key, hwid)</code> and{" "}
-          <code className="mono text-fg">heartbeatUltimaLicense(key, hwid)</code> for manual or periodic checks.
-          AES-256-GCM is not available in GameGuardian Lua; use the C++ or Java SDK for encrypted applications.
-        </p>
-      ) : displayedFormat === "java" ? (
+      {displayedFormat === "java" ? (
         <p className="px-4 pb-4 text-[11px] leading-relaxed text-muted sm:px-5">
           Save as <code className="mono text-fg">UltimaLicenseClient.java</code> (or{" "}
           <code className="mono text-fg">UltimaKuroClient.java</code> for legacy mode) and call{" "}
