@@ -209,33 +209,53 @@ function ProductDialogSession({
         </div>
 
         <div className="rounded-xl border border-line-soft bg-ink-2 p-4">
-          <p className="text-xs font-medium text-fg">License options</p>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-fg">License options</p>
+              <p className="mt-1 text-[11px] leading-relaxed text-muted">
+                Duration in days and credits charged per key. Use 0 credits for a free tier.
+              </p>
+            </div>
+            <span className="shrink-0 rounded-full border border-line-soft bg-white/[0.04] px-2 py-0.5 text-[10px] font-semibold text-muted">
+              {licenseOptions.length}/20
+            </span>
+          </div>
           <input type="hidden" name="licenseOptions" value={JSON.stringify(serializedLicenseOptions)} />
-          <div className="mt-3 space-y-3">
+          <div className="mt-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.25rem] gap-2 px-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted/80">
+            <span>Days</span>
+            <span>Credits</span>
+            <span aria-hidden="true" />
+          </div>
+          <div className="mt-1.5 max-h-64 space-y-1.5 overflow-y-auto overscroll-contain pr-1">
             {licenseOptions.map((option, index) => (
-              <div key={index} className="flex items-end gap-2">
-                <div className="grid flex-1 gap-3 sm:grid-cols-2">
-                  <Field label="Duration (days)">
-                    <Input
-                      type="number"
-                      min={1}
-                      max={36500}
-                      value={option.days}
-                      onChange={(event) => updateOption(index, { days: event.target.value })}
-                      required
-                    />
-                  </Field>
-                  <Field label="Credits per key">
-                    <Input
-                      type="number"
-                      min={0}
-                      max={1_000_000_000}
-                      value={option.priceCredits}
-                      onChange={(event) => updateOption(index, { priceCredits: event.target.value })}
-                      required
-                    />
-                  </Field>
-                </div>
+              <div
+                key={index}
+                className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.25rem] items-center gap-2"
+              >
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={36500}
+                  value={option.days}
+                  onChange={(event) => updateOption(index, { days: event.target.value })}
+                  aria-label={`Duration in days for option ${index + 1}`}
+                  title="Duration (days)"
+                  required
+                  className="px-3"
+                />
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={1_000_000_000}
+                  value={option.priceCredits}
+                  onChange={(event) => updateOption(index, { priceCredits: event.target.value })}
+                  aria-label={`Credits per key for option ${index + 1}`}
+                  title="Credits per key"
+                  required
+                  className="px-3"
+                />
                 <Button
                   type="button"
                   variant="ghost"
@@ -243,17 +263,29 @@ function ProductDialogSession({
                   onClick={() => removeOption(index)}
                   disabled={licenseOptions.length <= 1}
                   aria-label={`Remove ${option.days ? formatLicenseDuration(Number(option.days)) : "duration"} option`}
-                  className="mb-0.5 text-muted hover:bg-danger/10 hover:text-danger"
+                  title="Remove option"
+                  className="size-9 text-muted hover:bg-danger/10 hover:text-danger sm:size-8"
                 >
-                  <Trash2 className="size-4" />
+                  <Trash2 className="size-3.5" />
                 </Button>
               </div>
             ))}
           </div>
-          <Button type="button" variant="secondary" size="sm" onClick={addOption} disabled={licenseOptions.length >= 20} className="mt-3">
-            <Plus className="size-3.5" />
-            Add duration option
-          </Button>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line-soft pt-3">
+            <p className="text-[10px] leading-relaxed text-muted">
+              {licenseOptions.length >= 20 ? "Maximum of 20 options reached." : "Add up to 20 duration tiers."}
+            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={addOption}
+              disabled={licenseOptions.length >= 20}
+            >
+              <Plus className="size-3.5" />
+              Add duration option
+            </Button>
+          </div>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
