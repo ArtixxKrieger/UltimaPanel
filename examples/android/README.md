@@ -25,13 +25,24 @@ Minimal Android app showing how to consume `com.ultimapanel:ultima-license-sdk` 
    ultimaResponsePublicKeySpki=YOUR_RESPONSE_PUBLIC_KEY
    ultimaRequireEncryption=false
    ultimaHeartbeatSeconds=60
+# Optional: 64-character SHA-256 of the APK signing certificate; empty disables the pin.
+ultimaExpectedSigningCertSha256=
    ```
 
 3. Open `examples/android` in Android Studio, sync Gradle, and run the app on a device/emulator.
 
-The sample stores a random stable installation ID in `SharedPreferences` and calls
-`validateLicense(...)` / `heartbeatLicense(...)` off the UI thread. It uses plain framework
+The sample stores only a random stable installation ID in `SharedPreferences`; it does not persist
+the entered license key. Do not store license keys in plain `SharedPreferences` or logs. If an app
+must remember a key, keep it private to the app and protect it with Android Keystore-backed storage
+(or require the user to enter it again). The sample calls `validateLicense(...)` /
+`heartbeatLicense(...)` off the UI thread. It uses plain framework
 `android.app.Activity` views so it has no AndroidX dependency beyond the Android Gradle Plugin.
+The optional certificate pin fails closed when configured and mismatched. Debugger, root, emulator,
+and Frida indicators are displayed as local risk signals; they are not proof of a clean device and
+can be bypassed by patching the app. Refresh the certificate pin whenever the release signing key
+changes.
 
-**Security note:** any HMAC/encryption key embedded in the app can be extracted; keep valuable
-checks server-side where possible.
+**Security note:** endpoint obfuscation and embedded HMAC/AES keys are recoverable from a distributed
+app; HMAC does not prove that a request came from the official app. ECDSA response verification can
+reject a simple fake server only while the client is unpatched and its verifier is intact. Keep
+authorization server-side. Rotate application secrets and regenerate clients if an app build leaks.

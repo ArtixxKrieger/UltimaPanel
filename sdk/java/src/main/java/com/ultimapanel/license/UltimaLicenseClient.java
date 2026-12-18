@@ -336,9 +336,7 @@ public final class UltimaLicenseClient {
                     if (connection != null) connection.disconnect();
                 }
 
-                boolean signedResponse = responseTimestamp != null && !responseTimestamp.isEmpty()
-                    && responseNonce != null && !responseNonce.isEmpty()
-                    && responseSignature != null && !responseSignature.isEmpty();
+                boolean signedResponse = hasResponseSignatureHeaders(responseTimestamp, responseNonce, responseSignature);
                 if (signedResponse) {
                     if (!verifyResponseSignature(path, responseBody, responseTimestamp, responseNonce, responseSignature, nonce)) {
                         result.code = "invalid_response_signature";
@@ -395,7 +393,13 @@ public final class UltimaLicenseClient {
         }
     }
 
-    private boolean verifyResponseSignature(
+    static boolean hasResponseSignatureHeaders(String timestamp, String nonce, String signature) {
+        return timestamp != null && !timestamp.isEmpty()
+            && nonce != null && !nonce.isEmpty()
+            && signature != null && !signature.isEmpty();
+    }
+
+    boolean verifyResponseSignature(
         String path,
         String body,
         String timestamp,

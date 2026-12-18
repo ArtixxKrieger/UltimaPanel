@@ -87,3 +87,6 @@ secrets.
 
 **Security note:** any HMAC/encryption key embedded in a distributed app can be extracted. These
 controls raise the cost of casual tampering; they are not a secret trust boundary.
+HMAC does not prove the client is official. Response-signature verification rejects a simple fake
+server only when the app and verifier have not been patched. Keep authorization server-side; rotate
+application secrets and regenerate clients after a leak.

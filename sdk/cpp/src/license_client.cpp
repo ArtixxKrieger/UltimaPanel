@@ -189,7 +189,7 @@ std::string makeNonce() {
     return base64UrlEncode(bytes.data(), bytes.size());
 }
 
-bool verifyResponseSignature(
+bool verifyResponseSignatureInternal(
     const std::string& path,
     const std::string& body,
     const std::map<std::string, std::string>& headers,
@@ -350,8 +350,11 @@ bool hasResponseSignature(const std::map<std::string, std::string>& headers) {
     const auto timestamp = headers.find("x-ultima-response-timestamp");
     const auto nonce = headers.find("x-ultima-response-nonce");
     const auto signature = headers.find("x-ultima-response-signature");
-    return timestamp != headers.end() && nonce != headers.end() && signature != headers.end() &&
-        !timestamp->second.empty() && !nonce->second.empty() && !signature->second.empty();
+    return detail::hasResponseSignatureHeaders(
+        timestamp == headers.end() ? "" : timestamp->second,
+        nonce == headers.end() ? "" : nonce->second,
+        signature == headers.end() ? "" : signature->second
+    );
 }
 
 } // namespace
@@ -392,6 +395,29 @@ std::string requestCanonical(
     const std::string& body
 ) {
     return "POST\n" + path + "\n" + timestamp + "\n" + nonce + "\n" + sha256Hex(body);
+}
+
+bool hasResponseSignatureHeaders(const std::string& timestamp, const std::string& nonce, const std::string& signature) {
+    return !timestamp.empty() && !nonce.empty() && !signature.empty();
+}
+
+bool verifyResponseSignature(
+    const std::string& path,
+    const std::string& body,
+    const std::string& timestamp,
+    const std::string& nonce,
+    const std::string& signature,
+    const std::string& requestNonce,
+    const std::string& responsePublicKeySpki
+) {
+    std::map<std::string, std::string> headers{
+        {"x-ultima-response-timestamp", timestamp},
+        {"x-ultima-response-nonce", nonce},
+        {"x-ultima-response-signature", signature},
+    };
+    LicenseClientConfig config;
+    config.response_public_key_spki = responsePublicKeySpki;
+    return verifyResponseSignatureInternal(path, body, headers, requestNonce, config);
 }
 
 } // namespace detail
@@ -605,7 +631,7 @@ ValidationResult LicenseClient::requestLicense(
 
         const bool signedResponse = hasResponseSignature(response.headers);
         if (signedResponse) {
-            if (!verifyResponseSignature(path, response.body, response.headers, nonce, config_)) {
+            if (!verifyResponseSignatureInternal(path, response.body, response.headers, nonce, config_)) {
                 result.code = "invalid_response_signature";
                 result.message = "The server response signature is invalid.";
                 return result;
@@ -623,14 +649,14 @@ ValidationResult LicenseClient::requestLicense(
                 result.message = "The server returned an invalid response.";
                 return result;
             }
-            if (signedResponse && config_.require_encryption) {
-                const bool envelope = json.is_object() && json.value("v", 0) == 1 &&
-                    json.contains("iv") && json.contains("ciphertext") && json.contains("tag");
-                if (!envelope) {
-                    result.code = "bad_response";
-                    result.message = "Could not decrypt the server response.";
-                    return result;
-                }
+            const bool encryptedEnvelope = json.is_object() && json.value("v", 0) == 1 &&
+                json.contains("iv") && json.contains("ciphertext") && json.contains("tag");
+            if (httpStatus >= 200 && httpStatus < 300 && config_.require_encryption && !encryptedEnvelope) {
+                result.code = "bad_response";
+                result.message = "Could not decrypt the server response.";
+                return result;
+            }
+            if (signedResponse && config_.require_encryption && encryptedEnvelope) {
                 std::string decrypted;
                 if (!decryptBody(response.body, path, config_, decrypted)) {
                     result.code = "bad_response";

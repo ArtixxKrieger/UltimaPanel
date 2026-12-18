@@ -299,13 +299,13 @@ When **Encrypt SDK endpoints and signing paths** is enabled (the default), gener
 do not contain the panel URL or signing path as readable strings. Each application and secret version
 gets its own protection profile (AES-256-GCM key shares, mask, rotation, KDF choice, and a uniquely
 named decoder) derived from the panel master secret; each value is bound to its purpose with
-`ultima-sdk-string:v2` AAD. The client decrypts and authenticates it at runtime, and tampering makes
-decryption fail closed. The packaged `sdk/cpp` and `sdk/java` libraries expose
+`ultima-sdk-string:v2` AAD. The standalone SDK also transforms its embedded profile representation.
+The client decrypts and authenticates it at runtime, and tampering makes decryption fail closed. The packaged `sdk/cpp` and `sdk/java` libraries expose
 `decodeProtectedSdkString` / `decodeProtectedEndpoint` with the generated profile token for the Generic
-SDK config snippet. Because every owner/application gets different keys, masks, rotation, KDF, and
-decoder code, a cracker built for one app does not carry over to another. This is string obfuscation:
-a determined reverse engineer can still extract embedded keys and patch client code. Regenerate
-clients after toggling the option or rotating application secrets.
+SDK config snippet. Endpoint protection is obfuscation and raises the effort of static inspection;
+the decoder and profile ship in the client, so a determined analyst can recover the URL at runtime
+or by reversing the client. It is not a secrecy or client-authentication boundary. Regenerate clients
+after toggling the option or rotating application secrets.
 
 For the generated modern C++ header, the client project needs libcurl, OpenSSL, and
 `nlohmann/json`. Include the downloaded header, call `curl_global_init(CURL_GLOBAL_DEFAULT)` once
@@ -323,8 +323,13 @@ verify/decrypt encrypted responses when required. Regenerate the Java file after
 application slug, protocol settings, or client version.
 
 These controls raise the cost of casual tampering but are not a secret store: any key or credential
-embedded in a distributed client can be extracted from a determined attacker. Do not claim that
-HMAC or AES makes a client uncrackable.
+embedded in a distributed client can be extracted. HMAC does not prove that a request came from an
+official client. Response signature verification can reject a simple fake server only while the
+client and verifier remain unpatched. Client-side checks can be patched; server-side authorization
+remains authoritative. Rotate application secrets and regenerate SDK clients if a client is leaked or modified.
+For Android integrations, do not persist license keys in plain `SharedPreferences` or write them to
+logs. Prefer not to persist them; if persistence is required, use device-private Keystore-backed
+storage. The included Android example stores only its stable installation ID.
 
 Application API responses are also signed with a per-application ECDSA P-256 key derived from the
 server master secret. The panel keeps the private key server-side and exposes only the public key

@@ -147,9 +147,9 @@ export async function handleApplicationRequest(
   const respond = (payload: unknown, status = 200) => {
     try {
       return applicationResponse(payload, product, pathname, status, requestNonce);
-    } catch (error) {
+    } catch {
       return plainError(
-        error instanceof Error ? error.message : "Application API protection is unavailable.",
+        "Application API protection is unavailable.",
         "api_protection_unavailable",
         503,
       );

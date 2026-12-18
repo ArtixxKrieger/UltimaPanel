@@ -53,10 +53,10 @@ AES-256-GCM encrypts and authenticates request and response bodies. The SDK gene
 selected application's endpoint and includes validation and heartbeat helpers for C++, Java, and signed
 cURL scripts (when AES is disabled). By default, generated C++ and Java SDKs store endpoint URLs and
 signing paths as AES-256-GCM encrypted strings using a unique per-owner/application protection profile
-(independent key shares, mask, rotation, KDF, and decoder shape) and decrypt them at runtime, so basic
-string/hex inspection or a single decoder cracker cannot read or swap the panel URL across apps. You
-can disable **Encrypt SDK endpoints and signing paths** per application; changing the option or rotating
-secrets requires regenerating SDK clients. For dependency-based integration, use
+(independent key shares, mask, rotation, KDF, and decoder shape) and decrypt them at runtime. This makes
+basic static inspection less straightforward. The URL remains recoverable from a distributed client because the
+decoder and profile are included. You can disable **Encrypt SDK endpoints and signing paths** per
+application; changing the option or rotating secrets requires regenerating SDK clients. For dependency-based integration, use
 the packaged libraries in [`sdk/java`](./sdk/java) (Maven/Gradle) and [`sdk/cpp`](./sdk/cpp)
 (CMake) with the config values shown under **SDK & API → Generic SDK config**; samples live in
 [`examples/android`](./examples/android) and [`examples/cpp`](./examples/cpp). The Java
@@ -65,9 +65,12 @@ includes HMAC-SHA256 and AES-256-GCM support, and retries once on server clock s
 caps response/header sizes and JSON nesting depth and verifies signed responses. Heartbeat is periodic
 revalidation, not a server session or remote process-termination feature. Embedded client key
 material can be extracted; these controls deter tampering but are not an uncrackable security
-boundary. Successful API responses are signed with a per-application ECDSA P-256 key (DER,
+boundary. Embedded HMAC/AES keys are extractable, and HMAC does not prove a request came from the
+official or untampered client. Successful API responses are signed with a per-application ECDSA P-256 key (DER,
 base64url) over the path, timestamp, request nonce, and raw body hash; the C++ and Java SDKs verify
-the signature before trusting or decrypting the response.
+the signature before trusting or decrypting the response. That protection depends on an unpatched
+client with an intact verifier; a determined user can patch client-side checks. Server-side license
+authorization remains authoritative. Rotate application secrets and regenerate SDK clients if one leaks.
 
 The matching heartbeat endpoint is
 `POST /api/v1/projects/{projectId}/applications/{applicationSlug}/heartbeat`. Older

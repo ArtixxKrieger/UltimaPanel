@@ -47,6 +47,11 @@ android {
         )
         buildConfigField("boolean", "ULTIMA_REQUIRE_ENCRYPTION", prop("ultimaRequireEncryption", "false"))
         buildConfigField("int", "ULTIMA_HEARTBEAT_SECONDS", prop("ultimaHeartbeatSeconds", "60"))
+        buildConfigField(
+            "String",
+            "ULTIMA_EXPECTED_SIGNING_CERT_SHA256",
+            quote(prop("ultimaExpectedSigningCertSha256", "")),
+        )
     }
 
     buildFeatures {

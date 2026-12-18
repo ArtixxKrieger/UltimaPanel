@@ -47,14 +47,19 @@ export function sdkEndpoints(projectBase: string, slug: string) {
   };
 }
 
-function cppByteArray(hex: string): string {
-  const bytes = hex.match(/.{2}/g) ?? [];
-  return `{${bytes.map((byte) => `0x${byte.toLowerCase()}`).join(", ")}}`;
-}
-
-function javaByteArray(hex: string): string {
-  const bytes = hex.match(/.{2}/g) ?? [];
-  return `new byte[]{${bytes.map((byte) => `(byte)0x${byte.toLowerCase()}`).join(", ")}}`;
+// The standalone SDKs embed a transformed profile blob so it is not an immediately
+// recognizable Base64 token in a binary. This is obfuscation; the client still has
+// everything required to reverse it at runtime.
+function standaloneProfileBlob(profile: SdkStringProtectionProfile): string {
+  const bytes = Buffer.from(profile.token, "base64url");
+  const transformed = Buffer.alloc(bytes.length);
+  for (let index = 0; index < bytes.length; index += 1) {
+    const mask = (0xa7 + index * 29) & 0xff;
+    const value = bytes[index] ^ mask;
+    const shift = index % 7 + 1;
+    transformed[index] = ((value << shift) | (value >> (8 - shift))) & 0xff;
+  }
+  return transformed.toString("base64url");
 }
 
 function cppKdfExpression(profile: SdkStringProtectionProfile) {
@@ -70,9 +75,11 @@ function cppSdkStringSupportCode(
   endpointFunctions: string,
 ) {
   const decodeName = `decodeSdkString_${profile.suffix}`;
-  return `inline constexpr char kSdkStringProfile[] = ${JSON.stringify(profile.token)};
+  const profileName = `k${profile.suffix}Data`;
+  const rotateName = `rotate_${profile.suffix}`;
+  return `inline constexpr char ${profileName}[] = ${JSON.stringify(standaloneProfileBlob(profile))};
 
-inline unsigned char sdkRotateRight(unsigned char value, int amount) {
+inline unsigned char ${rotateName}(unsigned char value, int amount) {
     const int shift = amount & 7;
     return shift == 0 ? value : static_cast<unsigned char>((value >> shift) | (value << (8 - shift)));
 }
@@ -81,14 +88,20 @@ inline std::string ${decodeName}(const std::string& payload, const std::string& 
     std::vector<unsigned char> encoded;
     if (payload.empty() || !base64UrlDecode(payload, encoded) || encoded.size() < 29 || encoded.size() > 4096) return {};
     std::vector<unsigned char> profile;
-    if (!base64UrlDecode(kSdkStringProfile, profile) || profile.size() != 99 || profile[0] != 1) return {};
+    if (!base64UrlDecode(${profileName}, profile) || profile.size() != 99) return {};
+    for (std::size_t index = 0; index < profile.size(); ++index) {
+        const int shift = static_cast<int>(index % 7) + 1;
+        const unsigned char value = static_cast<unsigned char>((profile[index] >> shift) | (profile[index] << (8 - shift)));
+        profile[index] = static_cast<unsigned char>(value ^ ((0xa7 + index * 29) & 0xff));
+    }
+    if (profile[0] != 1) return {};
     static constexpr char hex[] = "0123456789abcdef";
     std::string label;
     for (std::size_t i = 3; i < 19; ++i) { label.push_back(hex[profile[i] >> 4]); label.push_back(hex[profile[i] & 15]); }
     std::vector<unsigned char> blob(encoded.size());
     for (std::size_t index = 0; index < encoded.size(); ++index) {
         blob[index] = static_cast<unsigned char>(
-            sdkRotateRight(encoded[index], profile[2]) ^ profile[19 + (index % 16)]
+            ${rotateName}(encoded[index], profile[2]) ^ profile[19 + (index % 16)]
         );
     }
     const std::size_t ivSize = 12;
@@ -133,7 +146,9 @@ ${endpointFunctions}`;
 
 function kuroCppSdkStringSupportCode(profile: SdkStringProtectionProfile, endpointExpr: string) {
   const decodeName = `sdkDecodeSdkString_${profile.suffix}`;
-  return `inline constexpr char kSdkStringProfile[] = ${JSON.stringify(profile.token)};
+  const profileName = `k${profile.suffix}Data`;
+  const rotateName = `rotate_${profile.suffix}`;
+  return `inline constexpr char ${profileName}[] = ${JSON.stringify(standaloneProfileBlob(profile))};
 
 inline bool sdkBase64UrlDecode(const std::string& value, std::vector<unsigned char>& output) {
     std::string encoded = value;
@@ -153,7 +168,7 @@ inline bool sdkBase64UrlDecode(const std::string& value, std::vector<unsigned ch
     return true;
 }
 
-inline unsigned char sdkRotateRight(unsigned char value, int amount) {
+inline unsigned char ${rotateName}(unsigned char value, int amount) {
     const int shift = amount & 7;
     return shift == 0 ? value : static_cast<unsigned char>((value >> shift) | (value << (8 - shift)));
 }
@@ -162,14 +177,20 @@ inline std::string ${decodeName}(const std::string& payload, const std::string& 
     std::vector<unsigned char> encoded;
     if (payload.empty() || !sdkBase64UrlDecode(payload, encoded) || encoded.size() < 29 || encoded.size() > 4096) return {};
     std::vector<unsigned char> profile;
-    if (!sdkBase64UrlDecode(kSdkStringProfile, profile) || profile.size() != 99 || profile[0] != 1) return {};
+    if (!sdkBase64UrlDecode(${profileName}, profile) || profile.size() != 99) return {};
+    for (std::size_t index = 0; index < profile.size(); ++index) {
+        const int shift = static_cast<int>(index % 7) + 1;
+        const unsigned char value = static_cast<unsigned char>((profile[index] >> shift) | (profile[index] << (8 - shift)));
+        profile[index] = static_cast<unsigned char>(value ^ ((0xa7 + index * 29) & 0xff));
+    }
+    if (profile[0] != 1) return {};
     static constexpr char hex[] = "0123456789abcdef";
     std::string label;
     for (std::size_t i = 3; i < 19; ++i) { label.push_back(hex[profile[i] >> 4]); label.push_back(hex[profile[i] & 15]); }
     std::vector<unsigned char> blob(encoded.size());
     for (std::size_t index = 0; index < encoded.size(); ++index) {
         blob[index] = static_cast<unsigned char>(
-            sdkRotateRight(encoded[index], profile[2]) ^ profile[19 + (index % 16)]
+            ${rotateName}(encoded[index], profile[2]) ^ profile[19 + (index % 16)]
         );
     }
     const std::size_t ivSize = 12;
@@ -216,13 +237,15 @@ inline const std::string& sdkConnectEndpoint() {
 }
 
 function javaSdkStringConstants(profile: SdkStringProtectionProfile) {
-  return `    private static final String SDK_STRING_PROFILE = ${JSON.stringify(profile.token)};`;
+  return `    private static final String P_${profile.suffix.toUpperCase()}_DATA = ${JSON.stringify(standaloneProfileBlob(profile))};`;
 }
 
 function javaSdkStringMethod(profile: SdkStringProtectionProfile) {
   const decodeName = `decodeSdkString_${profile.suffix}`;
+  const profileName = `P_${profile.suffix.toUpperCase()}_DATA`;
+  const rotateName = `rotate_${profile.suffix}`;
   const kdf = javaKdfExpression(profile);
-  return `    private static int sdkRotateRight(int value, int amount) {
+  return `    private static int ${rotateName}(int value, int amount) {
         int shift = amount & 7;
         return shift == 0
             ? value & 0xff
@@ -234,15 +257,21 @@ function javaSdkStringMethod(profile: SdkStringProtectionProfile) {
         try {
             byte[] encoded = base64UrlDecode(payload);
             if (encoded == null || encoded.length < 29 || encoded.length > 4096) return null;
-            byte[] profile = base64UrlDecode(SDK_STRING_PROFILE);
-            if (profile == null || profile.length != 99 || profile[0] != 1) return null;
+            byte[] profile = base64UrlDecode(${profileName});
+            if (profile == null || profile.length != 99) return null;
+            for (int index = 0; index < profile.length; index++) {
+                int shift = index % 7 + 1;
+                int value = ((profile[index] & 0xff) >>> shift) | ((profile[index] & 0xff) << (8 - shift));
+                profile[index] = (byte) ((value & 0xff) ^ ((0xa7 + index * 29) & 0xff));
+            }
+            if (profile[0] != 1) return null;
             StringBuilder labelBuilder = new StringBuilder(32);
             for (int i = 3; i < 19; i++) labelBuilder.append(String.format(java.util.Locale.ROOT, "%02x", profile[i] & 0xff));
             String label = labelBuilder.toString();
             byte[] blob = new byte[encoded.length];
             for (int index = 0; index < encoded.length; index++) {
                 blob[index] = (byte) (
-                    sdkRotateRight(encoded[index] & 0xff, profile[2] & 0xff)
+                    ${rotateName}(encoded[index] & 0xff, profile[2] & 0xff)
                         ^ (profile[19 + (index % 16)] & 0xff)
                 );
             }
@@ -274,6 +303,25 @@ function javaSdkStringMethod(profile: SdkStringProtectionProfile) {
     }`;
 }
 
+function omitUnusedCppEncryption(source: string): string {
+  return source
+    .replace(/inline constexpr char kEncryptionKeyHex\[\] = [^;]+;\r?\n/, "")
+    .replace(/inline std::string requestAad\([\s\S]*?\ninline ValidationResult requestLicense\(/, "inline ValidationResult requestLicense(")
+    .replace(/    if \(kRequireEncryption && !encryptBody\(plainBody, path, requestBody\)\) \{[\s\S]*?\n    \}\n/, "")
+    .replace(/        const bool encryptedEnvelope = [\s\S]*?(?=\n        result\.code = json\.value)/, "");
+}
+
+function omitUnusedJavaEncryption(source: string): string {
+  return source
+    .replace(/import javax\.crypto\.Cipher;\r?\n/, "")
+    .replace(/import javax\.crypto\.spec\.GCMParameterSpec;\r?\n/, "")
+    .replace(/    private static final String ENCRYPTION_KEY_HEX = [^;]+;\r?\n/, "")
+    .replace(/    private static final int MAX_CIPHERTEXT_BYTES = \d+;\r?\n/, "")
+    .replace(/                String requestBody;\r?\n                if \(REQUIRE_ENCRYPTION\) \{[\s\S]*?\r?\n                \}\r?\n                String timestamp =/, "                String requestBody = plainBody;\n                String timestamp =")
+    .replace(/        if \(!REQUIRE_ENCRYPTION\) return json;[\s\S]*?        return inner;/, "        return json;")
+    .replace(/    private static String requestAad\([\s\S]*?(?=    static final class Json)/, "");
+}
+
 export function jsonCppSdk(
   endpoint: string,
   heartbeatEndpoint: string,
@@ -299,7 +347,7 @@ export function jsonCppSdk(
   const cppSupport = profile
     ? cppSdkStringSupportCode(profile, cppEndpointFunctions)
     : cppEndpointFunctions;
-  return `#pragma once
+  const generated = `#pragma once
 #include <curl/curl.h>
 #include <algorithm>
 #include <array>
@@ -769,8 +817,14 @@ inline ValidationResult requestLicense(
             result.message = "The server returned an invalid response.";
             return result;
         }
-        if (kRequireEncryption && json.is_object() && json.value("v", 0) == 1
-            && json.contains("iv") && json.contains("ciphertext") && json.contains("tag")) {
+        const bool encryptedEnvelope = json.is_object() && json.value("v", 0) == 1 &&
+            json.contains("iv") && json.contains("ciphertext") && json.contains("tag");
+        if (httpStatus >= 200 && httpStatus < 300 && kRequireEncryption && !encryptedEnvelope) {
+            result.code = "bad_response";
+            result.message = "Could not decrypt the server response.";
+            return result;
+        }
+        if (signedResponse && kRequireEncryption && encryptedEnvelope) {
             std::string decrypted;
             if (!decryptBody(response.body, path, decrypted)) {
                 result.code = "bad_response";
@@ -821,6 +875,7 @@ inline ValidationResult heartbeatLicense(const std::string& key, const std::stri
 
 } // namespace ultima
 `;
+  return product.requireEncryption ? generated : omitUnusedCppEncryption(generated);
 }
 
 export function kuroCppSdk(endpoint: string, product: SdkProductOption) {
@@ -1365,7 +1420,7 @@ export function jsonJavaSdk(
       : JSON.stringify(plain);
   const javaSupportConstants = profile ? javaSdkStringConstants(profile) : "";
   const javaSupportMethod = profile ? javaSdkStringMethod(profile) : "";
-  return String.raw`import java.io.ByteArrayOutputStream;
+  const generated = String.raw`import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -1796,6 +1851,7 @@ ${javaSupportMethod}
 ${javaJsonSupport()}
 }
 `;
+  return product.requireEncryption ? generated : omitUnusedJavaEncryption(generated);
 }
 
 export function kuroJavaSdk(endpoint: string, product: SdkProductOption) {

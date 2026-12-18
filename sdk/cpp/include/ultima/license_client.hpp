@@ -41,6 +41,16 @@ std::string requestCanonical(
     const std::string& nonce,
     const std::string& body
 );
+bool hasResponseSignatureHeaders(const std::string& timestamp, const std::string& nonce, const std::string& signature);
+bool verifyResponseSignature(
+    const std::string& path,
+    const std::string& body,
+    const std::string& timestamp,
+    const std::string& nonce,
+    const std::string& signature,
+    const std::string& request_nonce,
+    const std::string& response_public_key_spki
+);
 } // namespace detail
 
 // Decode an endpoint or string protected by Ultima Panel's SDK string protection.

@@ -38,6 +38,16 @@ public final class MainActivity extends Activity {
         setContentView(root);
 
         try {
+            if (!AndroidClientGuards.signingCertificateMatches(
+                    this,
+                    BuildConfig.ULTIMA_EXPECTED_SIGNING_CERT_SHA256
+                )) {
+                statusView.setText("The installed app signing certificate does not match the configured pin.");
+                keyInput.setEnabled(false);
+                validateButton.setEnabled(false);
+                heartbeatButton.setEnabled(false);
+                return;
+            }
             client = new UltimaLicenseClient(
                 UltimaLicenseClient.Config.builder()
                     .validateEndpoint(BuildConfig.ULTIMA_VALIDATE_ENDPOINT)
@@ -79,6 +89,10 @@ public final class MainActivity extends Activity {
                 + "\nVersion: " + BuildConfig.ULTIMA_APP_VERSION
                 + "\nHWID: " + hwid
                 + "\nEncrypted: " + BuildConfig.ULTIMA_REQUIRE_ENCRYPTION
+                + "\nDebugger indicator: " + AndroidClientGuards.debuggerDetected()
+                + "\nRoot indicator: " + AndroidClientGuards.rootIndicatorsDetected()
+                + "\nEmulator indicator: " + AndroidClientGuards.emulatorIndicatorsDetected()
+                + "\nFrida indicator: " + AndroidClientGuards.fridaIndicatorsDetected()
         );
         configInfo.setPadding(0, dp(12), 0, dp(12));
         root.addView(configInfo, matchWidth());
@@ -141,6 +155,7 @@ public final class MainActivity extends Activity {
     }
 
     private String stableHwid() {
+        // Only the installation ID is persisted here; never persist the license key.
         SharedPreferences preferences = getSharedPreferences("ultima_example", Context.MODE_PRIVATE);
         String existing = preferences.getString("hwid", null);
         if (existing != null && !existing.isEmpty()) return existing;
