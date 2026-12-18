@@ -396,6 +396,49 @@ std::string requestCanonical(
 
 } // namespace detail
 
+std::string decodeProtectedSdkString(
+    const std::string& payload,
+    const std::string& purpose,
+    const std::string& key_material_hex,
+    const std::string& product_slug
+) {
+    std::vector<unsigned char> blob;
+    if (payload.empty() || !base64UrlDecode(payload, blob) || blob.size() < 29 || blob.size() > 4096) return {};
+    const auto secret = fromHex(key_material_hex);
+    if (secret.empty()) return {};
+    const std::string aad = std::string("ultima-sdk-string:v1:") + product_slug + ":" + purpose;
+    std::array<unsigned char, EVP_MAX_MD_SIZE> key{};
+    unsigned int keyLength = 0;
+    if (HMAC(EVP_sha256(), secret.data(), static_cast<int>(secret.size()),
+        reinterpret_cast<const unsigned char*>(aad.data()), aad.size(), key.data(), &keyLength) == nullptr ||
+        keyLength != 32) return {};
+    const std::size_t ivSize = 12;
+    const std::size_t tagSize = 16;
+    if (blob.size() <= ivSize + tagSize) return {};
+    const std::size_t ciphertextSize = blob.size() - ivSize - tagSize;
+    EVP_CIPHER_CTX* context = EVP_CIPHER_CTX_new();
+    if (!context) return {};
+    std::string plain(ciphertextSize + 16, '\0');
+    int length = 0;
+    int total = 0;
+    bool ok = EVP_DecryptInit_ex(context, EVP_aes_256_gcm(), nullptr, nullptr, nullptr) == 1 &&
+        EVP_CIPHER_CTX_ctrl(context, EVP_CTRL_GCM_SET_IVLEN, static_cast<int>(ivSize), nullptr) == 1 &&
+        EVP_DecryptInit_ex(context, nullptr, nullptr, key.data(), blob.data()) == 1 &&
+        EVP_DecryptUpdate(context, nullptr, &length,
+            reinterpret_cast<const unsigned char*>(aad.data()), static_cast<int>(aad.size())) == 1 &&
+        EVP_DecryptUpdate(context, reinterpret_cast<unsigned char*>(&plain[0]), &length,
+            blob.data() + ivSize, static_cast<int>(ciphertextSize)) == 1;
+    total = length;
+    if (ok) ok = EVP_CIPHER_CTX_ctrl(context, EVP_CTRL_GCM_SET_TAG, static_cast<int>(tagSize),
+        const_cast<unsigned char*>(blob.data() + ivSize + ciphertextSize)) == 1;
+    if (ok) ok = EVP_DecryptFinal_ex(context, reinterpret_cast<unsigned char*>(&plain[0]) + total, &length) == 1;
+    total += length;
+    EVP_CIPHER_CTX_free(context);
+    if (!ok) return {};
+    plain.resize(static_cast<std::size_t>(total));
+    return plain;
+}
+
 LicenseClient::LicenseClient(LicenseClientConfig config) : config_(std::move(config)) {
     validate_path_ = detail::pathFromUrl(config_.validate_endpoint);
     heartbeat_path_ = detail::pathFromUrl(config_.heartbeat_endpoint);

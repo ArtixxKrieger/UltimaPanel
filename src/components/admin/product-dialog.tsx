@@ -34,6 +34,7 @@ export type ProductRecord = {
   requireEncryption: boolean;
   apiQuotaPerMinute: number;
   allowLegacyConnect: boolean;
+  sdkStringEncryption: boolean;
   remoteConfig: Record<string, unknown>;
   licenseOptions: LicenseOption[];
   active: boolean;
@@ -324,6 +325,17 @@ function ProductDialogSession({
               <span>
                 Allow the legacy MD5 <code className="mono">/connect</code> endpoint
                 <span className="mt-1 block text-[11px] leading-relaxed text-warning">Legacy and unsigned.</span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2 text-xs text-fg">
+              <input type="checkbox" name="sdkStringEncryption" defaultChecked={product?.sdkStringEncryption ?? true} className="mt-0.5 size-3.5 accent-[var(--color-accent)]" />
+              <span>
+                Encrypt SDK endpoints and signing paths (string obfuscation)
+                <span className="mt-1 block text-[11px] leading-relaxed text-muted">
+                  Generated C++/Java SDKs decrypt them at runtime with AES-256-GCM so hex/string
+                  inspection cannot read or trivially swap the panel URL. Regenerate SDKs after
+                  rotating secrets or changing this option.
+                </span>
               </span>
             </label>
           </div>

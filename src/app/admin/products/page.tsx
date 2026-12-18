@@ -41,6 +41,7 @@ export default async function ProductsPage() {
       requireHmac: products.requireHmac,
       apiQuotaPerMinute: products.apiQuotaPerMinute,
       allowLegacyConnect: products.allowLegacyConnect,
+      sdkStringEncryption: products.sdkStringEncryption,
       secretVersion: products.secretVersion,
       remoteConfig: products.remoteConfig,
       licenseOptions: products.licenseOptions,
@@ -92,6 +93,7 @@ export default async function ProductsPage() {
     requireEncryption: product.requireEncryption,
     apiQuotaPerMinute: product.apiQuotaPerMinute,
     allowLegacyConnect: product.allowLegacyConnect,
+    sdkStringEncryption: product.sdkStringEncryption,
     remoteConfig: product.remoteConfig,
     licenseOptions: product.licenseOptions,
     active: product.active,
@@ -166,6 +168,9 @@ export default async function ProductsPage() {
                     </Badge>
                     <Badge tone={product.requireEncryption ? "warning" : "neutral"}>
                       AES ENCRYPTION: {product.requireEncryption ? "REQUIRED" : "OFF"}
+                    </Badge>
+                    <Badge tone={product.sdkStringEncryption ? "success" : "neutral"}>
+                      SDK STRINGS: {product.sdkStringEncryption ? "ENCRYPTED" : "PLAIN"}
                     </Badge>
                     <Badge tone={product.allowLegacyConnect ? "warning" : "neutral"}>
                       LEGACY /CONNECT: {product.allowLegacyConnect ? "ON" : "OFF"}

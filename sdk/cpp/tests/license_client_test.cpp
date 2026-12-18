@@ -72,6 +72,25 @@ int main() {
     ultima::LicenseClient client(validConfig());
     require(client.config().product_slug == "app", "config should be preserved.");
 
+    require(
+        ultima::decodeProtectedSdkString(
+            "Iwj4EeUwxb-IAEEj_8BAXuxYcpKtbdEJC3VZFRvjBqik9wOqlKDYgu099ChPNIAfrWGNCngqi0P2sAZWaDRnzRecQwT-1EnRSebRt9ZzoK-slNNNfmqRKks8yl2zqwJ2nQ",
+            "validate-url",
+            kKeyHex,
+            "app"
+        ) == "https://panel.example.com/api/v1/projects/p/applications/app/validate",
+        "decodeProtectedSdkString should decode a panel-protected endpoint."
+    );
+    require(
+        ultima::decodeProtectedSdkString(
+            "Iwj4EeUwxb-IAEEj_8BAXuxYcpKtbdEJC3VZFRvjBqik9wOqlKDYgu099ChPNIAfrWGNCngqi0P2sAZWaDRnzRecQwT-1EnRSebRt9ZzoK-slNNNfmqRKks8yl2zqwJ2nQ",
+            "heartbeat-url",
+            kKeyHex,
+            "app"
+        ).empty(),
+        "protected strings should be bound to their purpose."
+    );
+
     {
         auto config = validConfig();
         config.validate_endpoint = "http://panel.example.com/api/validate";

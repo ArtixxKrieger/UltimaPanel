@@ -35,6 +35,7 @@ const applicationSchema = z.object({
   maintenanceMessage: z.string().min(1).max(500),
   requireEncryption: z.boolean(),
   allowLegacyConnect: z.boolean(),
+  sdkStringEncryption: z.boolean(),
   remoteConfig: z.record(z.string(), z.unknown()),
   apiQuotaPerMinute: z.coerce.number().int().min(60).max(100_000),
 });
@@ -79,6 +80,7 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
         "Server is under maintenance. Please try again later.",
       requireEncryption: formData.get("requireEncryption") === "on",
       allowLegacyConnect: formData.get("allowLegacyConnect") === "on",
+      sdkStringEncryption: formData.get("sdkStringEncryption") === "on",
       remoteConfig,
       apiQuotaPerMinute: formData.get("apiQuotaPerMinute") ?? 1200,
     });
@@ -130,6 +132,7 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
           requireHmac: true,
           requireEncryption: parsed.data.requireEncryption,
           allowLegacyConnect: parsed.data.allowLegacyConnect,
+          sdkStringEncryption: parsed.data.sdkStringEncryption,
           remoteConfig: parsed.data.remoteConfig,
           defaultDurationDays: primaryOption.days,
           priceCredits: primaryOption.priceCredits,
@@ -164,6 +167,7 @@ export async function upsertProductAction(_prev: ActionResult, formData: FormDat
         requireHmac: true,
         requireEncryption: parsed.data.requireEncryption,
         allowLegacyConnect: parsed.data.allowLegacyConnect,
+        sdkStringEncryption: parsed.data.sdkStringEncryption,
         remoteConfig: parsed.data.remoteConfig,
         defaultDurationDays: primaryOption.days,
         priceCredits: primaryOption.priceCredits,

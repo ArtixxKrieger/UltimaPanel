@@ -1,5 +1,12 @@
 export type SdkType = "json" | "kuro";
 export type CodeFormat = "cpp" | "curl" | "java";
+export type SdkProtectedStringKey =
+  | "validateEndpoint"
+  | "heartbeatEndpoint"
+  | "validatePath"
+  | "heartbeatPath"
+  | "connectEndpoint";
+export type SdkProtectedStrings = Partial<Record<SdkProtectedStringKey, string>>;
 export type SdkProductOption = {
   id: string;
   name: string;
@@ -13,8 +20,20 @@ export type SdkProductOption = {
   requireHmac: boolean;
   requireEncryption: boolean;
   allowLegacyConnect: boolean;
+  sdkStringEncryption: boolean;
+  protectedStrings?: SdkProtectedStrings;
   active: boolean;
 };
+
+export function sdkEndpoints(projectBase: string, slug: string) {
+  const productBase = `${projectBase}/applications/${encodeURIComponent(slug)}`;
+  return {
+    productBase,
+    validate: `${productBase}/validate`,
+    heartbeat: `${productBase}/heartbeat`,
+    connect: `${productBase}/connect`,
+  };
+}
 
 export function jsonCppSdk(
   endpoint: string,
@@ -23,6 +42,19 @@ export function jsonCppSdk(
 ) {
   const validatePath = new URL(endpoint).pathname;
   const heartbeatPath = new URL(heartbeatEndpoint).pathname;
+  const protectedStrings = product.protectedStrings ?? {};
+  const cppStringExpr = (key: SdkProtectedStringKey, plain: string, purpose: string) =>
+    product.sdkStringEncryption
+      ? `decodeProtectedString(${JSON.stringify(protectedStrings[key] ?? "")}, ${JSON.stringify(purpose)})`
+      : JSON.stringify(plain);
+  const cppSdkStringFunction = (name: string, expression: string) =>
+    `inline const std::string& ${name}() {\n    static const std::string value = ${expression};\n    return value;\n}`;
+  const cppEndpointFunctions = [
+    cppSdkStringFunction("sdkValidateEndpoint", cppStringExpr("validateEndpoint", endpoint, "validate-url")),
+    cppSdkStringFunction("sdkHeartbeatEndpoint", cppStringExpr("heartbeatEndpoint", heartbeatEndpoint, "heartbeat-url")),
+    cppSdkStringFunction("sdkValidatePath", cppStringExpr("validatePath", validatePath, "validate-path")),
+    cppSdkStringFunction("sdkHeartbeatPath", cppStringExpr("heartbeatPath", heartbeatPath, "heartbeat-path")),
+  ].join("\n\n");
   return `#pragma once
 #include <curl/curl.h>
 #include <algorithm>
@@ -45,10 +77,6 @@ export function jsonCppSdk(
 
 namespace ultima {
 
-inline constexpr char kValidateEndpoint[] = ${JSON.stringify(endpoint)};
-inline constexpr char kHeartbeatEndpoint[] = ${JSON.stringify(heartbeatEndpoint)};
-inline constexpr char kValidatePath[] = ${JSON.stringify(validatePath)};
-inline constexpr char kHeartbeatPath[] = ${JSON.stringify(heartbeatPath)};
 inline constexpr char kProductSlug[] = ${JSON.stringify(product.slug)};
 inline constexpr char kClientVersion[] = ${JSON.stringify(product.currentVersion)};
 inline constexpr char kHmacKeyHex[] = ${JSON.stringify(product.hmacKey)};
@@ -233,6 +261,46 @@ inline std::string makeNonce() {
     return base64UrlEncode(bytes.data(), bytes.size());
 }
 
+inline std::string decodeProtectedString(const std::string& payload, const std::string& purpose) {
+    std::vector<unsigned char> blob;
+    if (payload.empty() || !base64UrlDecode(payload, blob) || blob.size() < 29 || blob.size() > 4096) return {};
+    const auto secret = fromHex(kHmacKeyHex);
+    if (secret.empty()) return {};
+    const std::string aad = std::string("ultima-sdk-string:v1:") + kProductSlug + ":" + purpose;
+    std::array<unsigned char, EVP_MAX_MD_SIZE> key{};
+    unsigned int keyLength = 0;
+    if (HMAC(EVP_sha256(), secret.data(), static_cast<int>(secret.size()),
+        reinterpret_cast<const unsigned char*>(aad.data()), aad.size(), key.data(), &keyLength) == nullptr ||
+        keyLength != 32) return {};
+    const std::size_t ivSize = 12;
+    const std::size_t tagSize = 16;
+    if (blob.size() <= ivSize + tagSize) return {};
+    const std::size_t ciphertextSize = blob.size() - ivSize - tagSize;
+    EVP_CIPHER_CTX* context = EVP_CIPHER_CTX_new();
+    if (!context) return {};
+    std::string plain(ciphertextSize + 16, '\\0');
+    int length = 0;
+    int total = 0;
+    bool ok = EVP_DecryptInit_ex(context, EVP_aes_256_gcm(), nullptr, nullptr, nullptr) == 1 &&
+        EVP_CIPHER_CTX_ctrl(context, EVP_CTRL_GCM_SET_IVLEN, static_cast<int>(ivSize), nullptr) == 1 &&
+        EVP_DecryptInit_ex(context, nullptr, nullptr, key.data(), blob.data()) == 1 &&
+        EVP_DecryptUpdate(context, nullptr, &length,
+            reinterpret_cast<const unsigned char*>(aad.data()), static_cast<int>(aad.size())) == 1 &&
+        EVP_DecryptUpdate(context, reinterpret_cast<unsigned char*>(&plain[0]), &length,
+            blob.data() + ivSize, static_cast<int>(ciphertextSize)) == 1;
+    total = length;
+    if (ok) ok = EVP_CIPHER_CTX_ctrl(context, EVP_CTRL_GCM_SET_TAG, static_cast<int>(tagSize),
+        const_cast<unsigned char*>(blob.data() + ivSize + ciphertextSize)) == 1;
+    if (ok) ok = EVP_DecryptFinal_ex(context, reinterpret_cast<unsigned char*>(&plain[0]) + total, &length) == 1;
+    total += length;
+    EVP_CIPHER_CTX_free(context);
+    if (!ok) return {};
+    plain.resize(static_cast<std::size_t>(total));
+    return plain;
+}
+
+${cppEndpointFunctions}
+
 inline bool verifyResponseSignature(
     const std::string& path,
     const std::string& body,
@@ -370,12 +438,17 @@ inline bool decryptBody(const std::string& encrypted, const std::string& path, s
 }
 
 inline ValidationResult requestLicense(
-    const char* endpoint,
-    const char* path,
+    const std::string& endpoint,
+    const std::string& path,
     const std::string& key,
     const std::string& stableHwid
 ) {
     ValidationResult result;
+    if (endpoint.empty() || path.empty()) {
+        result.code = "client_error";
+        result.message = "The SDK configuration is invalid.";
+        return result;
+    }
     nlohmann::json payload{
         {"key", key},
         {"hwid", stableHwid},
@@ -436,7 +509,7 @@ inline ValidationResult requestLicense(
         return result;
     }
     ResponseBuffer response;
-    curl_easy_setopt(curl, CURLOPT_URL, endpoint);
+    curl_easy_setopt(curl, CURLOPT_URL, endpoint.c_str());
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
     curl_easy_setopt(curl, CURLOPT_POST, 1L);
     curl_easy_setopt(curl, CURLOPT_POSTFIELDS, requestBody.c_str());
@@ -533,11 +606,11 @@ inline ValidationResult requestLicense(
 // Call curl_global_init(CURL_GLOBAL_DEFAULT) once during app startup.
 // Call these blocking helpers off the UI/render thread; use the returned interval for heartbeat scheduling.
 inline ValidationResult validateLicense(const std::string& key, const std::string& stableHwid) {
-    return requestLicense(kValidateEndpoint, kValidatePath, key, stableHwid);
+    return requestLicense(sdkValidateEndpoint(), sdkValidatePath(), key, stableHwid);
 }
 
 inline ValidationResult heartbeatLicense(const std::string& key, const std::string& stableHwid) {
-    return requestLicense(kHeartbeatEndpoint, kHeartbeatPath, key, stableHwid);
+    return requestLicense(sdkHeartbeatEndpoint(), sdkHeartbeatPath(), key, stableHwid);
 }
 
 } // namespace ultima
@@ -546,19 +619,25 @@ inline ValidationResult heartbeatLicense(const std::string& key, const std::stri
 
 export function kuroCppSdk(endpoint: string, product: SdkProductOption) {
   const game = product.slug.toUpperCase();
+  const protectedStrings = product.protectedStrings ?? {};
+  const connectExpr = product.sdkStringEncryption
+    ? `sdkDecodeProtectedString(${JSON.stringify(protectedStrings.connectEndpoint ?? "")}, "connect-url")`
+    : JSON.stringify(endpoint);
   return `#pragma once
 #include <array>
 #include <curl/curl.h>
 #include <iomanip>
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
+#include <openssl/hmac.h>
 #include <sstream>
 #include <string>
+#include <vector>
 #include "nlohmann/json.hpp"
 
 namespace ultima_kuro_legacy {
 
-inline constexpr char kConnectEndpoint[] = ${JSON.stringify(endpoint)};
+inline constexpr char kProductSlug[] = ${JSON.stringify(product.slug)};
 inline constexpr char kGame[] = ${JSON.stringify(game)};
 inline constexpr char kCompatibilitySecret[] = ${JSON.stringify(product.legacySecret)};
 inline constexpr std::size_t kMaxResponseBytes = 65'536;
@@ -649,9 +728,92 @@ inline std::string trim(std::string value) {
     return value.substr(first, last - first + 1);
 }
 
+inline int hexDigit(char value) {
+    if (value >= '0' && value <= '9') return value - '0';
+    if (value >= 'a' && value <= 'f') return value - 'a' + 10;
+    if (value >= 'A' && value <= 'F') return value - 'A' + 10;
+    return -1;
+}
+
+inline std::vector<unsigned char> sdkFromHex(const std::string& value) {
+    std::vector<unsigned char> output;
+    if (value.size() % 2 != 0) return output;
+    output.reserve(value.size() / 2);
+    for (std::size_t index = 0; index < value.size(); index += 2) {
+        const int high = hexDigit(value[index]);
+        const int low = hexDigit(value[index + 1]);
+        if (high < 0 || low < 0) return {};
+        output.push_back(static_cast<unsigned char>((high << 4) | low));
+    }
+    return output;
+}
+
+inline bool sdkBase64UrlDecode(const std::string& value, std::vector<unsigned char>& output) {
+    std::string encoded = value;
+    for (char& character : encoded) {
+        if (character == '-') character = '+';
+        else if (character == '_') character = '/';
+    }
+    if (encoded.empty() || encoded.size() % 4 == 1 || encoded.size() > 65536) return false;
+    const std::size_t padding = (4 - encoded.size() % 4) % 4;
+    encoded.append(padding, '=');
+    output.resize((encoded.size() / 4) * 3);
+    const int written = EVP_DecodeBlock(
+        output.data(), reinterpret_cast<const unsigned char*>(encoded.data()), static_cast<int>(encoded.size())
+    );
+    if (written < 0 || static_cast<std::size_t>(written) < padding) return false;
+    output.resize(static_cast<std::size_t>(written) - padding);
+    return true;
+}
+
+inline std::string sdkDecodeProtectedString(const std::string& payload, const std::string& purpose) {
+    std::vector<unsigned char> blob;
+    if (payload.empty() || !sdkBase64UrlDecode(payload, blob) || blob.size() < 29 || blob.size() > 4096) return {};
+    const auto secret = sdkFromHex(kCompatibilitySecret);
+    if (secret.empty()) return {};
+    const std::string aad = std::string("ultima-sdk-string:v1:") + kProductSlug + ":" + purpose;
+    std::array<unsigned char, EVP_MAX_MD_SIZE> key{};
+    unsigned int keyLength = 0;
+    if (HMAC(EVP_sha256(), secret.data(), static_cast<int>(secret.size()),
+        reinterpret_cast<const unsigned char*>(aad.data()), aad.size(), key.data(), &keyLength) == nullptr ||
+        keyLength != 32) return {};
+    const std::size_t ivSize = 12;
+    const std::size_t tagSize = 16;
+    if (blob.size() <= ivSize + tagSize) return {};
+    const std::size_t ciphertextSize = blob.size() - ivSize - tagSize;
+    EVP_CIPHER_CTX* context = EVP_CIPHER_CTX_new();
+    if (!context) return {};
+    std::string plain(ciphertextSize + 16, '\\0');
+    int length = 0;
+    int total = 0;
+    bool ok = EVP_DecryptInit_ex(context, EVP_aes_256_gcm(), nullptr, nullptr, nullptr) == 1 &&
+        EVP_CIPHER_CTX_ctrl(context, EVP_CTRL_GCM_SET_IVLEN, static_cast<int>(ivSize), nullptr) == 1 &&
+        EVP_DecryptInit_ex(context, nullptr, nullptr, key.data(), blob.data()) == 1 &&
+        EVP_DecryptUpdate(context, nullptr, &length,
+            reinterpret_cast<const unsigned char*>(aad.data()), static_cast<int>(aad.size())) == 1 &&
+        EVP_DecryptUpdate(context, reinterpret_cast<unsigned char*>(&plain[0]), &length,
+            blob.data() + ivSize, static_cast<int>(ciphertextSize)) == 1;
+    total = length;
+    if (ok) ok = EVP_CIPHER_CTX_ctrl(context, EVP_CTRL_GCM_SET_TAG, static_cast<int>(tagSize),
+        const_cast<unsigned char*>(blob.data() + ivSize + ciphertextSize)) == 1;
+    if (ok) ok = EVP_DecryptFinal_ex(context, reinterpret_cast<unsigned char*>(&plain[0]) + total, &length) == 1;
+    total += length;
+    EVP_CIPHER_CTX_free(context);
+    if (!ok) return {};
+    plain.resize(static_cast<std::size_t>(total));
+    return plain;
+}
+
+inline const std::string& sdkConnectEndpoint() {
+    static const std::string value = ${connectExpr};
+    return value;
+}
+
 // Legacy compatibility only. The client secret is recoverable from a distributed binary.
 // Call curl_global_init(CURL_GLOBAL_DEFAULT) once before using this SDK.
 inline ConnectResult connect(const std::string& userKey, const std::string& serial) {
+    const std::string& endpoint = sdkConnectEndpoint();
+    if (endpoint.empty()) return {false, "client_error", "The SDK configuration is invalid."};
     CURL* curl = curl_easy_init();
     if (!curl) return {false, "client_error", "Could not initialize libcurl."};
 
@@ -683,7 +845,7 @@ inline ConnectResult connect(const std::string& userKey, const std::string& seri
         return {false, "client_error", "Could not allocate request headers."};
     }
 
-    curl_easy_setopt(curl, CURLOPT_URL, kConnectEndpoint);
+    curl_easy_setopt(curl, CURLOPT_URL, endpoint.c_str());
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
     curl_easy_setopt(curl, CURLOPT_POST, 1L);
     curl_easy_setopt(curl, CURLOPT_POSTFIELDS, requestBody.c_str());
@@ -1060,6 +1222,11 @@ export function jsonJavaSdk(
 ) {
   const validatePath = new URL(endpoint).pathname;
   const heartbeatPath = new URL(heartbeatEndpoint).pathname;
+  const protectedStrings = product.protectedStrings ?? {};
+  const javaStringExpr = (key: SdkProtectedStringKey, plain: string, purpose: string) =>
+    product.sdkStringEncryption
+      ? `decodeProtectedString(${JSON.stringify(protectedStrings[key] ?? "")}, ${JSON.stringify(purpose)})`
+      : JSON.stringify(plain);
   return String.raw`import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -1086,15 +1253,15 @@ import javax.crypto.spec.SecretKeySpec;
 // Ultima API (HTTPS / JSON) client for Java 8+ and Android.
 // Call validateLicense / heartbeatLicense off the UI thread.
 public final class UltimaLicenseClient {
-    private static final String VALIDATE_ENDPOINT = ${JSON.stringify(endpoint)};
-    private static final String HEARTBEAT_ENDPOINT = ${JSON.stringify(heartbeatEndpoint)};
-    private static final String VALIDATE_PATH = ${JSON.stringify(validatePath)};
-    private static final String HEARTBEAT_PATH = ${JSON.stringify(heartbeatPath)};
     private static final String PRODUCT_SLUG = ${JSON.stringify(product.slug)};
     private static final String CLIENT_VERSION = ${JSON.stringify(product.currentVersion)};
     private static final String HMAC_KEY_HEX = ${JSON.stringify(product.hmacKey)};
     private static final String ENCRYPTION_KEY_HEX = ${JSON.stringify(product.encryptionKey)};
     private static final String RESPONSE_PUBLIC_KEY_SPKI = ${JSON.stringify(product.responsePublicKey)};
+    private static final String VALIDATE_ENDPOINT = ${javaStringExpr("validateEndpoint", endpoint, "validate-url")};
+    private static final String HEARTBEAT_ENDPOINT = ${javaStringExpr("heartbeatEndpoint", heartbeatEndpoint, "heartbeat-url")};
+    private static final String VALIDATE_PATH = ${javaStringExpr("validatePath", validatePath, "validate-path")};
+    private static final String HEARTBEAT_PATH = ${javaStringExpr("heartbeatPath", heartbeatPath, "heartbeat-path")};
     private static final int HEARTBEAT_INTERVAL_SECONDS = ${product.heartbeatIntervalSeconds};
     private static final boolean REQUIRE_ENCRYPTION = ${product.requireEncryption ? "true" : "false"};
     private static final int CONNECT_TIMEOUT_MS = 5000;
@@ -1126,6 +1293,11 @@ public final class UltimaLicenseClient {
 
     private static ValidationResult requestLicense(String endpoint, String path, String key, String stableHwid) {
         ValidationResult result = new ValidationResult();
+        if (endpoint == null || path == null || endpoint.isEmpty() || path.isEmpty()) {
+            result.code = "client_error";
+            result.message = "The SDK configuration is invalid.";
+            return result;
+        }
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("key", key == null ? "" : key);
         payload.put("hwid", stableHwid == null ? "" : stableHwid);
@@ -1434,6 +1606,34 @@ public final class UltimaLicenseClient {
         return "POST\n" + path + "\n" + direction;
     }
 
+    private static String decodeProtectedString(String payload, String purpose) {
+        if (payload == null || payload.isEmpty()) return null;
+        try {
+            byte[] blob = base64UrlDecode(payload);
+            byte[] secret = hexToBytes(HMAC_KEY_HEX);
+            if (blob == null || blob.length < 29 || blob.length > 4096 || secret.length == 0) return null;
+            String aad = "ultima-sdk-string:v1:" + PRODUCT_SLUG + ":" + purpose;
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(secret, "HmacSHA256"));
+            byte[] key = mac.doFinal(aad.getBytes(StandardCharsets.UTF_8));
+            if (key.length != 32) return null;
+            int ciphertextLength = blob.length - 12 - 16;
+            if (ciphertextLength <= 0) return null;
+            byte[] iv = Arrays.copyOfRange(blob, 0, 12);
+            byte[] ciphertext = Arrays.copyOfRange(blob, 12, 12 + ciphertextLength);
+            byte[] tag = Arrays.copyOfRange(blob, 12 + ciphertextLength, blob.length);
+            byte[] combined = new byte[ciphertext.length + tag.length];
+            System.arraycopy(ciphertext, 0, combined, 0, ciphertext.length);
+            System.arraycopy(tag, 0, combined, ciphertext.length, tag.length);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, iv));
+            cipher.updateAAD(aad.getBytes(StandardCharsets.UTF_8));
+            return new String(cipher.doFinal(combined), StandardCharsets.UTF_8);
+        } catch (Exception error) {
+            return null;
+        }
+    }
+
     private static String encryptBody(String plain, String path) throws Exception {
         byte[] key = hexToBytes(ENCRYPTION_KEY_HEX);
         if (key.length != 32) throw new IOException("Invalid encryption key.");
@@ -1487,6 +1687,11 @@ ${javaJsonSupport()}
 
 export function kuroJavaSdk(endpoint: string, product: SdkProductOption) {
   const game = product.slug.toUpperCase();
+  const protectedStrings = product.protectedStrings ?? {};
+  const javaStringExpr = (key: SdkProtectedStringKey, plain: string, purpose: string) =>
+    product.sdkStringEncryption
+      ? `decodeProtectedEndpoint(${JSON.stringify(protectedStrings[key] ?? "")}, ${JSON.stringify(purpose)})`
+      : JSON.stringify(plain);
   return String.raw`import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -1497,16 +1702,22 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import javax.crypto.Cipher;
+import javax.crypto.Mac;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
 
 // Legacy Kuro-compatible MD5 /connect client for Java 8+ and Android.
 // Compatibility only: the embedded secret and MD5 token are not a security boundary.
 public final class UltimaKuroClient {
-    private static final String CONNECT_ENDPOINT = ${JSON.stringify(endpoint)};
+    private static final String PRODUCT_SLUG = ${JSON.stringify(product.slug)};
     private static final String GAME = ${JSON.stringify(game)};
     private static final String COMPATIBILITY_SECRET = ${JSON.stringify(product.legacySecret)};
+    private static final String CONNECT_ENDPOINT = ${javaStringExpr("connectEndpoint", endpoint, "connect-url")};
     private static final int CONNECT_TIMEOUT_MS = 5000;
     private static final int READ_TIMEOUT_MS = 15000;
     private static final int MAX_RESPONSE_BYTES = 65536;
@@ -1521,6 +1732,11 @@ public final class UltimaKuroClient {
 
     public static ConnectResult connect(String userKey, String serial) {
         ConnectResult result = new ConnectResult();
+        if (CONNECT_ENDPOINT == null || CONNECT_ENDPOINT.isEmpty()) {
+            result.code = "client_error";
+            result.message = "The SDK configuration is invalid.";
+            return result;
+        }
         try {
             URI uri = requireHttps(CONNECT_ENDPOINT);
             String normalizedKey = userKey == null ? "" : userKey.trim();
@@ -1652,6 +1868,74 @@ public final class UltimaKuroClient {
                 builder.append(Character.forDigit(item & 0x0f, 16));
             }
             return builder.toString();
+        } catch (Exception error) {
+            return null;
+        }
+    }
+
+    private static byte[] hexToBytes(String value) {
+        if (value == null || value.length() % 2 != 0) return new byte[0];
+        byte[] output = new byte[value.length() / 2];
+        for (int index = 0; index < output.length; index++) {
+            int high = Character.digit(value.charAt(index * 2), 16);
+            int low = Character.digit(value.charAt(index * 2 + 1), 16);
+            if (high < 0 || low < 0) return new byte[0];
+            output[index] = (byte) ((high << 4) | low);
+        }
+        return output;
+    }
+
+    private static byte[] base64UrlDecode(String value) {
+        if (value == null || value.isEmpty() || value.length() % 4 == 1 || value.length() > 65536) return null;
+        int outputLength = (value.length() * 3) / 4;
+        byte[] output = new byte[outputLength];
+        int buffer = 0;
+        int bits = 0;
+        int index = 0;
+        for (int position = 0; position < value.length(); position++) {
+            char current = value.charAt(position);
+            int digit;
+            if (current >= 'A' && current <= 'Z') digit = current - 'A';
+            else if (current >= 'a' && current <= 'z') digit = current - 'a' + 26;
+            else if (current >= '0' && current <= '9') digit = current - '0' + 52;
+            else if (current == '-') digit = 62;
+            else if (current == '_') digit = 63;
+            else return null;
+            buffer = (buffer << 6) | digit;
+            bits += 6;
+            if (bits >= 8) {
+                bits -= 8;
+                if (index >= output.length) return null;
+                output[index++] = (byte) ((buffer >>> bits) & 0xff);
+            }
+        }
+        if (index != output.length || (bits > 0 && (buffer & ((1 << bits) - 1)) != 0)) return null;
+        return output;
+    }
+
+    private static String decodeProtectedEndpoint(String payload, String purpose) {
+        if (payload == null || payload.isEmpty()) return null;
+        try {
+            byte[] blob = base64UrlDecode(payload);
+            byte[] secret = hexToBytes(COMPATIBILITY_SECRET);
+            if (blob == null || blob.length < 29 || blob.length > 4096 || secret.length == 0) return null;
+            String aad = "ultima-sdk-string:v1:" + PRODUCT_SLUG + ":" + purpose;
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(secret, "HmacSHA256"));
+            byte[] key = mac.doFinal(aad.getBytes(StandardCharsets.UTF_8));
+            if (key.length != 32) return null;
+            int ciphertextLength = blob.length - 12 - 16;
+            if (ciphertextLength <= 0) return null;
+            byte[] iv = Arrays.copyOfRange(blob, 0, 12);
+            byte[] ciphertext = Arrays.copyOfRange(blob, 12, 12 + ciphertextLength);
+            byte[] tag = Arrays.copyOfRange(blob, 12 + ciphertextLength, blob.length);
+            byte[] combined = new byte[ciphertext.length + tag.length];
+            System.arraycopy(ciphertext, 0, combined, 0, ciphertext.length);
+            System.arraycopy(tag, 0, combined, ciphertext.length, tag.length);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, iv));
+            cipher.updateAAD(aad.getBytes(StandardCharsets.UTF_8));
+            return new String(cipher.doFinal(combined), StandardCharsets.UTF_8);
         } catch (Exception error) {
             return null;
         }

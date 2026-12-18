@@ -1579,6 +1579,13 @@
           "notNull": true,
           "default": false
         },
+        "sdk_string_encryption": {
+          "name": "sdk_string_encryption",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
         "secret_version": {
           "name": "secret_version",
           "type": "integer",

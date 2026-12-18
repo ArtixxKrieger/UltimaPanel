@@ -43,6 +43,15 @@ std::string requestCanonical(
 );
 } // namespace detail
 
+// Decode an endpoint or string protected by Ultima Panel's SDK string protection.
+// Returns an empty string when the payload is invalid or tampered with.
+std::string decodeProtectedSdkString(
+    const std::string& payload,
+    const std::string& purpose,
+    const std::string& key_material_hex,
+    const std::string& product_slug
+);
+
 // Reusable Ultima API (HTTPS / JSON) license client.
 // Call curl_global_init(CURL_GLOBAL_DEFAULT) once during app startup.
 // Calls are blocking; run them off the UI/render thread.

@@ -197,6 +197,43 @@ public final class UltimaLicenseClient {
         return true;
     }
 
+    /**
+     * Decode an endpoint or path protected by Ultima Panel's SDK string protection.
+     * Returns null when the payload is invalid or tampered with.
+     */
+    public static String decodeProtectedEndpoint(
+        String payload,
+        String purpose,
+        String keyMaterialHex,
+        String productSlug
+    ) {
+        if (payload == null || payload.isEmpty()) return null;
+        try {
+            byte[] blob = base64UrlDecode(payload);
+            byte[] secret = hexToBytes(keyMaterialHex);
+            if (blob == null || blob.length < 29 || blob.length > 4096 || secret.length == 0) return null;
+            String aad = "ultima-sdk-string:v1:" + (productSlug == null ? "" : productSlug) + ":" + purpose;
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(secret, "HmacSHA256"));
+            byte[] key = mac.doFinal(aad.getBytes(StandardCharsets.UTF_8));
+            if (key.length != 32) return null;
+            int ciphertextLength = blob.length - 12 - 16;
+            if (ciphertextLength <= 0) return null;
+            byte[] iv = Arrays.copyOfRange(blob, 0, 12);
+            byte[] ciphertext = Arrays.copyOfRange(blob, 12, 12 + ciphertextLength);
+            byte[] tag = Arrays.copyOfRange(blob, 12 + ciphertextLength, blob.length);
+            byte[] combined = new byte[ciphertext.length + tag.length];
+            System.arraycopy(ciphertext, 0, combined, 0, ciphertext.length);
+            System.arraycopy(tag, 0, combined, ciphertext.length, tag.length);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, iv));
+            cipher.updateAAD(aad.getBytes(StandardCharsets.UTF_8));
+            return new String(cipher.doFinal(combined), StandardCharsets.UTF_8);
+        } catch (Exception error) {
+            return null;
+        }
+    }
+
     private ValidationResult requestLicense(URI uri, String path, String key, String stableHwid) {
         ValidationResult result = new ValidationResult(config.appVersion, config.heartbeatIntervalSeconds);
         Map<String, Object> payload = new LinkedHashMap<>();

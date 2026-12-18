@@ -35,6 +35,26 @@ public final class UltimaLicenseClientSelfCheck {
         UltimaLicenseClient client = new UltimaLicenseClient(config);
         require(client != null, "client should construct from a valid config.");
         require(config.heartbeatIntervalSeconds == 45, "heartbeat interval should be preserved.");
+        require(
+            "https://panel.example.com/api/v1/projects/p/applications/app/validate".equals(
+                UltimaLicenseClient.decodeProtectedEndpoint(
+                    "Iwj4EeUwxb-IAEEj_8BAXuxYcpKtbdEJC3VZFRvjBqik9wOqlKDYgu099ChPNIAfrWGNCngqi0P2sAZWaDRnzRecQwT-1EnRSebRt9ZzoK-slNNNfmqRKks8yl2zqwJ2nQ",
+                    "validate-url",
+                    KEY_HEX,
+                    "app"
+                )
+            ),
+            "protected endpoint should decode."
+        );
+        require(
+            UltimaLicenseClient.decodeProtectedEndpoint(
+                "Iwj4EeUwxb-IAEEj_8BAXuxYcpKtbdEJC3VZFRvjBqik9wOqlKDYgu099ChPNIAfrWGNCngqi0P2sAZWaDRnzRecQwT-1EnRSebRt9ZzoK-slNNNfmqRKks8yl2zqwJ2nQ",
+                "heartbeat-url",
+                KEY_HEX,
+                "app"
+            ) == null,
+            "protected strings should be bound to their purpose."
+        );
 
         expectInvalid(validBuilder().validateEndpoint("http://panel.example.com/api/validate"), "HTTP endpoint should be rejected.");
         expectInvalid(validBuilder().validateEndpoint("https://panel.example.com/api/validate?x=1"), "query string should be rejected.");

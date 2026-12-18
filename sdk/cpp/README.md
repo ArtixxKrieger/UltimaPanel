@@ -65,5 +65,22 @@ int main() {
 Call the helpers off the UI/render thread. The panel's SDK generator also still provides a
 standalone single-header file if you do not want to use the library dependency.
 
+When the application has **Encrypt SDK endpoints and signing paths** enabled (default), the panel's
+Generic SDK config snippet uses `ultima::decodeProtectedSdkString(...)` to decrypt the panel URL at
+runtime. For example:
+
+```cpp
+config.product_slug = "APP_SLUG";
+config.hmac_key_hex = "YOUR_64_HEX_HMAC_KEY";
+config.validate_endpoint = ultima::decodeProtectedSdkString(
+    "ENCRYPTED_ENDPOINT_PAYLOAD", "validate-url", config.hmac_key_hex, config.product_slug);
+config.heartbeat_endpoint = ultima::decodeProtectedSdkString(
+    "ENCRYPTED_HEARTBEAT_PAYLOAD", "heartbeat-url", config.hmac_key_hex, config.product_slug);
+```
+
+The encrypted strings are AES-256-GCM authenticated and purpose-bound, so hex/string inspection
+cannot read or trivially swap the panel URL. If the application disables this option, use plain URL
+strings instead. Regenerate the snippet after toggling the option or rotating application secrets.
+
 **Security note:** any HMAC/encryption key embedded in a distributed app can be extracted. These
 controls raise the cost of casual tampering; they are not a secret trust boundary.

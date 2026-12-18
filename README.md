@@ -10,7 +10,7 @@ no customer login or customer dashboard: customer apps validate license keys thr
 - Separate owner workspaces with isolated applications, licenses, settings, audit history, and application-specific API URLs.
 - Owner, admin, and reseller management with role-specific credits and per-application license duration/credit options.
 - Role-specific analytics pages for owners, admins, and resellers covering keys, validations, devices, application performance, credit usage, issuer performance, and reseller leaderboards.
-- Application service status, version gates, heartbeat settings, remote config, HMAC request signing, optional AES-GCM payload encryption, credential previews with audited on-demand copy, and owner-only per-application secret rotation.
+- Application service status, version gates, heartbeat settings, remote config, HMAC request signing, optional AES-GCM payload encryption, optional per-application SDK endpoint string encryption, credential previews with audited on-demand copy, and owner-only per-application secret rotation.
 - Reusable client libraries for Java/Android (Maven/Gradle) and C++ (CMake), plus Android and C++ sample apps; the in-panel generator can also emit standalone single-file clients.
 - Random or custom key generation, bulk CSV export, reveal-on-demand, and encrypted key recovery.
 - Single-key and owner-only bulk reset, extend (hours or days), edit-duration, delete, revoke, and enable/disable actions. Extensions on expired keys continue from the current time.
@@ -51,7 +51,11 @@ content-type: application/json
 HMAC-SHA256 request signatures are mandatory for all API v1 application endpoints; optional
 AES-256-GCM encrypts and authenticates request and response bodies. The SDK generator builds the
 selected application's endpoint and includes validation and heartbeat helpers for C++, Java, and signed
-cURL scripts (when AES is disabled). For dependency-based integration, use
+cURL scripts (when AES is disabled). By default, generated C++ and Java SDKs store endpoint URLs and
+signing paths as AES-256-GCM encrypted strings and decrypt them at runtime with a key derived from the
+application credentials, so basic string/hex inspection cannot read or swap the panel URL. You can
+disable **Encrypt SDK endpoints and signing paths** per application; changing the option or rotating
+secrets requires regenerating SDK clients. For dependency-based integration, use
 the packaged libraries in [`sdk/java`](./sdk/java) (Maven/Gradle) and [`sdk/cpp`](./sdk/cpp)
 (CMake) with the config values shown under **SDK & API → Generic SDK config**; samples live in
 [`examples/android`](./examples/android) and [`examples/cpp`](./examples/cpp). The Java

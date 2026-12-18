@@ -20,6 +20,7 @@ import {
   jsonJavaSdk,
   kuroCppSdk,
   kuroJavaSdk,
+  sdkEndpoints,
   type CodeFormat,
   type SdkProductOption as ProductOption,
   type SdkType,
@@ -76,11 +77,33 @@ export function SdkConsole({
     );
   }
 
-  const productBase = `${projectBase}/applications/${encodeURIComponent(product.slug)}`;
-  const endpoint = effectiveSdkType === "kuro" ? `${productBase}/connect` : `${productBase}/validate`;
-  const heartbeatEndpoint = `${productBase}/heartbeat`;
+  const productEndpoints = sdkEndpoints(projectBase, product.slug);
+  const endpoint = effectiveSdkType === "kuro" ? productEndpoints.connect : productEndpoints.validate;
+  const heartbeatEndpoint = productEndpoints.heartbeat;
   const curlAllowed = effectiveSdkType === "kuro" || !product.requireEncryption;
-  const javaConfigSnippet = `UltimaLicenseClient client = new UltimaLicenseClient(
+  const protectedStrings = product.protectedStrings;
+  const encryptSdkStrings = product.sdkStringEncryption && Boolean(protectedStrings);
+  const javaProtected = (payload: string, purpose: string) =>
+    `UltimaLicenseClient.decodeProtectedEndpoint(${JSON.stringify(payload)}, ${JSON.stringify(purpose)}, hmacKeyHex, productSlug)`;
+  const cppProtected = (payload: string, purpose: string) =>
+    `ultima::decodeProtectedSdkString(${JSON.stringify(payload)}, ${JSON.stringify(purpose)}, config.hmac_key_hex, config.product_slug)`;
+  const javaConfigSnippet = encryptSdkStrings
+    ? `String productSlug = ${JSON.stringify(product.slug)};
+String hmacKeyHex = ${JSON.stringify(product.hmacKey)};
+UltimaLicenseClient client = new UltimaLicenseClient(
+    UltimaLicenseClient.Config.builder()
+        .validateEndpoint(${javaProtected(protectedStrings?.validateEndpoint ?? "", "validate-url")})
+        .heartbeatEndpoint(${javaProtected(protectedStrings?.heartbeatEndpoint ?? "", "heartbeat-url")})
+        .productSlug(productSlug)
+        .appVersion(${JSON.stringify(product.currentVersion)})
+        .hmacKeyHex(hmacKeyHex)
+        .encryptionKeyHex(${JSON.stringify(product.encryptionKey)})
+        .responsePublicKeySpki(${JSON.stringify(product.responsePublicKey)})
+        .requireEncryption(${product.requireEncryption})
+        .heartbeatIntervalSeconds(${product.heartbeatIntervalSeconds})
+        .build()
+);`
+    : `UltimaLicenseClient client = new UltimaLicenseClient(
     UltimaLicenseClient.Config.builder()
         .validateEndpoint(${JSON.stringify(endpoint)})
         .heartbeatEndpoint(${JSON.stringify(heartbeatEndpoint)})
@@ -93,7 +116,19 @@ export function SdkConsole({
         .heartbeatIntervalSeconds(${product.heartbeatIntervalSeconds})
         .build()
 );`;
-  const cppConfigSnippet = `ultima::LicenseClientConfig config;
+  const cppConfigSnippet = encryptSdkStrings
+    ? `ultima::LicenseClientConfig config;
+config.product_slug = ${JSON.stringify(product.slug)};
+config.hmac_key_hex = ${JSON.stringify(product.hmacKey)};
+config.validate_endpoint = ${cppProtected(protectedStrings?.validateEndpoint ?? "", "validate-url")};
+config.heartbeat_endpoint = ${cppProtected(protectedStrings?.heartbeatEndpoint ?? "", "heartbeat-url")};
+config.app_version = ${JSON.stringify(product.currentVersion)};
+config.encryption_key_hex = ${JSON.stringify(product.encryptionKey)};
+config.response_public_key_spki = ${JSON.stringify(product.responsePublicKey)};
+config.require_encryption = ${product.requireEncryption ? "true" : "false"};
+config.heartbeat_interval_seconds = ${product.heartbeatIntervalSeconds};
+ultima::LicenseClient client(config);`
+    : `ultima::LicenseClientConfig config;
 config.validate_endpoint = ${JSON.stringify(endpoint)};
 config.heartbeat_endpoint = ${JSON.stringify(heartbeatEndpoint)};
 config.product_slug = ${JSON.stringify(product.slug)};
@@ -170,6 +205,13 @@ ultima::LicenseClient client(config);`;
             <p className="text-sm font-semibold tracking-tight text-fg">Generated endpoint</p>
             <p className="mono mt-1 break-all text-[11px] text-muted">
               POST {endpoint}
+            </p>
+            <p className="mt-1 text-[10px] leading-relaxed text-muted/80">
+              Endpoint strings in the generated client:{" "}
+              <span className={product.sdkStringEncryption ? "text-accent" : "text-warning"}>
+                {product.sdkStringEncryption ? "AES-256-GCM encrypted" : "plaintext"}
+              </span>
+              {product.sdkStringEncryption ? " (decoded at runtime)" : " — enable string encryption in Application settings to hide them."}
             </p>
             {effectiveSdkType === "json" && product.responsePublicKey ? (
               <p className="mono mt-1 break-all text-[10px] text-muted/80">

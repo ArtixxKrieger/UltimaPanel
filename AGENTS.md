@@ -36,7 +36,7 @@ when adding routes, actions, tables, settings keys, or shared modules.
 | Panel name, accent color, blacklist | `src/actions/settings-actions.ts`, `src/lib/workspace-settings.ts`, `src/lib/accent.ts` |
 | Application credential previews, copy, and per-app rotation | `src/app/admin/products/page.tsx`, `src/components/admin/product-secrets.tsx`, `src/actions/product-actions.ts` |
 | Analytics | `src/lib/analytics.ts`, `src/app/admin/analytics/page.tsx`, `src/components/admin/analytics/` |
-| SDK generator | `src/lib/sdk-templates.ts`, `src/components/admin/sdk-generator.tsx` |
+| SDK generator, endpoint string encryption | `src/lib/sdk-templates.ts`, `src/lib/sdk-string-protection.ts`, `src/components/admin/sdk-generator.tsx`, `src/app/admin/sdk/page.tsx` |
 | PWA / install / offline | `src/app/manifest.ts`, `public/sw.js`, `src/app/offline/page.tsx`, `src/components/pwa-*.tsx` |
 | Database schema and migrations | `src/lib/db/schema.ts`, `drizzle/` |
 | Public validation API | `src/app/api/v1/`, `src/lib/application-api.ts`, `src/lib/kuro-connect-api.ts`, `src/lib/public-api-config.ts`, `src/lib/public-api-guard.ts` |
@@ -144,8 +144,9 @@ when adding routes, actions, tables, settings keys, or shared modules.
 - All tenant data carries `workspace_id` and is always queried with the authenticated workspace.
 - `licenses` stores `key_hash`, encrypted recoverable `key_cipher`, `device_limit` (1–10,000), duration,
   pricing snapshot (`sale_price_credits`), owner/reseller attribution, and validation counters.
-- `products` stores application protocol settings, `license_options`, and `secret_version`; rotating
-  application secrets increments `secret_version` and changes that application's derived HMAC/AES/ECDSA/legacy keys.
+- `products` stores application protocol settings, `license_options`, `sdk_string_encryption` (default
+  true), and `secret_version`; rotating application secrets increments `secret_version` and changes that
+  application's derived HMAC/AES/ECDSA/legacy keys.
 - `activations` stores one row per `(license_id, hwid)` with `is_active` and `deactivated_at`; resets
   deactivate rows instead of deleting history.
 - Credit movements are append-only in `admin_transactions` and `reseller_transactions`; balances live on
@@ -185,6 +186,7 @@ Keep this list and `src/lib/two-factor-policy.ts` in sync when adding destructiv
 - License duration tiers live in `products.license_options` and are validated with `normalizeLicenseOptions` (`src/lib/license-options.ts`); update `licenseOptions` in product actions and keep the product config cache invalidation tag. Lifetime (0 days) is generated only for owners and is never stored as a product option.
 - Public/auth hot paths must use `fastRateLimit` (never Postgres). Only low-volume 2FA `rateLimit` may use the Postgres fallback. Rejected-validation audit rows are deduplicated/capped; do not remove that guard.
 - Application API responses are signed with a per-application ECDSA P-256 key derived from the server master secret (`deriveApplicationResponsePublicKey`); headers are `x-ultima-response-timestamp`, `x-ultima-response-nonce`, and `x-ultima-response-signature` over path + timestamp + request nonce + raw-body SHA-256. C++/Java SDKs verify responses; legacy `/connect` does not. Never expose the derived private key. Per-application credentials include `products.secret_version`; rotating secrets increments that column and requires regenerating that application's SDK clients. Pass `secretVersion` to every derivation call (`deriveApplicationCredentials`, `deriveApplicationResponsePublicKey`, `deriveLegacyKuroSecret`).
+- `products.sdk_string_encryption` defaults true. When enabled, `protectSdkString` (`src/lib/sdk-string-protection.ts`) AES-256-GCM encrypts generated SDK endpoint URLs and signing paths using a key derived from the application's HMAC key (or legacy Kuro secret) plus a `ultima-sdk-string:v1:<slug>:<purpose>` AAD; the generated C++/Java standalone clients and the packaged SDK decode helpers must stay in sync with that format. Disabling it emits plain endpoints. Changing the setting or rotating secrets requires regenerating SDK clients.
 - Public API handlers must call `publicApiShouldShed(workspaceId)` before product/license DB work and return `apiLoadSheddingResponse()` (503, `retry-after`). Owner switch is `app_settings.public_api_mode` (`normal`/`shed`) with tag invalidation; env override is `PUBLIC_API_MODE=shed`; each workspace has a burst budget (`PUBLIC_API_WORKSPACE_BREAKER_PER_10S`, default max(50, ceiling/4)) and `PUBLIC_API_BREAKER_PER_10S` is the higher per-instance ceiling.
 - Client IP rate-limit and attribution keys come from `ipFromHeaders` in `src/lib/ip.ts`: on Vercel it trusts `x-vercel-forwarded-for`; elsewhere `TRUST_PROXY_IP_HEADERS=true` is required to trust `x-forwarded-for`/`x-real-ip`.
 - Product config cache (`getPublicProductConfig`) is keyed per workspace; call `revalidateTag(publicProductConfigTag(workspaceId), { expire: 0 })` after product create/update/toggle/delete. Keep workspace public-id positive/negative cache bounded.

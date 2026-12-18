@@ -80,5 +80,29 @@ if (result.valid) {
 The same class is available as a standalone generated file from the panel's SDK generator if you
 prefer zero build-system setup.
 
+When the application has **Encrypt SDK endpoints and signing paths** enabled (default), the panel's
+Generic SDK config snippet uses `UltimaLicenseClient.decodeProtectedEndpoint(...)` to decrypt the
+panel URL at runtime. For example:
+
+```java
+String productSlug = "APP_SLUG";
+String hmacKeyHex = "YOUR_64_HEX_HMAC_KEY";
+UltimaLicenseClient client = new UltimaLicenseClient(
+    UltimaLicenseClient.Config.builder()
+        .validateEndpoint(UltimaLicenseClient.decodeProtectedEndpoint(
+            "ENCRYPTED_ENDPOINT_PAYLOAD", "validate-url", hmacKeyHex, productSlug))
+        .heartbeatEndpoint(UltimaLicenseClient.decodeProtectedEndpoint(
+            "ENCRYPTED_HEARTBEAT_PAYLOAD", "heartbeat-url", hmacKeyHex, productSlug))
+        .productSlug(productSlug)
+        .hmacKeyHex(hmacKeyHex)
+        // ... remaining config
+        .build()
+);
+```
+
+The encrypted strings are AES-256-GCM authenticated and purpose-bound, so hex/string inspection
+cannot read or trivially swap the panel URL. If the application disables this option, use plain URL
+strings instead. Regenerate the snippet after toggling the option or rotating application secrets.
+
 **Security note:** any HMAC/encryption key embedded in a distributed app can be extracted. These
 controls raise the cost of casual tampering; they are not a secret trust boundary.

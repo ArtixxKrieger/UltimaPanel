@@ -173,6 +173,9 @@ Auth; that identity can no longer access the panel unless invited again.
    Configure its API slug, status, version requirements, heartbeat interval, security options,
    remote config, and multiple license duration/credit options. Each option sets how many days a key lasts and how many credits it costs; only owners can generate lifetime keys. Enabling
    **Require AES-256-GCM request and response encryption** requires clients that support AES-256-GCM.
+   **Encrypt SDK endpoints and signing paths** is enabled by default: generated C++/Java SDKs
+   store the panel URL and signing paths as AES-256-GCM encrypted strings and decrypt them at runtime,
+   so `strings`/hex editing cannot read or trivially redirect the panel endpoint.
 2. Add one or more **License options** in Application settings: each row is a duration in days and
    the credits one key costs (for example, 3 days = 15 credits, 30 days = 60 credits). A price of `0`
    makes that option free for admins and resellers. Only owners can generate lifetime keys.
@@ -183,13 +186,13 @@ Auth; that identity can no longer access the panel unless invited again.
 6. Copy or download the result immediately. Plaintext is only returned at generation time.
 
 Each application card shows its service state, capability badges (HMAC signature, AES-256-GCM,
-legacy `/connect`), version/minimum, active and total key counts, heartbeat interval, and truncated
-HMAC/AES/legacy credential previews. Copying a credential fetches the full value on demand and is
-written to the audit log as `application.secrets_viewed`. Owners with 2FA enabled can use
-**Rotate Secrets** to generate a new HMAC, AES-256-GCM, response-signing, and legacy Kuro secret set
-for one application; all existing SDK clients for that application must be regenerated with the new
-keys. Rotating `APPLICATION_API_SECRET` remains the global emergency rotation and affects every
-application.
+SDK string encryption, legacy `/connect`), version/minimum, active and total key counts, heartbeat
+interval, and truncated HMAC/AES/legacy credential previews. Copying a credential fetches the full
+value on demand and is written to the audit log as `application.secrets_viewed`. Owners with 2FA
+enabled can use **Rotate Secrets** to generate a new HMAC, AES-256-GCM, response-signing, and legacy
+Kuro secret set for one application; all existing SDK clients for that application must be regenerated
+with the new keys. Rotating `APPLICATION_API_SECRET` remains the global emergency rotation and affects
+every application. Changing the SDK string encryption option also requires regenerating SDK clients.
 
 Each license has controls to reveal its key, enable/disable/revoke it, reset its device bindings,
 extend it, change its duration (including lifetime), or delete it. Revealing a key is audited.
@@ -290,6 +293,16 @@ application URL and request-signing logic. It signs the HTTP method, request pat
 and SHA-256 hash of the transmitted body using the application's derived HMAC key. The server
 rejects stale timestamps, invalid signatures, and replayed requests. If AES-256-GCM is enabled, the
 request and response bodies use authenticated encrypted envelopes too. Keep HTTPS enabled.
+
+When **Encrypt SDK endpoints and signing paths** is enabled (the default), generated C++/Java SDKs
+do not contain the panel URL or signing path as readable strings. Each value is AES-256-GCM encrypted
+with a key derived from the application's HMAC key (legacy `/connect` uses the legacy secret) and a
+purpose-bound AAD; the client decrypts and authenticates it at runtime. Tampering with the encrypted
+bytes makes decryption fail closed. The packaged `sdk/cpp` and `sdk/java` libraries expose
+`decodeProtectedSdkString` / `decodeProtectedEndpoint` for the Generic SDK config snippet. This is
+string obfuscation that defeats casual `strings`/hex editing; a determined reverse engineer can still
+extract embedded keys and patch client code. Regenerate clients after toggling the option or rotating
+application secrets.
 
 For the generated modern C++ header, the client project needs libcurl, OpenSSL, and
 `nlohmann/json`. Include the downloaded header, call `curl_global_init(CURL_GLOBAL_DEFAULT)` once
