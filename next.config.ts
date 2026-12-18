@@ -16,6 +16,9 @@ const rustAuthFiles = [
 ];
 
 const nextConfig: NextConfig = {
+  // Force stale App Router clients to reload onto the active deployment instead
+  // of mixing cached RSC payloads and assets from different builds.
+  deploymentId: process.env.VERCEL_DEPLOYMENT_ID || process.env.VERCEL_GIT_COMMIT_SHA,
   poweredByHeader: false,
   images: {
     remotePatterns: [
