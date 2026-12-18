@@ -44,11 +44,12 @@ std::string requestCanonical(
 } // namespace detail
 
 // Decode an endpoint or string protected by Ultima Panel's SDK string protection.
+// The profile token carries per-application key shares, mask, rotation, and KDF settings.
 // Returns an empty string when the payload is invalid or tampered with.
 std::string decodeProtectedSdkString(
     const std::string& payload,
     const std::string& purpose,
-    const std::string& key_material_hex,
+    const std::string& profile_token,
     const std::string& product_slug
 );
 

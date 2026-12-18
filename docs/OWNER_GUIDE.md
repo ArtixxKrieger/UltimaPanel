@@ -174,8 +174,9 @@ Auth; that identity can no longer access the panel unless invited again.
    remote config, and multiple license duration/credit options. Each option sets how many days a key lasts and how many credits it costs; only owners can generate lifetime keys. Enabling
    **Require AES-256-GCM request and response encryption** requires clients that support AES-256-GCM.
    **Encrypt SDK endpoints and signing paths** is enabled by default: generated C++/Java SDKs
-   store the panel URL and signing paths as AES-256-GCM encrypted strings and decrypt them at runtime,
-   so `strings`/hex editing cannot read or trivially redirect the panel endpoint.
+   store the panel URL and signing paths as AES-256-GCM encrypted strings using a unique per-owner,
+   per-application protection profile (independent key shares, mask, rotation, KDF, and decoder shape)
+   and decrypt them at runtime, so `strings`/hex editing cannot read or trivially redirect the panel endpoint.
 2. Add one or more **License options** in Application settings: each row is a duration in days and
    the credits one key costs (for example, 3 days = 15 credits, 30 days = 60 credits). A price of `0`
    makes that option free for admins and resellers. Only owners can generate lifetime keys.
@@ -295,14 +296,16 @@ rejects stale timestamps, invalid signatures, and replayed requests. If AES-256-
 request and response bodies use authenticated encrypted envelopes too. Keep HTTPS enabled.
 
 When **Encrypt SDK endpoints and signing paths** is enabled (the default), generated C++/Java SDKs
-do not contain the panel URL or signing path as readable strings. Each value is AES-256-GCM encrypted
-with a key derived from the application's HMAC key (legacy `/connect` uses the legacy secret) and a
-purpose-bound AAD; the client decrypts and authenticates it at runtime. Tampering with the encrypted
-bytes makes decryption fail closed. The packaged `sdk/cpp` and `sdk/java` libraries expose
-`decodeProtectedSdkString` / `decodeProtectedEndpoint` for the Generic SDK config snippet. This is
-string obfuscation that defeats casual `strings`/hex editing; a determined reverse engineer can still
-extract embedded keys and patch client code. Regenerate clients after toggling the option or rotating
-application secrets.
+do not contain the panel URL or signing path as readable strings. Each application and secret version
+gets its own protection profile (AES-256-GCM key shares, mask, rotation, KDF choice, and a uniquely
+named decoder) derived from the panel master secret; each value is bound to its purpose with
+`ultima-sdk-string:v2` AAD. The client decrypts and authenticates it at runtime, and tampering makes
+decryption fail closed. The packaged `sdk/cpp` and `sdk/java` libraries expose
+`decodeProtectedSdkString` / `decodeProtectedEndpoint` with the generated profile token for the Generic
+SDK config snippet. Because every owner/application gets different keys, masks, rotation, KDF, and
+decoder code, a cracker built for one app does not carry over to another. This is string obfuscation:
+a determined reverse engineer can still extract embedded keys and patch client code. Regenerate
+clients after toggling the option or rotating application secrets.
 
 For the generated modern C++ header, the client project needs libcurl, OpenSSL, and
 `nlohmann/json`. Include the downloaded header, call `curl_global_init(CURL_GLOBAL_DEFAULT)` once

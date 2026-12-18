@@ -52,9 +52,10 @@ HMAC-SHA256 request signatures are mandatory for all API v1 application endpoint
 AES-256-GCM encrypts and authenticates request and response bodies. The SDK generator builds the
 selected application's endpoint and includes validation and heartbeat helpers for C++, Java, and signed
 cURL scripts (when AES is disabled). By default, generated C++ and Java SDKs store endpoint URLs and
-signing paths as AES-256-GCM encrypted strings and decrypt them at runtime with a key derived from the
-application credentials, so basic string/hex inspection cannot read or swap the panel URL. You can
-disable **Encrypt SDK endpoints and signing paths** per application; changing the option or rotating
+signing paths as AES-256-GCM encrypted strings using a unique per-owner/application protection profile
+(independent key shares, mask, rotation, KDF, and decoder shape) and decrypt them at runtime, so basic
+string/hex inspection or a single decoder cracker cannot read or swap the panel URL across apps. You
+can disable **Encrypt SDK endpoints and signing paths** per application; changing the option or rotating
 secrets requires regenerating SDK clients. For dependency-based integration, use
 the packaged libraries in [`sdk/java`](./sdk/java) (Maven/Gradle) and [`sdk/cpp`](./sdk/cpp)
 (CMake) with the config values shown under **SDK & API → Generic SDK config**; samples live in

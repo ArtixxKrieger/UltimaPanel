@@ -73,14 +73,16 @@ runtime. For example:
 config.product_slug = "APP_SLUG";
 config.hmac_key_hex = "YOUR_64_HEX_HMAC_KEY";
 config.validate_endpoint = ultima::decodeProtectedSdkString(
-    "ENCRYPTED_ENDPOINT_PAYLOAD", "validate-url", config.hmac_key_hex, config.product_slug);
+    "ENCRYPTED_ENDPOINT_PAYLOAD", "validate-url", "PROFILE_TOKEN", config.product_slug);
 config.heartbeat_endpoint = ultima::decodeProtectedSdkString(
-    "ENCRYPTED_HEARTBEAT_PAYLOAD", "heartbeat-url", config.hmac_key_hex, config.product_slug);
+    "ENCRYPTED_HEARTBEAT_PAYLOAD", "heartbeat-url", "PROFILE_TOKEN", config.product_slug);
 ```
 
-The encrypted strings are AES-256-GCM authenticated and purpose-bound, so hex/string inspection
-cannot read or trivially swap the panel URL. If the application disables this option, use plain URL
-strings instead. Regenerate the snippet after toggling the option or rotating application secrets.
+The encrypted strings use AES-256-GCM and a per-application protection profile carried by the
+profile token (independent key shares, mask, rotation, and KDF), so hex/string inspection or a
+single-app cracker cannot read or trivially swap the panel URL across applications. If the
+application disables this option, use plain URL strings instead. Regenerate the snippet after
+toggling the option or rotating application secrets.
 
 **Security note:** any HMAC/encryption key embedded in a distributed app can be extracted. These
 controls raise the cost of casual tampering; they are not a secret trust boundary.

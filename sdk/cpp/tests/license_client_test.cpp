@@ -7,6 +7,10 @@
 namespace {
 
 const char* kKeyHex = "0000000000000000000000000000000000000000000000000000000000000000";
+const char* kProtectedToken =
+    "AQAFBpWaQyDO-Viw8TRghKFnQuzs0XZ67II1EPB218WHtsLZi8waJsUo7fiTgs_g8YzkThFMS2XBXfa_B6XsGyviyyRHa7D2aSnUmdwrzAomky-bx0_hGmI8hVSM8tJvk04o";
+const char* kProtectedEndpoint =
+    "W4y1OY3lwHRkBEH5JbAK2m6hEB5qNX2JlsEK-s88Z9jZvY4u0oOumyeGm-cOmcCUPcPAX_uA6ZNXNtB62pm9STzHbG1XdsFxcmZ60gTvNhVGc9xcxV93iZQsd_KFrs_h7g";
 
 int failures = 0;
 
@@ -74,21 +78,30 @@ int main() {
 
     require(
         ultima::decodeProtectedSdkString(
-            "Iwj4EeUwxb-IAEEj_8BAXuxYcpKtbdEJC3VZFRvjBqik9wOqlKDYgu099ChPNIAfrWGNCngqi0P2sAZWaDRnzRecQwT-1EnRSebRt9ZzoK-slNNNfmqRKks8yl2zqwJ2nQ",
+            kProtectedEndpoint,
             "validate-url",
-            kKeyHex,
+            kProtectedToken,
             "app"
         ) == "https://panel.example.com/api/v1/projects/p/applications/app/validate",
         "decodeProtectedSdkString should decode a panel-protected endpoint."
     );
     require(
         ultima::decodeProtectedSdkString(
-            "Iwj4EeUwxb-IAEEj_8BAXuxYcpKtbdEJC3VZFRvjBqik9wOqlKDYgu099ChPNIAfrWGNCngqi0P2sAZWaDRnzRecQwT-1EnRSebRt9ZzoK-slNNNfmqRKks8yl2zqwJ2nQ",
+            kProtectedEndpoint,
             "heartbeat-url",
-            kKeyHex,
+            kProtectedToken,
             "app"
         ).empty(),
         "protected strings should be bound to their purpose."
+    );
+    require(
+        ultima::decodeProtectedSdkString(
+            kProtectedEndpoint,
+            "validate-url",
+            kKeyHex,
+            "app"
+        ).empty(),
+        "a malformed protected profile should fail closed."
     );
 
     {

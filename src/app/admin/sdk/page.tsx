@@ -14,7 +14,7 @@ import {
   deriveApplicationCredentials,
   deriveApplicationResponsePublicKey,
 } from "@/lib/application-security";
-import { protectSdkString } from "@/lib/sdk-string-protection";
+import { deriveSdkStringProtectionProfile, protectSdkString } from "@/lib/sdk-string-protection";
 import { sdkEndpoints } from "@/lib/sdk-templates";
 import { panelOrigin } from "@/lib/request-origin";
 
@@ -74,33 +74,36 @@ export default async function SdkPage() {
         ? deriveLegacyKuroSecret(workspaceId, product.id, product.secretVersion)
         : "";
     const endpoints = sdkEndpoints(projectBase, product.slug);
+    const sdkStringProtection = legacyConfigured
+      ? deriveSdkStringProtectionProfile(workspaceId, product.id, product.secretVersion)
+      : undefined;
     const protectedStrings =
-      legacyConfigured && product.sdkStringEncryption
+      sdkStringProtection && product.sdkStringEncryption
         ? {
             validateEndpoint: protectSdkString(endpoints.validate, {
-              keyMaterialHex: credentials.hmacKey,
+              profile: sdkStringProtection,
               productSlug: product.slug,
               purpose: "validate-url",
             }),
             heartbeatEndpoint: protectSdkString(endpoints.heartbeat, {
-              keyMaterialHex: credentials.hmacKey,
+              profile: sdkStringProtection,
               productSlug: product.slug,
               purpose: "heartbeat-url",
             }),
             validatePath: protectSdkString(new URL(endpoints.validate).pathname, {
-              keyMaterialHex: credentials.hmacKey,
+              profile: sdkStringProtection,
               productSlug: product.slug,
               purpose: "validate-path",
             }),
             heartbeatPath: protectSdkString(new URL(endpoints.heartbeat).pathname, {
-              keyMaterialHex: credentials.hmacKey,
+              profile: sdkStringProtection,
               productSlug: product.slug,
               purpose: "heartbeat-path",
             }),
             ...(legacySecret
               ? {
                   connectEndpoint: protectSdkString(endpoints.connect, {
-                    keyMaterialHex: legacySecret,
+                    profile: sdkStringProtection,
                     productSlug: product.slug,
                     purpose: "connect-url",
                   }),
@@ -116,6 +119,7 @@ export default async function SdkPage() {
         : "",
       legacySecret,
       protectedStrings,
+      sdkStringProtection,
       ...credentials,
     };
   });
@@ -190,7 +194,7 @@ export default async function SdkPage() {
             <p>
               API v1 requires HMAC-SHA256 request signatures on every validation/heartbeat request, with optional AES-256-GCM encrypted request and response bodies.
               Every validation/heartbeat response is signed with a per-application ECDSA P-256 key; the panel keeps the private key server-side and the generated C++ and Java SDKs verify the response with the embedded public key.
-              Generated C++ and Java SDKs encrypt endpoint URLs and signing paths with AES-256-GCM by default, and include validation, heartbeat, HMAC, signed-response verification, and AES-GCM helpers.
+              Generated C++ and Java SDKs encrypt endpoint URLs and signing paths with AES-256-GCM by default using a unique per-application protection profile, and include validation, heartbeat, HMAC, signed-response verification, and AES-GCM helpers.
               The Java client uses only the JDK, enforces HTTPS, disables redirects, caps response size, and retries
               once on server clock skew. Embedded key material can still be extracted from a distributed binary; these controls
               deter tampering but are not a secret trust boundary. Keep protected actions server-authorized.

@@ -3,6 +3,10 @@ package com.ultimapanel.license;
 public final class UltimaLicenseClientSelfCheck {
     private static final String KEY_HEX =
         "0000000000000000000000000000000000000000000000000000000000000000";
+    private static final String PROTECTED_TOKEN =
+        "AQAFBpWaQyDO-Viw8TRghKFnQuzs0XZ67II1EPB218WHtsLZi8waJsUo7fiTgs_g8YzkThFMS2XBXfa_B6XsGyviyyRHa7D2aSnUmdwrzAomky-bx0_hGmI8hVSM8tJvk04o";
+    private static final String PROTECTED_ENDPOINT =
+        "W4y1OY3lwHRkBEH5JbAK2m6hEB5qNX2JlsEK-s88Z9jZvY4u0oOumyeGm-cOmcCUPcPAX_uA6ZNXNtB62pm9STzHbG1XdsFxcmZ60gTvNhVGc9xcxV93iZQsd_KFrs_h7g";
 
     private UltimaLicenseClientSelfCheck() {}
 
@@ -38,9 +42,9 @@ public final class UltimaLicenseClientSelfCheck {
         require(
             "https://panel.example.com/api/v1/projects/p/applications/app/validate".equals(
                 UltimaLicenseClient.decodeProtectedEndpoint(
-                    "Iwj4EeUwxb-IAEEj_8BAXuxYcpKtbdEJC3VZFRvjBqik9wOqlKDYgu099ChPNIAfrWGNCngqi0P2sAZWaDRnzRecQwT-1EnRSebRt9ZzoK-slNNNfmqRKks8yl2zqwJ2nQ",
+                    PROTECTED_ENDPOINT,
                     "validate-url",
-                    KEY_HEX,
+                    PROTECTED_TOKEN,
                     "app"
                 )
             ),
@@ -48,12 +52,21 @@ public final class UltimaLicenseClientSelfCheck {
         );
         require(
             UltimaLicenseClient.decodeProtectedEndpoint(
-                "Iwj4EeUwxb-IAEEj_8BAXuxYcpKtbdEJC3VZFRvjBqik9wOqlKDYgu099ChPNIAfrWGNCngqi0P2sAZWaDRnzRecQwT-1EnRSebRt9ZzoK-slNNNfmqRKks8yl2zqwJ2nQ",
+                PROTECTED_ENDPOINT,
                 "heartbeat-url",
-                KEY_HEX,
+                PROTECTED_TOKEN,
                 "app"
             ) == null,
             "protected strings should be bound to their purpose."
+        );
+        require(
+            UltimaLicenseClient.decodeProtectedEndpoint(
+                PROTECTED_ENDPOINT,
+                "validate-url",
+                KEY_HEX,
+                "app"
+            ) == null,
+            "a malformed protected profile should fail closed."
         );
 
         expectInvalid(validBuilder().validateEndpoint("http://panel.example.com/api/validate"), "HTTP endpoint should be rejected.");

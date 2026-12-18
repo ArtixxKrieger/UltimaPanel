@@ -199,26 +199,47 @@ public final class UltimaLicenseClient {
 
     /**
      * Decode an endpoint or path protected by Ultima Panel's SDK string protection.
+     * The profile token carries per-application key shares, mask, rotation, and KDF settings.
      * Returns null when the payload is invalid or tampered with.
      */
     public static String decodeProtectedEndpoint(
         String payload,
         String purpose,
-        String keyMaterialHex,
+        String profileToken,
         String productSlug
     ) {
-        if (payload == null || payload.isEmpty()) return null;
+        if (payload == null || payload.isEmpty() || profileToken == null || profileToken.isEmpty()) return null;
         try {
-            byte[] blob = base64UrlDecode(payload);
-            byte[] secret = hexToBytes(keyMaterialHex);
-            if (blob == null || blob.length < 29 || blob.length > 4096 || secret.length == 0) return null;
-            String aad = "ultima-sdk-string:v1:" + (productSlug == null ? "" : productSlug) + ":" + purpose;
-            Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(secret, "HmacSHA256"));
-            byte[] key = mac.doFinal(aad.getBytes(StandardCharsets.UTF_8));
-            if (key.length != 32) return null;
+            byte[] profile = base64UrlDecode(profileToken);
+            if (profile == null || profile.length != 99 || profile[0] != 1) return null;
+            int kdfIndex = profile[1] & 0xff;
+            int rotation = profile[2] & 7;
+            if (kdfIndex > 2) return null;
+            String label = toHex(Arrays.copyOfRange(profile, 3, 19));
+            byte[] mask = Arrays.copyOfRange(profile, 19, 35);
+            byte[] shareA = Arrays.copyOfRange(profile, 35, 67);
+            byte[] shareB = Arrays.copyOfRange(profile, 67, 99);
+            byte[] encoded = base64UrlDecode(payload);
+            if (encoded == null || encoded.length < 29 || encoded.length > 4096) return null;
+            byte[] blob = new byte[encoded.length];
+            for (int index = 0; index < encoded.length; index++) {
+                blob[index] = (byte) (
+                    rotateRight(encoded[index] & 0xff, rotation) ^ (mask[index % 16] & 0xff)
+                );
+            }
             int ciphertextLength = blob.length - 12 - 16;
             if (ciphertextLength <= 0) return null;
+            byte[] key = new byte[32];
+            for (int index = 0; index < key.length; index++) {
+                key[index] = (byte) (shareA[index] ^ shareB[index]);
+            }
+            String aad = "ultima-sdk-string:v2:" + label + ":" + (productSlug == null ? "" : productSlug) + ":" + purpose;
+            String kdf = kdfIndex == 0 ? "HmacSHA256" : kdfIndex == 1 ? "HmacSHA384" : "HmacSHA512";
+            Mac mac = Mac.getInstance(kdf);
+            mac.init(new SecretKeySpec(key, kdf));
+            byte[] derived = mac.doFinal(aad.getBytes(StandardCharsets.UTF_8));
+            if (derived.length < 32) return null;
+            byte[] aesKey = Arrays.copyOf(derived, 32);
             byte[] iv = Arrays.copyOfRange(blob, 0, 12);
             byte[] ciphertext = Arrays.copyOfRange(blob, 12, 12 + ciphertextLength);
             byte[] tag = Arrays.copyOfRange(blob, 12 + ciphertextLength, blob.length);
@@ -226,12 +247,19 @@ public final class UltimaLicenseClient {
             System.arraycopy(ciphertext, 0, combined, 0, ciphertext.length);
             System.arraycopy(tag, 0, combined, ciphertext.length, tag.length);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, iv));
+            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(aesKey, "AES"), new GCMParameterSpec(128, iv));
             cipher.updateAAD(aad.getBytes(StandardCharsets.UTF_8));
             return new String(cipher.doFinal(combined), StandardCharsets.UTF_8);
         } catch (Exception error) {
             return null;
         }
+    }
+
+    private static int rotateRight(int value, int amount) {
+        int shift = amount & 7;
+        return shift == 0
+            ? value & 0xff
+            : (((value & 0xff) >>> shift) | ((value & 0xff) << (8 - shift))) & 0xff;
     }
 
     private ValidationResult requestLicense(URI uri, String path, String key, String stableHwid) {

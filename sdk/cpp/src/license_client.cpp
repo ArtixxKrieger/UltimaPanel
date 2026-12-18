@@ -399,23 +399,47 @@ std::string requestCanonical(
 std::string decodeProtectedSdkString(
     const std::string& payload,
     const std::string& purpose,
-    const std::string& key_material_hex,
+    const std::string& profile_token,
     const std::string& product_slug
 ) {
-    std::vector<unsigned char> blob;
-    if (payload.empty() || !base64UrlDecode(payload, blob) || blob.size() < 29 || blob.size() > 4096) return {};
-    const auto secret = fromHex(key_material_hex);
-    if (secret.empty()) return {};
-    const std::string aad = std::string("ultima-sdk-string:v1:") + product_slug + ":" + purpose;
-    std::array<unsigned char, EVP_MAX_MD_SIZE> key{};
-    unsigned int keyLength = 0;
-    if (HMAC(EVP_sha256(), secret.data(), static_cast<int>(secret.size()),
-        reinterpret_cast<const unsigned char*>(aad.data()), aad.size(), key.data(), &keyLength) == nullptr ||
-        keyLength != 32) return {};
+    std::vector<unsigned char> profile;
+    if (profile_token.empty() || !base64UrlDecode(profile_token, profile) || profile.size() != 99 || profile[0] != 1) {
+        return {};
+    }
+    const int kdfIndex = profile[1];
+    const int rotation = profile[2] & 7;
+    if (kdfIndex > 2) return {};
+    const std::string label = toHex(profile.data() + 3, 16);
+    const unsigned char* mask = profile.data() + 19;
+    const unsigned char* shareA = profile.data() + 35;
+    const unsigned char* shareB = profile.data() + 67;
+    const auto rotateRight = [rotation](unsigned char value) -> unsigned char {
+        const int shift = rotation & 7;
+        return shift == 0 ? value : static_cast<unsigned char>((value >> shift) | (value << (8 - shift)));
+    };
+    std::vector<unsigned char> encoded;
+    if (payload.empty() || !base64UrlDecode(payload, encoded) || encoded.size() < 29 || encoded.size() > 4096) {
+        return {};
+    }
+    std::vector<unsigned char> blob(encoded.size());
+    for (std::size_t index = 0; index < encoded.size(); ++index) {
+        blob[index] = static_cast<unsigned char>(rotateRight(encoded[index]) ^ mask[index % 16]);
+    }
     const std::size_t ivSize = 12;
     const std::size_t tagSize = 16;
     if (blob.size() <= ivSize + tagSize) return {};
     const std::size_t ciphertextSize = blob.size() - ivSize - tagSize;
+    std::array<unsigned char, 32> key{};
+    for (std::size_t index = 0; index < key.size(); ++index) {
+        key[index] = static_cast<unsigned char>(shareA[index] ^ shareB[index]);
+    }
+    const std::string aad = std::string("ultima-sdk-string:v2:") + label + ":" + product_slug + ":" + purpose;
+    std::array<unsigned char, EVP_MAX_MD_SIZE> derived{};
+    unsigned int derivedLength = 0;
+    const EVP_MD* digest = kdfIndex == 0 ? EVP_sha256() : kdfIndex == 1 ? EVP_sha384() : EVP_sha512();
+    if (HMAC(digest, key.data(), static_cast<int>(key.size()),
+        reinterpret_cast<const unsigned char*>(aad.data()), aad.size(), derived.data(), &derivedLength) == nullptr ||
+        derivedLength < 32) return {};
     EVP_CIPHER_CTX* context = EVP_CIPHER_CTX_new();
     if (!context) return {};
     std::string plain(ciphertextSize + 16, '\0');
@@ -423,7 +447,7 @@ std::string decodeProtectedSdkString(
     int total = 0;
     bool ok = EVP_DecryptInit_ex(context, EVP_aes_256_gcm(), nullptr, nullptr, nullptr) == 1 &&
         EVP_CIPHER_CTX_ctrl(context, EVP_CTRL_GCM_SET_IVLEN, static_cast<int>(ivSize), nullptr) == 1 &&
-        EVP_DecryptInit_ex(context, nullptr, nullptr, key.data(), blob.data()) == 1 &&
+        EVP_DecryptInit_ex(context, nullptr, nullptr, derived.data(), blob.data()) == 1 &&
         EVP_DecryptUpdate(context, nullptr, &length,
             reinterpret_cast<const unsigned char*>(aad.data()), static_cast<int>(aad.size())) == 1 &&
         EVP_DecryptUpdate(context, reinterpret_cast<unsigned char*>(&plain[0]), &length,

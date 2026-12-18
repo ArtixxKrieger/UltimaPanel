@@ -87,12 +87,13 @@ panel URL at runtime. For example:
 ```java
 String productSlug = "APP_SLUG";
 String hmacKeyHex = "YOUR_64_HEX_HMAC_KEY";
+String profileToken = "PROFILE_TOKEN";
 UltimaLicenseClient client = new UltimaLicenseClient(
     UltimaLicenseClient.Config.builder()
         .validateEndpoint(UltimaLicenseClient.decodeProtectedEndpoint(
-            "ENCRYPTED_ENDPOINT_PAYLOAD", "validate-url", hmacKeyHex, productSlug))
+            "ENCRYPTED_ENDPOINT_PAYLOAD", "validate-url", profileToken, productSlug))
         .heartbeatEndpoint(UltimaLicenseClient.decodeProtectedEndpoint(
-            "ENCRYPTED_HEARTBEAT_PAYLOAD", "heartbeat-url", hmacKeyHex, productSlug))
+            "ENCRYPTED_HEARTBEAT_PAYLOAD", "heartbeat-url", profileToken, productSlug))
         .productSlug(productSlug)
         .hmacKeyHex(hmacKeyHex)
         // ... remaining config
@@ -100,9 +101,11 @@ UltimaLicenseClient client = new UltimaLicenseClient(
 );
 ```
 
-The encrypted strings are AES-256-GCM authenticated and purpose-bound, so hex/string inspection
-cannot read or trivially swap the panel URL. If the application disables this option, use plain URL
-strings instead. Regenerate the snippet after toggling the option or rotating application secrets.
+The encrypted strings use AES-256-GCM and a per-application protection profile carried by the
+profile token (independent key shares, mask, rotation, and KDF), so hex/string inspection or a
+single-app cracker cannot read or trivially swap the panel URL across applications. If the
+application disables this option, use plain URL strings instead. Regenerate the snippet after
+toggling the option or rotating application secrets.
 
 **Security note:** any HMAC/encryption key embedded in a distributed app can be extracted. These
 controls raise the cost of casual tampering; they are not a secret trust boundary.

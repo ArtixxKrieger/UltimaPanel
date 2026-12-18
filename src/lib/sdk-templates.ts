@@ -7,6 +7,17 @@ export type SdkProtectedStringKey =
   | "heartbeatPath"
   | "connectEndpoint";
 export type SdkProtectedStrings = Partial<Record<SdkProtectedStringKey, string>>;
+export type SdkStringKdf = "sha256" | "sha384" | "sha512";
+export type SdkStringProtectionProfile = {
+  keyShareAHex: string;
+  keyShareBHex: string;
+  label: string;
+  maskHex: string;
+  rotation: number;
+  kdf: SdkStringKdf;
+  token: string;
+  suffix: string;
+};
 export type SdkProductOption = {
   id: string;
   name: string;
@@ -22,6 +33,7 @@ export type SdkProductOption = {
   allowLegacyConnect: boolean;
   sdkStringEncryption: boolean;
   protectedStrings?: SdkProtectedStrings;
+  sdkStringProtection?: SdkStringProtectionProfile;
   active: boolean;
 };
 
@@ -35,6 +47,230 @@ export function sdkEndpoints(projectBase: string, slug: string) {
   };
 }
 
+function cppByteArray(hex: string): string {
+  const bytes = hex.match(/.{2}/g) ?? [];
+  return `{${bytes.map((byte) => `0x${byte.toLowerCase()}`).join(", ")}}`;
+}
+
+function javaByteArray(hex: string): string {
+  const bytes = hex.match(/.{2}/g) ?? [];
+  return `new byte[]{${bytes.map((byte) => `(byte)0x${byte.toLowerCase()}`).join(", ")}}`;
+}
+
+function cppKdfExpression(profile: SdkStringProtectionProfile) {
+  return profile.kdf === "sha384" ? "EVP_sha384()" : profile.kdf === "sha512" ? "EVP_sha512()" : "EVP_sha256()";
+}
+
+function javaKdfExpression(profile: SdkStringProtectionProfile) {
+  return JSON.stringify(`Hmac${profile.kdf.toUpperCase()}`);
+}
+
+function cppSdkStringSupportCode(
+  profile: SdkStringProtectionProfile,
+  endpointFunctions: string,
+) {
+  const decodeName = `decodeSdkString_${profile.suffix}`;
+  return `inline constexpr char kSdkStringLabel[] = ${JSON.stringify(profile.label)};
+inline constexpr int kSdkStringRotation = ${profile.rotation};
+inline constexpr std::array<unsigned char, 16> kSdkStringMask = ${cppByteArray(profile.maskHex)};
+inline constexpr std::array<unsigned char, 32> kSdkStringKeyShareA = ${cppByteArray(profile.keyShareAHex)};
+inline constexpr std::array<unsigned char, 32> kSdkStringKeyShareB = ${cppByteArray(profile.keyShareBHex)};
+
+inline unsigned char sdkRotateRight(unsigned char value, int amount) {
+    const int shift = amount & 7;
+    return shift == 0 ? value : static_cast<unsigned char>((value >> shift) | (value << (8 - shift)));
+}
+
+inline std::string ${decodeName}(const std::string& payload, const std::string& purpose) {
+    std::vector<unsigned char> encoded;
+    if (payload.empty() || !base64UrlDecode(payload, encoded) || encoded.size() < 29 || encoded.size() > 4096) return {};
+    std::vector<unsigned char> blob(encoded.size());
+    for (std::size_t index = 0; index < encoded.size(); ++index) {
+        blob[index] = static_cast<unsigned char>(
+            sdkRotateRight(encoded[index], kSdkStringRotation) ^ kSdkStringMask[index % kSdkStringMask.size()]
+        );
+    }
+    const std::size_t ivSize = 12;
+    const std::size_t tagSize = 16;
+    if (blob.size() <= ivSize + tagSize) return {};
+    const std::size_t ciphertextSize = blob.size() - ivSize - tagSize;
+    std::array<unsigned char, 32> key{};
+    for (std::size_t index = 0; index < key.size(); ++index) {
+        key[index] = static_cast<unsigned char>(kSdkStringKeyShareA[index] ^ kSdkStringKeyShareB[index]);
+    }
+    const std::string aad = std::string("ultima-sdk-string:v2:") + kSdkStringLabel + ":" + kProductSlug + ":" + purpose;
+    std::array<unsigned char, EVP_MAX_MD_SIZE> derived{};
+    unsigned int derivedLength = 0;
+    if (HMAC(${cppKdfExpression(profile)}, key.data(), static_cast<int>(key.size()),
+        reinterpret_cast<const unsigned char*>(aad.data()), aad.size(), derived.data(), &derivedLength) == nullptr ||
+        derivedLength < 32) return {};
+    EVP_CIPHER_CTX* context = EVP_CIPHER_CTX_new();
+    if (!context) return {};
+    std::string plain(ciphertextSize + 16, '\\0');
+    int length = 0;
+    int total = 0;
+    bool ok = EVP_DecryptInit_ex(context, EVP_aes_256_gcm(), nullptr, nullptr, nullptr) == 1 &&
+        EVP_CIPHER_CTX_ctrl(context, EVP_CTRL_GCM_SET_IVLEN, static_cast<int>(ivSize), nullptr) == 1 &&
+        EVP_DecryptInit_ex(context, nullptr, nullptr, derived.data(), blob.data()) == 1 &&
+        EVP_DecryptUpdate(context, nullptr, &length,
+            reinterpret_cast<const unsigned char*>(aad.data()), static_cast<int>(aad.size())) == 1 &&
+        EVP_DecryptUpdate(context, reinterpret_cast<unsigned char*>(&plain[0]), &length,
+            blob.data() + ivSize, static_cast<int>(ciphertextSize)) == 1;
+    total = length;
+    if (ok) ok = EVP_CIPHER_CTX_ctrl(context, EVP_CTRL_GCM_SET_TAG, static_cast<int>(tagSize),
+        const_cast<unsigned char*>(blob.data() + ivSize + ciphertextSize)) == 1;
+    if (ok) ok = EVP_DecryptFinal_ex(context, reinterpret_cast<unsigned char*>(&plain[0]) + total, &length) == 1;
+    total += length;
+    EVP_CIPHER_CTX_free(context);
+    if (!ok) return {};
+    plain.resize(static_cast<std::size_t>(total));
+    return plain;
+}
+
+${endpointFunctions}`;
+}
+
+function kuroCppSdkStringSupportCode(profile: SdkStringProtectionProfile, endpointExpr: string) {
+  const decodeName = `sdkDecodeSdkString_${profile.suffix}`;
+  return `inline constexpr char kSdkStringLabel[] = ${JSON.stringify(profile.label)};
+inline constexpr int kSdkStringRotation = ${profile.rotation};
+inline constexpr std::array<unsigned char, 16> kSdkStringMask = ${cppByteArray(profile.maskHex)};
+inline constexpr std::array<unsigned char, 32> kSdkStringKeyShareA = ${cppByteArray(profile.keyShareAHex)};
+inline constexpr std::array<unsigned char, 32> kSdkStringKeyShareB = ${cppByteArray(profile.keyShareBHex)};
+
+inline bool sdkBase64UrlDecode(const std::string& value, std::vector<unsigned char>& output) {
+    std::string encoded = value;
+    for (char& character : encoded) {
+        if (character == '-') character = '+';
+        else if (character == '_') character = '/';
+    }
+    if (encoded.empty() || encoded.size() % 4 == 1 || encoded.size() > 65536) return false;
+    const std::size_t padding = (4 - encoded.size() % 4) % 4;
+    encoded.append(padding, '=');
+    output.resize((encoded.size() / 4) * 3);
+    const int written = EVP_DecodeBlock(
+        output.data(), reinterpret_cast<const unsigned char*>(encoded.data()), static_cast<int>(encoded.size())
+    );
+    if (written < 0 || static_cast<std::size_t>(written) < padding) return false;
+    output.resize(static_cast<std::size_t>(written) - padding);
+    return true;
+}
+
+inline unsigned char sdkRotateRight(unsigned char value, int amount) {
+    const int shift = amount & 7;
+    return shift == 0 ? value : static_cast<unsigned char>((value >> shift) | (value << (8 - shift)));
+}
+
+inline std::string ${decodeName}(const std::string& payload, const std::string& purpose) {
+    std::vector<unsigned char> encoded;
+    if (payload.empty() || !sdkBase64UrlDecode(payload, encoded) || encoded.size() < 29 || encoded.size() > 4096) return {};
+    std::vector<unsigned char> blob(encoded.size());
+    for (std::size_t index = 0; index < encoded.size(); ++index) {
+        blob[index] = static_cast<unsigned char>(
+            sdkRotateRight(encoded[index], kSdkStringRotation) ^ kSdkStringMask[index % kSdkStringMask.size()]
+        );
+    }
+    const std::size_t ivSize = 12;
+    const std::size_t tagSize = 16;
+    if (blob.size() <= ivSize + tagSize) return {};
+    const std::size_t ciphertextSize = blob.size() - ivSize - tagSize;
+    std::array<unsigned char, 32> key{};
+    for (std::size_t index = 0; index < key.size(); ++index) {
+        key[index] = static_cast<unsigned char>(kSdkStringKeyShareA[index] ^ kSdkStringKeyShareB[index]);
+    }
+    const std::string aad = std::string("ultima-sdk-string:v2:") + kSdkStringLabel + ":" + kProductSlug + ":" + purpose;
+    std::array<unsigned char, EVP_MAX_MD_SIZE> derived{};
+    unsigned int derivedLength = 0;
+    if (HMAC(${cppKdfExpression(profile)}, key.data(), static_cast<int>(key.size()),
+        reinterpret_cast<const unsigned char*>(aad.data()), aad.size(), derived.data(), &derivedLength) == nullptr ||
+        derivedLength < 32) return {};
+    EVP_CIPHER_CTX* context = EVP_CIPHER_CTX_new();
+    if (!context) return {};
+    std::string plain(ciphertextSize + 16, '\\0');
+    int length = 0;
+    int total = 0;
+    bool ok = EVP_DecryptInit_ex(context, EVP_aes_256_gcm(), nullptr, nullptr, nullptr) == 1 &&
+        EVP_CIPHER_CTX_ctrl(context, EVP_CTRL_GCM_SET_IVLEN, static_cast<int>(ivSize), nullptr) == 1 &&
+        EVP_DecryptInit_ex(context, nullptr, nullptr, derived.data(), blob.data()) == 1 &&
+        EVP_DecryptUpdate(context, nullptr, &length,
+            reinterpret_cast<const unsigned char*>(aad.data()), static_cast<int>(aad.size())) == 1 &&
+        EVP_DecryptUpdate(context, reinterpret_cast<unsigned char*>(&plain[0]), &length,
+            blob.data() + ivSize, static_cast<int>(ciphertextSize)) == 1;
+    total = length;
+    if (ok) ok = EVP_CIPHER_CTX_ctrl(context, EVP_CTRL_GCM_SET_TAG, static_cast<int>(tagSize),
+        const_cast<unsigned char*>(blob.data() + ivSize + ciphertextSize)) == 1;
+    if (ok) ok = EVP_DecryptFinal_ex(context, reinterpret_cast<unsigned char*>(&plain[0]) + total, &length) == 1;
+    total += length;
+    EVP_CIPHER_CTX_free(context);
+    if (!ok) return {};
+    plain.resize(static_cast<std::size_t>(total));
+    return plain;
+}
+
+inline const std::string& sdkConnectEndpoint() {
+    static const std::string value = ${endpointExpr};
+    return value;
+}`;
+}
+
+function javaSdkStringConstants(profile: SdkStringProtectionProfile) {
+  return `    private static final String SDK_STRING_LABEL = ${JSON.stringify(profile.label)};
+    private static final int SDK_STRING_ROTATION = ${profile.rotation};
+    private static final byte[] SDK_STRING_MASK = ${javaByteArray(profile.maskHex)};
+    private static final byte[] SDK_STRING_KEY_SHARE_A = ${javaByteArray(profile.keyShareAHex)};
+    private static final byte[] SDK_STRING_KEY_SHARE_B = ${javaByteArray(profile.keyShareBHex)};`;
+}
+
+function javaSdkStringMethod(profile: SdkStringProtectionProfile) {
+  const decodeName = `decodeSdkString_${profile.suffix}`;
+  const kdf = javaKdfExpression(profile);
+  return `    private static int sdkRotateRight(int value, int amount) {
+        int shift = amount & 7;
+        return shift == 0
+            ? value & 0xff
+            : (((value & 0xff) >>> shift) | ((value & 0xff) << (8 - shift))) & 0xff;
+    }
+
+    private static String ${decodeName}(String payload, String purpose) {
+        if (payload == null || payload.isEmpty()) return null;
+        try {
+            byte[] encoded = base64UrlDecode(payload);
+            if (encoded == null || encoded.length < 29 || encoded.length > 4096) return null;
+            byte[] blob = new byte[encoded.length];
+            for (int index = 0; index < encoded.length; index++) {
+                blob[index] = (byte) (
+                    sdkRotateRight(encoded[index] & 0xff, SDK_STRING_ROTATION)
+                        ^ (SDK_STRING_MASK[index % SDK_STRING_MASK.length] & 0xff)
+                );
+            }
+            int ciphertextLength = blob.length - 12 - 16;
+            if (ciphertextLength <= 0) return null;
+            byte[] key = new byte[32];
+            for (int index = 0; index < key.length; index++) {
+                key[index] = (byte) (SDK_STRING_KEY_SHARE_A[index] ^ SDK_STRING_KEY_SHARE_B[index]);
+            }
+            String aad = "ultima-sdk-string:v2:" + SDK_STRING_LABEL + ":" + PRODUCT_SLUG + ":" + purpose;
+            Mac mac = Mac.getInstance(${kdf});
+            mac.init(new SecretKeySpec(key, ${kdf}));
+            byte[] derived = mac.doFinal(aad.getBytes(StandardCharsets.UTF_8));
+            if (derived.length < 32) return null;
+            byte[] aesKey = Arrays.copyOf(derived, 32);
+            byte[] iv = Arrays.copyOfRange(blob, 0, 12);
+            byte[] ciphertext = Arrays.copyOfRange(blob, 12, 12 + ciphertextLength);
+            byte[] tag = Arrays.copyOfRange(blob, 12 + ciphertextLength, blob.length);
+            byte[] combined = new byte[ciphertext.length + tag.length];
+            System.arraycopy(ciphertext, 0, combined, 0, ciphertext.length);
+            System.arraycopy(tag, 0, combined, ciphertext.length, tag.length);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(aesKey, "AES"), new GCMParameterSpec(128, iv));
+            cipher.updateAAD(aad.getBytes(StandardCharsets.UTF_8));
+            return new String(cipher.doFinal(combined), StandardCharsets.UTF_8);
+        } catch (Exception error) {
+            return null;
+        }
+    }`;
+}
+
 export function jsonCppSdk(
   endpoint: string,
   heartbeatEndpoint: string,
@@ -43,9 +279,11 @@ export function jsonCppSdk(
   const validatePath = new URL(endpoint).pathname;
   const heartbeatPath = new URL(heartbeatEndpoint).pathname;
   const protectedStrings = product.protectedStrings ?? {};
+  const profile = product.sdkStringEncryption ? product.sdkStringProtection : undefined;
+  const decodeName = profile ? `decodeSdkString_${profile.suffix}` : "";
   const cppStringExpr = (key: SdkProtectedStringKey, plain: string, purpose: string) =>
-    product.sdkStringEncryption
-      ? `decodeProtectedString(${JSON.stringify(protectedStrings[key] ?? "")}, ${JSON.stringify(purpose)})`
+    profile
+      ? `${decodeName}(${JSON.stringify(protectedStrings[key] ?? "")}, ${JSON.stringify(purpose)})`
       : JSON.stringify(plain);
   const cppSdkStringFunction = (name: string, expression: string) =>
     `inline const std::string& ${name}() {\n    static const std::string value = ${expression};\n    return value;\n}`;
@@ -55,6 +293,9 @@ export function jsonCppSdk(
     cppSdkStringFunction("sdkValidatePath", cppStringExpr("validatePath", validatePath, "validate-path")),
     cppSdkStringFunction("sdkHeartbeatPath", cppStringExpr("heartbeatPath", heartbeatPath, "heartbeat-path")),
   ].join("\n\n");
+  const cppSupport = profile
+    ? cppSdkStringSupportCode(profile, cppEndpointFunctions)
+    : cppEndpointFunctions;
   return `#pragma once
 #include <curl/curl.h>
 #include <algorithm>
@@ -261,45 +502,7 @@ inline std::string makeNonce() {
     return base64UrlEncode(bytes.data(), bytes.size());
 }
 
-inline std::string decodeProtectedString(const std::string& payload, const std::string& purpose) {
-    std::vector<unsigned char> blob;
-    if (payload.empty() || !base64UrlDecode(payload, blob) || blob.size() < 29 || blob.size() > 4096) return {};
-    const auto secret = fromHex(kHmacKeyHex);
-    if (secret.empty()) return {};
-    const std::string aad = std::string("ultima-sdk-string:v1:") + kProductSlug + ":" + purpose;
-    std::array<unsigned char, EVP_MAX_MD_SIZE> key{};
-    unsigned int keyLength = 0;
-    if (HMAC(EVP_sha256(), secret.data(), static_cast<int>(secret.size()),
-        reinterpret_cast<const unsigned char*>(aad.data()), aad.size(), key.data(), &keyLength) == nullptr ||
-        keyLength != 32) return {};
-    const std::size_t ivSize = 12;
-    const std::size_t tagSize = 16;
-    if (blob.size() <= ivSize + tagSize) return {};
-    const std::size_t ciphertextSize = blob.size() - ivSize - tagSize;
-    EVP_CIPHER_CTX* context = EVP_CIPHER_CTX_new();
-    if (!context) return {};
-    std::string plain(ciphertextSize + 16, '\\0');
-    int length = 0;
-    int total = 0;
-    bool ok = EVP_DecryptInit_ex(context, EVP_aes_256_gcm(), nullptr, nullptr, nullptr) == 1 &&
-        EVP_CIPHER_CTX_ctrl(context, EVP_CTRL_GCM_SET_IVLEN, static_cast<int>(ivSize), nullptr) == 1 &&
-        EVP_DecryptInit_ex(context, nullptr, nullptr, key.data(), blob.data()) == 1 &&
-        EVP_DecryptUpdate(context, nullptr, &length,
-            reinterpret_cast<const unsigned char*>(aad.data()), static_cast<int>(aad.size())) == 1 &&
-        EVP_DecryptUpdate(context, reinterpret_cast<unsigned char*>(&plain[0]), &length,
-            blob.data() + ivSize, static_cast<int>(ciphertextSize)) == 1;
-    total = length;
-    if (ok) ok = EVP_CIPHER_CTX_ctrl(context, EVP_CTRL_GCM_SET_TAG, static_cast<int>(tagSize),
-        const_cast<unsigned char*>(blob.data() + ivSize + ciphertextSize)) == 1;
-    if (ok) ok = EVP_DecryptFinal_ex(context, reinterpret_cast<unsigned char*>(&plain[0]) + total, &length) == 1;
-    total += length;
-    EVP_CIPHER_CTX_free(context);
-    if (!ok) return {};
-    plain.resize(static_cast<std::size_t>(total));
-    return plain;
-}
-
-${cppEndpointFunctions}
+${cppSupport}
 
 inline bool verifyResponseSignature(
     const std::string& path,
@@ -620,9 +823,16 @@ inline ValidationResult heartbeatLicense(const std::string& key, const std::stri
 export function kuroCppSdk(endpoint: string, product: SdkProductOption) {
   const game = product.slug.toUpperCase();
   const protectedStrings = product.protectedStrings ?? {};
-  const connectExpr = product.sdkStringEncryption
-    ? `sdkDecodeProtectedString(${JSON.stringify(protectedStrings.connectEndpoint ?? "")}, "connect-url")`
+  const profile = product.sdkStringEncryption ? product.sdkStringProtection : undefined;
+  const connectExpr = profile
+    ? `sdkDecodeSdkString_${profile.suffix}(${JSON.stringify(protectedStrings.connectEndpoint ?? "")}, "connect-url")`
     : JSON.stringify(endpoint);
+  const kuroSupport = profile
+    ? kuroCppSdkStringSupportCode(profile, connectExpr)
+    : `inline const std::string& sdkConnectEndpoint() {
+    static const std::string value = ${connectExpr};
+    return value;
+}`;
   return `#pragma once
 #include <array>
 #include <curl/curl.h>
@@ -728,86 +938,7 @@ inline std::string trim(std::string value) {
     return value.substr(first, last - first + 1);
 }
 
-inline int hexDigit(char value) {
-    if (value >= '0' && value <= '9') return value - '0';
-    if (value >= 'a' && value <= 'f') return value - 'a' + 10;
-    if (value >= 'A' && value <= 'F') return value - 'A' + 10;
-    return -1;
-}
-
-inline std::vector<unsigned char> sdkFromHex(const std::string& value) {
-    std::vector<unsigned char> output;
-    if (value.size() % 2 != 0) return output;
-    output.reserve(value.size() / 2);
-    for (std::size_t index = 0; index < value.size(); index += 2) {
-        const int high = hexDigit(value[index]);
-        const int low = hexDigit(value[index + 1]);
-        if (high < 0 || low < 0) return {};
-        output.push_back(static_cast<unsigned char>((high << 4) | low));
-    }
-    return output;
-}
-
-inline bool sdkBase64UrlDecode(const std::string& value, std::vector<unsigned char>& output) {
-    std::string encoded = value;
-    for (char& character : encoded) {
-        if (character == '-') character = '+';
-        else if (character == '_') character = '/';
-    }
-    if (encoded.empty() || encoded.size() % 4 == 1 || encoded.size() > 65536) return false;
-    const std::size_t padding = (4 - encoded.size() % 4) % 4;
-    encoded.append(padding, '=');
-    output.resize((encoded.size() / 4) * 3);
-    const int written = EVP_DecodeBlock(
-        output.data(), reinterpret_cast<const unsigned char*>(encoded.data()), static_cast<int>(encoded.size())
-    );
-    if (written < 0 || static_cast<std::size_t>(written) < padding) return false;
-    output.resize(static_cast<std::size_t>(written) - padding);
-    return true;
-}
-
-inline std::string sdkDecodeProtectedString(const std::string& payload, const std::string& purpose) {
-    std::vector<unsigned char> blob;
-    if (payload.empty() || !sdkBase64UrlDecode(payload, blob) || blob.size() < 29 || blob.size() > 4096) return {};
-    const auto secret = sdkFromHex(kCompatibilitySecret);
-    if (secret.empty()) return {};
-    const std::string aad = std::string("ultima-sdk-string:v1:") + kProductSlug + ":" + purpose;
-    std::array<unsigned char, EVP_MAX_MD_SIZE> key{};
-    unsigned int keyLength = 0;
-    if (HMAC(EVP_sha256(), secret.data(), static_cast<int>(secret.size()),
-        reinterpret_cast<const unsigned char*>(aad.data()), aad.size(), key.data(), &keyLength) == nullptr ||
-        keyLength != 32) return {};
-    const std::size_t ivSize = 12;
-    const std::size_t tagSize = 16;
-    if (blob.size() <= ivSize + tagSize) return {};
-    const std::size_t ciphertextSize = blob.size() - ivSize - tagSize;
-    EVP_CIPHER_CTX* context = EVP_CIPHER_CTX_new();
-    if (!context) return {};
-    std::string plain(ciphertextSize + 16, '\\0');
-    int length = 0;
-    int total = 0;
-    bool ok = EVP_DecryptInit_ex(context, EVP_aes_256_gcm(), nullptr, nullptr, nullptr) == 1 &&
-        EVP_CIPHER_CTX_ctrl(context, EVP_CTRL_GCM_SET_IVLEN, static_cast<int>(ivSize), nullptr) == 1 &&
-        EVP_DecryptInit_ex(context, nullptr, nullptr, key.data(), blob.data()) == 1 &&
-        EVP_DecryptUpdate(context, nullptr, &length,
-            reinterpret_cast<const unsigned char*>(aad.data()), static_cast<int>(aad.size())) == 1 &&
-        EVP_DecryptUpdate(context, reinterpret_cast<unsigned char*>(&plain[0]), &length,
-            blob.data() + ivSize, static_cast<int>(ciphertextSize)) == 1;
-    total = length;
-    if (ok) ok = EVP_CIPHER_CTX_ctrl(context, EVP_CTRL_GCM_SET_TAG, static_cast<int>(tagSize),
-        const_cast<unsigned char*>(blob.data() + ivSize + ciphertextSize)) == 1;
-    if (ok) ok = EVP_DecryptFinal_ex(context, reinterpret_cast<unsigned char*>(&plain[0]) + total, &length) == 1;
-    total += length;
-    EVP_CIPHER_CTX_free(context);
-    if (!ok) return {};
-    plain.resize(static_cast<std::size_t>(total));
-    return plain;
-}
-
-inline const std::string& sdkConnectEndpoint() {
-    static const std::string value = ${connectExpr};
-    return value;
-}
+${kuroSupport}
 
 // Legacy compatibility only. The client secret is recoverable from a distributed binary.
 // Call curl_global_init(CURL_GLOBAL_DEFAULT) once before using this SDK.
@@ -1223,10 +1354,14 @@ export function jsonJavaSdk(
   const validatePath = new URL(endpoint).pathname;
   const heartbeatPath = new URL(heartbeatEndpoint).pathname;
   const protectedStrings = product.protectedStrings ?? {};
+  const profile = product.sdkStringEncryption ? product.sdkStringProtection : undefined;
+  const decodeName = profile ? `decodeSdkString_${profile.suffix}` : "";
   const javaStringExpr = (key: SdkProtectedStringKey, plain: string, purpose: string) =>
-    product.sdkStringEncryption
-      ? `decodeProtectedString(${JSON.stringify(protectedStrings[key] ?? "")}, ${JSON.stringify(purpose)})`
+    profile
+      ? `${decodeName}(${JSON.stringify(protectedStrings[key] ?? "")}, ${JSON.stringify(purpose)})`
       : JSON.stringify(plain);
+  const javaSupportConstants = profile ? javaSdkStringConstants(profile) : "";
+  const javaSupportMethod = profile ? javaSdkStringMethod(profile) : "";
   return String.raw`import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -1258,6 +1393,7 @@ public final class UltimaLicenseClient {
     private static final String HMAC_KEY_HEX = ${JSON.stringify(product.hmacKey)};
     private static final String ENCRYPTION_KEY_HEX = ${JSON.stringify(product.encryptionKey)};
     private static final String RESPONSE_PUBLIC_KEY_SPKI = ${JSON.stringify(product.responsePublicKey)};
+${javaSupportConstants}
     private static final String VALIDATE_ENDPOINT = ${javaStringExpr("validateEndpoint", endpoint, "validate-url")};
     private static final String HEARTBEAT_ENDPOINT = ${javaStringExpr("heartbeatEndpoint", heartbeatEndpoint, "heartbeat-url")};
     private static final String VALIDATE_PATH = ${javaStringExpr("validatePath", validatePath, "validate-path")};
@@ -1606,33 +1742,7 @@ public final class UltimaLicenseClient {
         return "POST\n" + path + "\n" + direction;
     }
 
-    private static String decodeProtectedString(String payload, String purpose) {
-        if (payload == null || payload.isEmpty()) return null;
-        try {
-            byte[] blob = base64UrlDecode(payload);
-            byte[] secret = hexToBytes(HMAC_KEY_HEX);
-            if (blob == null || blob.length < 29 || blob.length > 4096 || secret.length == 0) return null;
-            String aad = "ultima-sdk-string:v1:" + PRODUCT_SLUG + ":" + purpose;
-            Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(secret, "HmacSHA256"));
-            byte[] key = mac.doFinal(aad.getBytes(StandardCharsets.UTF_8));
-            if (key.length != 32) return null;
-            int ciphertextLength = blob.length - 12 - 16;
-            if (ciphertextLength <= 0) return null;
-            byte[] iv = Arrays.copyOfRange(blob, 0, 12);
-            byte[] ciphertext = Arrays.copyOfRange(blob, 12, 12 + ciphertextLength);
-            byte[] tag = Arrays.copyOfRange(blob, 12 + ciphertextLength, blob.length);
-            byte[] combined = new byte[ciphertext.length + tag.length];
-            System.arraycopy(ciphertext, 0, combined, 0, ciphertext.length);
-            System.arraycopy(tag, 0, combined, ciphertext.length, tag.length);
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, iv));
-            cipher.updateAAD(aad.getBytes(StandardCharsets.UTF_8));
-            return new String(cipher.doFinal(combined), StandardCharsets.UTF_8);
-        } catch (Exception error) {
-            return null;
-        }
-    }
+${javaSupportMethod}
 
     private static String encryptBody(String plain, String path) throws Exception {
         byte[] key = hexToBytes(ENCRYPTION_KEY_HEX);
@@ -1688,10 +1798,14 @@ ${javaJsonSupport()}
 export function kuroJavaSdk(endpoint: string, product: SdkProductOption) {
   const game = product.slug.toUpperCase();
   const protectedStrings = product.protectedStrings ?? {};
+  const profile = product.sdkStringEncryption ? product.sdkStringProtection : undefined;
+  const decodeName = profile ? `decodeSdkString_${profile.suffix}` : "";
   const javaStringExpr = (key: SdkProtectedStringKey, plain: string, purpose: string) =>
-    product.sdkStringEncryption
-      ? `decodeProtectedEndpoint(${JSON.stringify(protectedStrings[key] ?? "")}, ${JSON.stringify(purpose)})`
+    profile
+      ? `${decodeName}(${JSON.stringify(protectedStrings[key] ?? "")}, ${JSON.stringify(purpose)})`
       : JSON.stringify(plain);
+  const javaSupportConstants = profile ? javaSdkStringConstants(profile) : "";
+  const javaSupportMethod = profile ? javaSdkStringMethod(profile) : "";
   return String.raw`import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -1717,6 +1831,7 @@ public final class UltimaKuroClient {
     private static final String PRODUCT_SLUG = ${JSON.stringify(product.slug)};
     private static final String GAME = ${JSON.stringify(game)};
     private static final String COMPATIBILITY_SECRET = ${JSON.stringify(product.legacySecret)};
+${javaSupportConstants}
     private static final String CONNECT_ENDPOINT = ${javaStringExpr("connectEndpoint", endpoint, "connect-url")};
     private static final int CONNECT_TIMEOUT_MS = 5000;
     private static final int READ_TIMEOUT_MS = 15000;
@@ -1913,33 +2028,7 @@ public final class UltimaKuroClient {
         return output;
     }
 
-    private static String decodeProtectedEndpoint(String payload, String purpose) {
-        if (payload == null || payload.isEmpty()) return null;
-        try {
-            byte[] blob = base64UrlDecode(payload);
-            byte[] secret = hexToBytes(COMPATIBILITY_SECRET);
-            if (blob == null || blob.length < 29 || blob.length > 4096 || secret.length == 0) return null;
-            String aad = "ultima-sdk-string:v1:" + PRODUCT_SLUG + ":" + purpose;
-            Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(secret, "HmacSHA256"));
-            byte[] key = mac.doFinal(aad.getBytes(StandardCharsets.UTF_8));
-            if (key.length != 32) return null;
-            int ciphertextLength = blob.length - 12 - 16;
-            if (ciphertextLength <= 0) return null;
-            byte[] iv = Arrays.copyOfRange(blob, 0, 12);
-            byte[] ciphertext = Arrays.copyOfRange(blob, 12, 12 + ciphertextLength);
-            byte[] tag = Arrays.copyOfRange(blob, 12 + ciphertextLength, blob.length);
-            byte[] combined = new byte[ciphertext.length + tag.length];
-            System.arraycopy(ciphertext, 0, combined, 0, ciphertext.length);
-            System.arraycopy(tag, 0, combined, ciphertext.length, tag.length);
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, iv));
-            cipher.updateAAD(aad.getBytes(StandardCharsets.UTF_8));
-            return new String(cipher.doFinal(combined), StandardCharsets.UTF_8);
-        } catch (Exception error) {
-            return null;
-        }
-    }
+${javaSupportMethod}
 
 ${javaJsonSupport()}
 }

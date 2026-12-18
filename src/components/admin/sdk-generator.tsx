@@ -82,11 +82,12 @@ export function SdkConsole({
   const heartbeatEndpoint = productEndpoints.heartbeat;
   const curlAllowed = effectiveSdkType === "kuro" || !product.requireEncryption;
   const protectedStrings = product.protectedStrings;
-  const encryptSdkStrings = product.sdkStringEncryption && Boolean(protectedStrings);
+  const profileToken = product.sdkStringProtection?.token;
+  const encryptSdkStrings = product.sdkStringEncryption && Boolean(protectedStrings) && Boolean(profileToken);
   const javaProtected = (payload: string, purpose: string) =>
-    `UltimaLicenseClient.decodeProtectedEndpoint(${JSON.stringify(payload)}, ${JSON.stringify(purpose)}, hmacKeyHex, productSlug)`;
+    `UltimaLicenseClient.decodeProtectedEndpoint(${JSON.stringify(payload)}, ${JSON.stringify(purpose)}, ${JSON.stringify(profileToken ?? "")}, productSlug)`;
   const cppProtected = (payload: string, purpose: string) =>
-    `ultima::decodeProtectedSdkString(${JSON.stringify(payload)}, ${JSON.stringify(purpose)}, config.hmac_key_hex, config.product_slug)`;
+    `ultima::decodeProtectedSdkString(${JSON.stringify(payload)}, ${JSON.stringify(purpose)}, ${JSON.stringify(profileToken ?? "")}, config.product_slug)`;
   const javaConfigSnippet = encryptSdkStrings
     ? `String productSlug = ${JSON.stringify(product.slug)};
 String hmacKeyHex = ${JSON.stringify(product.hmacKey)};
@@ -209,7 +210,7 @@ ultima::LicenseClient client(config);`;
             <p className="mt-1 text-[10px] leading-relaxed text-muted/80">
               Endpoint strings in the generated client:{" "}
               <span className={product.sdkStringEncryption ? "text-accent" : "text-warning"}>
-                {product.sdkStringEncryption ? "AES-256-GCM encrypted" : "plaintext"}
+                {product.sdkStringEncryption ? "AES-256-GCM encrypted (per-app profile)" : "plaintext"}
               </span>
               {product.sdkStringEncryption ? " (decoded at runtime)" : " — enable string encryption in Application settings to hide them."}
             </p>

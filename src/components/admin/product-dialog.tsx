@@ -332,9 +332,10 @@ function ProductDialogSession({
               <span>
                 Encrypt SDK endpoints and signing paths (string obfuscation)
                 <span className="mt-1 block text-[11px] leading-relaxed text-muted">
-                  Generated C++/Java SDKs decrypt them at runtime with AES-256-GCM so hex/string
-                  inspection cannot read or trivially swap the panel URL. Regenerate SDKs after
-                  rotating secrets or changing this option.
+                  Generated C++/Java SDKs decrypt them at runtime with AES-256-GCM using a unique
+                  per-application protection profile (key shares, mask, rotation, KDF, decoder shape)
+                  so hex/string inspection cannot read or trivially swap the panel URL across apps.
+                  Regenerate SDKs after rotating secrets or changing this option.
                 </span>
               </span>
             </label>
