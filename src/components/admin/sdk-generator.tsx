@@ -212,7 +212,10 @@ ultima::LicenseClient client(config);`;
               <span className={product.sdkStringEncryption ? "text-accent" : "text-warning"}>
                 {product.sdkStringEncryption ? "AES-256-GCM encrypted (per-app profile)" : "plaintext"}
               </span>
-              {product.sdkStringEncryption ? " (decoded at runtime)" : " — enable string encryption in Application settings to hide them."}
+              {product.sdkStringEncryption ? " (decoded at runtime; this only slows static inspection)" : " — enable string encryption in Application settings to obfuscate them."}
+            </p>
+            <p className="mt-1 text-[10px] leading-relaxed text-warning">
+              Distributed clients can be inspected or instrumented. Endpoint obfuscation and embedded HMAC/AES keys do not prove that a request came from an untampered app; keep authorization and license decisions on the server.
             </p>
             {effectiveSdkType === "json" && product.responsePublicKey ? (
               <p className="mono mt-1 break-all text-[10px] text-muted/80">

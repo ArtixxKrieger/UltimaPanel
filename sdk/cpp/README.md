@@ -79,10 +79,11 @@ config.heartbeat_endpoint = ultima::decodeProtectedSdkString(
 ```
 
 The encrypted strings use AES-256-GCM and a per-application protection profile carried by the
-profile token (independent key shares, mask, rotation, and KDF), so hex/string inspection or a
-single-app cracker cannot read or trivially swap the panel URL across applications. If the
-application disables this option, use plain URL strings instead. Regenerate the snippet after
-toggling the option or rotating application secrets.
+profile token. Because the decoder and profile ship in the client, a determined analyst can recover
+the URL from a binary or at runtime. This only raises the cost of casual static inspection; it is
+not a secrecy or client-authentication boundary. If the application disables this option, use plain
+URL strings instead. Regenerate the snippet after toggling the option or rotating application
+secrets.
 
 **Security note:** any HMAC/encryption key embedded in a distributed app can be extracted. These
 controls raise the cost of casual tampering; they are not a secret trust boundary.

@@ -70,11 +70,7 @@ function cppSdkStringSupportCode(
   endpointFunctions: string,
 ) {
   const decodeName = `decodeSdkString_${profile.suffix}`;
-  return `inline constexpr char kSdkStringLabel[] = ${JSON.stringify(profile.label)};
-inline constexpr int kSdkStringRotation = ${profile.rotation};
-inline constexpr std::array<unsigned char, 16> kSdkStringMask = ${cppByteArray(profile.maskHex)};
-inline constexpr std::array<unsigned char, 32> kSdkStringKeyShareA = ${cppByteArray(profile.keyShareAHex)};
-inline constexpr std::array<unsigned char, 32> kSdkStringKeyShareB = ${cppByteArray(profile.keyShareBHex)};
+  return `inline constexpr char kSdkStringProfile[] = ${JSON.stringify(profile.token)};
 
 inline unsigned char sdkRotateRight(unsigned char value, int amount) {
     const int shift = amount & 7;
@@ -84,10 +80,15 @@ inline unsigned char sdkRotateRight(unsigned char value, int amount) {
 inline std::string ${decodeName}(const std::string& payload, const std::string& purpose) {
     std::vector<unsigned char> encoded;
     if (payload.empty() || !base64UrlDecode(payload, encoded) || encoded.size() < 29 || encoded.size() > 4096) return {};
+    std::vector<unsigned char> profile;
+    if (!base64UrlDecode(kSdkStringProfile, profile) || profile.size() != 99 || profile[0] != 1) return {};
+    static constexpr char hex[] = "0123456789abcdef";
+    std::string label;
+    for (std::size_t i = 3; i < 19; ++i) { label.push_back(hex[profile[i] >> 4]); label.push_back(hex[profile[i] & 15]); }
     std::vector<unsigned char> blob(encoded.size());
     for (std::size_t index = 0; index < encoded.size(); ++index) {
         blob[index] = static_cast<unsigned char>(
-            sdkRotateRight(encoded[index], kSdkStringRotation) ^ kSdkStringMask[index % kSdkStringMask.size()]
+            sdkRotateRight(encoded[index], profile[2]) ^ profile[19 + (index % 16)]
         );
     }
     const std::size_t ivSize = 12;
@@ -96,9 +97,9 @@ inline std::string ${decodeName}(const std::string& payload, const std::string& 
     const std::size_t ciphertextSize = blob.size() - ivSize - tagSize;
     std::array<unsigned char, 32> key{};
     for (std::size_t index = 0; index < key.size(); ++index) {
-        key[index] = static_cast<unsigned char>(kSdkStringKeyShareA[index] ^ kSdkStringKeyShareB[index]);
+        key[index] = static_cast<unsigned char>(profile[35 + index] ^ profile[67 + index]);
     }
-    const std::string aad = std::string("ultima-sdk-string:v2:") + kSdkStringLabel + ":" + kProductSlug + ":" + purpose;
+    const std::string aad = std::string("ultima-sdk-string:v2:") + label + ":" + kProductSlug + ":" + purpose;
     std::array<unsigned char, EVP_MAX_MD_SIZE> derived{};
     unsigned int derivedLength = 0;
     if (HMAC(${cppKdfExpression(profile)}, key.data(), static_cast<int>(key.size()),
@@ -132,11 +133,7 @@ ${endpointFunctions}`;
 
 function kuroCppSdkStringSupportCode(profile: SdkStringProtectionProfile, endpointExpr: string) {
   const decodeName = `sdkDecodeSdkString_${profile.suffix}`;
-  return `inline constexpr char kSdkStringLabel[] = ${JSON.stringify(profile.label)};
-inline constexpr int kSdkStringRotation = ${profile.rotation};
-inline constexpr std::array<unsigned char, 16> kSdkStringMask = ${cppByteArray(profile.maskHex)};
-inline constexpr std::array<unsigned char, 32> kSdkStringKeyShareA = ${cppByteArray(profile.keyShareAHex)};
-inline constexpr std::array<unsigned char, 32> kSdkStringKeyShareB = ${cppByteArray(profile.keyShareBHex)};
+  return `inline constexpr char kSdkStringProfile[] = ${JSON.stringify(profile.token)};
 
 inline bool sdkBase64UrlDecode(const std::string& value, std::vector<unsigned char>& output) {
     std::string encoded = value;
@@ -164,10 +161,15 @@ inline unsigned char sdkRotateRight(unsigned char value, int amount) {
 inline std::string ${decodeName}(const std::string& payload, const std::string& purpose) {
     std::vector<unsigned char> encoded;
     if (payload.empty() || !sdkBase64UrlDecode(payload, encoded) || encoded.size() < 29 || encoded.size() > 4096) return {};
+    std::vector<unsigned char> profile;
+    if (!sdkBase64UrlDecode(kSdkStringProfile, profile) || profile.size() != 99 || profile[0] != 1) return {};
+    static constexpr char hex[] = "0123456789abcdef";
+    std::string label;
+    for (std::size_t i = 3; i < 19; ++i) { label.push_back(hex[profile[i] >> 4]); label.push_back(hex[profile[i] & 15]); }
     std::vector<unsigned char> blob(encoded.size());
     for (std::size_t index = 0; index < encoded.size(); ++index) {
         blob[index] = static_cast<unsigned char>(
-            sdkRotateRight(encoded[index], kSdkStringRotation) ^ kSdkStringMask[index % kSdkStringMask.size()]
+            sdkRotateRight(encoded[index], profile[2]) ^ profile[19 + (index % 16)]
         );
     }
     const std::size_t ivSize = 12;
@@ -176,9 +178,9 @@ inline std::string ${decodeName}(const std::string& payload, const std::string& 
     const std::size_t ciphertextSize = blob.size() - ivSize - tagSize;
     std::array<unsigned char, 32> key{};
     for (std::size_t index = 0; index < key.size(); ++index) {
-        key[index] = static_cast<unsigned char>(kSdkStringKeyShareA[index] ^ kSdkStringKeyShareB[index]);
+        key[index] = static_cast<unsigned char>(profile[35 + index] ^ profile[67 + index]);
     }
-    const std::string aad = std::string("ultima-sdk-string:v2:") + kSdkStringLabel + ":" + kProductSlug + ":" + purpose;
+    const std::string aad = std::string("ultima-sdk-string:v2:") + label + ":" + kProductSlug + ":" + purpose;
     std::array<unsigned char, EVP_MAX_MD_SIZE> derived{};
     unsigned int derivedLength = 0;
     if (HMAC(${cppKdfExpression(profile)}, key.data(), static_cast<int>(key.size()),
@@ -214,11 +216,7 @@ inline const std::string& sdkConnectEndpoint() {
 }
 
 function javaSdkStringConstants(profile: SdkStringProtectionProfile) {
-  return `    private static final String SDK_STRING_LABEL = ${JSON.stringify(profile.label)};
-    private static final int SDK_STRING_ROTATION = ${profile.rotation};
-    private static final byte[] SDK_STRING_MASK = ${javaByteArray(profile.maskHex)};
-    private static final byte[] SDK_STRING_KEY_SHARE_A = ${javaByteArray(profile.keyShareAHex)};
-    private static final byte[] SDK_STRING_KEY_SHARE_B = ${javaByteArray(profile.keyShareBHex)};`;
+  return `    private static final String SDK_STRING_PROFILE = ${JSON.stringify(profile.token)};`;
 }
 
 function javaSdkStringMethod(profile: SdkStringProtectionProfile) {
@@ -236,20 +234,25 @@ function javaSdkStringMethod(profile: SdkStringProtectionProfile) {
         try {
             byte[] encoded = base64UrlDecode(payload);
             if (encoded == null || encoded.length < 29 || encoded.length > 4096) return null;
+            byte[] profile = base64UrlDecode(SDK_STRING_PROFILE);
+            if (profile == null || profile.length != 99 || profile[0] != 1) return null;
+            StringBuilder labelBuilder = new StringBuilder(32);
+            for (int i = 3; i < 19; i++) labelBuilder.append(String.format(java.util.Locale.ROOT, "%02x", profile[i] & 0xff));
+            String label = labelBuilder.toString();
             byte[] blob = new byte[encoded.length];
             for (int index = 0; index < encoded.length; index++) {
                 blob[index] = (byte) (
-                    sdkRotateRight(encoded[index] & 0xff, SDK_STRING_ROTATION)
-                        ^ (SDK_STRING_MASK[index % SDK_STRING_MASK.length] & 0xff)
+                    sdkRotateRight(encoded[index] & 0xff, profile[2] & 0xff)
+                        ^ (profile[19 + (index % 16)] & 0xff)
                 );
             }
             int ciphertextLength = blob.length - 12 - 16;
             if (ciphertextLength <= 0) return null;
             byte[] key = new byte[32];
             for (int index = 0; index < key.length; index++) {
-                key[index] = (byte) (SDK_STRING_KEY_SHARE_A[index] ^ SDK_STRING_KEY_SHARE_B[index]);
+                key[index] = (byte) (profile[35 + index] ^ profile[67 + index]);
             }
-            String aad = "ultima-sdk-string:v2:" + SDK_STRING_LABEL + ":" + PRODUCT_SLUG + ":" + purpose;
+            String aad = "ultima-sdk-string:v2:" + label + ":" + PRODUCT_SLUG + ":" + purpose;
             Mac mac = Mac.getInstance(${kdf});
             mac.init(new SecretKeySpec(key, ${kdf}));
             byte[] derived = mac.doFinal(aad.getBytes(StandardCharsets.UTF_8));
