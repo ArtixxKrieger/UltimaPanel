@@ -51,15 +51,19 @@ export function sdkEndpoints(projectBase: string, slug: string) {
 // recognizable Base64 token in a binary. This is obfuscation; the client still has
 // everything required to reverse it at runtime.
 function standaloneProfileBlob(profile: SdkStringProtectionProfile): string {
-  const bytes = Buffer.from(profile.token, "base64url");
-  const transformed = Buffer.alloc(bytes.length);
+  const base64 = profile.token.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="));
+  const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  const transformed = new Uint8Array(bytes.length);
   for (let index = 0; index < bytes.length; index += 1) {
     const mask = (0xa7 + index * 29) & 0xff;
     const value = bytes[index] ^ mask;
     const shift = index % 7 + 1;
     transformed[index] = ((value << shift) | (value >> (8 - shift))) & 0xff;
   }
-  return transformed.toString("base64url");
+  let output = "";
+  for (const byte of transformed) output += String.fromCharCode(byte);
+  return btoa(output).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
 function cppKdfExpression(profile: SdkStringProtectionProfile) {
